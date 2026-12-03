@@ -13,6 +13,18 @@ class PaymentAuthorizationRepository(Protocol):
 
     async def get_by_idempotency_key(self, key: str) -> PaymentAuthorization | None: ...
 
+    async def get_by_authorization_key(
+        self, key: str
+    ) -> PaymentAuthorization | None: ...
+
+    async def get_owned_by_key(
+        self, key: str, owner_id: uuid.UUID | None
+    ) -> PaymentAuthorization | None: ...
+
+    async def get_by_capture_key(
+        self, key: str, owner_id: uuid.UUID | None
+    ) -> PaymentAuthorization | None: ...
+
     async def get_by_id(self, id: uuid.UUID) -> PaymentAuthorization | None: ...
 
     async def add(self, payment: PaymentAuthorization) -> bool:

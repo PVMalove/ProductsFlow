@@ -40,6 +40,7 @@ class PaymentAuthorizationModel(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    owner_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     idempotency_key: Mapped[str] = mapped_column(Text, nullable=False)
     amount: Mapped[int] = mapped_column(Integer, nullable=False)
     payment_method_token: Mapped[str] = mapped_column(Text, nullable=False)

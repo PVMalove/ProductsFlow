@@ -15,7 +15,7 @@ ACTOR = Actor(id=uuid.uuid4(), role=ActorRole.USER)
 
 def _authorized() -> PaymentAuthorization:
     return PaymentAuthorization.create(
-        "auth-key-1", 1000, "success", PspAuthorizeOutcome.SUCCESS
+        "auth-key-1", 1000, "success", PspAuthorizeOutcome.SUCCESS, owner_id=ACTOR.id
     ).value
 
 
@@ -72,7 +72,7 @@ async def test_void_unknown_authorization_fails() -> None:
 
 async def test_void_from_declined_conflicts_without_commit() -> None:
     payment = PaymentAuthorization.create(
-        "auth-key-1", 1000, "decline", PspAuthorizeOutcome.DECLINE
+        "auth-key-1", 1000, "decline", PspAuthorizeOutcome.DECLINE, owner_id=ACTOR.id
     ).value
     repo = FakePaymentAuthorizationRepository([payment])
     uow = FakePaymentUnitOfWork(repo)

@@ -6,9 +6,9 @@ import uuid
 from dataclasses import dataclass
 
 from kernel_domain.result import Result
-from kernel_platform.security import Actor
 
 from contracts.payment import PaymentAuthorizationView
+from core.application.caller import PaymentCaller, owner_id_for
 from core.application.views import payment_authorization_view
 from core.domain.entities.payment_authorization import PaymentAuthorizationStatus
 from core.domain.errors import PaymentErrors
@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class CapturePaymentCommand:
-    actor: Actor
+    actor: PaymentCaller
     authorization_id: uuid.UUID
     idempotency_key: str
 
@@ -43,7 +43,7 @@ class CapturePaymentCommandHandler:
     ) -> Result[PaymentAuthorizationView]:
         async with self._uow:
             payment = await self._uow.payments.get_by_id(command.authorization_id)
-            if payment is None:
+            if payment is None or payment.owner_id != owner_id_for(command.actor):
                 logger.warning(
                     "Capture отклонён: authorization_id=%s не найден",
                     command.authorization_id,

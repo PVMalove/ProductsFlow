@@ -18,9 +18,9 @@ from datetime import UTC, datetime
 from kernel_platform.commands import Command, CommandHandler
 from kernel_platform.outbox.models import OutboxMessage
 from kernel_platform.outbox.trace_context import serialize_trace_context
-from kernel_platform.security import Actor, ActorRole
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.application.caller import SagaCaller
 from core.application.commands.authorize_payment import (
     AuthorizePaymentCommand,
     AuthorizePaymentCommandHandler,
@@ -48,7 +48,7 @@ logger = logging.getLogger(__name__)
 # `AuthorizePaymentCommand`/`VoidPaymentCommand` требуют `actor: Actor`,
 # используемый только для логирования (issue #368) — ни один из двух
 # хендлеров не проверяет роль. Nil-UUID узнаваем в логах как «не человек».
-_SYSTEM_ACTOR = Actor(id=uuid.UUID(int=0), role=ActorRole.USER)
+_SYSTEM_ACTOR = SagaCaller()
 
 # Decline/timeout — `Result.ok`, не `Result.fail` (D2/находка 9):
 # `PaymentAuthorization.create()` персистит строку в обоих случаях, различие

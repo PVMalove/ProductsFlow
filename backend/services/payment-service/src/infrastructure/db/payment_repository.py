@@ -24,6 +24,7 @@ def _to_domain(row: PaymentAuthorizationModel) -> PaymentAuthorization:
         void_idempotency_key=row.void_idempotency_key,
         capture_idempotency_key=row.capture_idempotency_key,
         created_at=row.created_at,
+        owner_id=row.owner_id,
     )
 
 
@@ -48,6 +49,45 @@ class PaymentAuthorizationRepository:
         )
         return _to_domain(row) if row is not None else None
 
+    async def get_by_authorization_key(self, key: str) -> PaymentAuthorization | None:
+        row = await self.session.scalar(
+            select(PaymentAuthorizationModel).where(
+                PaymentAuthorizationModel.idempotency_key == key
+            )
+        )
+        return _to_domain(row) if row is not None else None
+
+    async def get_owned_by_key(
+        self, key: str, owner_id: uuid.UUID | None
+    ) -> PaymentAuthorization | None:
+        row = await self.session.scalar(
+            select(PaymentAuthorizationModel)
+            .where(
+                PaymentAuthorizationModel.owner_id == owner_id,
+                or_(
+                    PaymentAuthorizationModel.idempotency_key == key,
+                    PaymentAuthorizationModel.void_idempotency_key == key,
+                    PaymentAuthorizationModel.capture_idempotency_key == key,
+                ),
+            )
+            .order_by(
+                (PaymentAuthorizationModel.idempotency_key == key).desc(),
+                PaymentAuthorizationModel.id,
+            )
+        )
+        return _to_domain(row) if row is not None else None
+
+    async def get_by_capture_key(
+        self, key: str, owner_id: uuid.UUID | None
+    ) -> PaymentAuthorization | None:
+        row = await self.session.scalar(
+            select(PaymentAuthorizationModel).where(
+                PaymentAuthorizationModel.owner_id == owner_id,
+                PaymentAuthorizationModel.capture_idempotency_key == key,
+            )
+        )
+        return _to_domain(row) if row is not None else None
+
     async def get_by_id(self, id: uuid.UUID) -> PaymentAuthorization | None:
         # populate_existing (issue #374, бриф D6): строка, уже живущая в
         # identity map, иначе вернулась бы со старыми атрибутами даже после
@@ -65,6 +105,7 @@ class PaymentAuthorizationRepository:
             pg_insert(PaymentAuthorizationModel)
             .values(
                 id=payment.id,
+                owner_id=payment.owner_id,
                 idempotency_key=payment.idempotency_key,
                 amount=payment.amount,
                 payment_method_token=payment.payment_method_token,
