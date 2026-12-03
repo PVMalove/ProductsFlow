@@ -624,7 +624,18 @@ async def test_captured_result_completes_order_with_history_and_order_completed(
     assert event.aggregate_type == "Order"
     assert event.aggregate_id == checkout.order_id
     assert event.published_at is None
-    assert set(event.payload) == {"order_id", "correlation_id", "causation_id"}
+    assert set(event.payload) == {
+        "order_id",
+        "correlation_id",
+        "causation_id",
+        "completed_at",
+        "items",
+    }
+    assert event.payload["items"] == [
+        {"product_id": str(line.product_id), "quantity": line.quantity}
+        for line in order.lines
+    ]
+    assert event.payload["completed_at"] == event.occurred_at.isoformat()
     assert event.payload["order_id"] == str(checkout.order_id)
     assert event.payload["correlation_id"] == str(checkout.order_id)
     assert event.payload["causation_id"] == str(capture_command_id)

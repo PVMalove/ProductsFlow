@@ -22,7 +22,7 @@ from typing import cast
 from kernel_domain import PRIVATE_MARKER
 from kernel_domain.entity import Entity
 
-from core.domain.events.order_domain_event import OrderCompleted
+from core.domain.events.order_domain_event import OrderCompleted, SoldOrderItem
 
 _MISSING = object()
 
@@ -374,7 +374,13 @@ class Order(Entity[uuid.UUID]):
         self._saga_step = OrderSagaStep.CAPTURED
         self.add_domain_event(
             OrderCompleted(
-                order_id=self.id, causation_id=causation_id, occurred_on_utc=occurred_at
+                order_id=self.id,
+                causation_id=causation_id,
+                occurred_on_utc=occurred_at,
+                items=tuple(
+                    SoldOrderItem(line.product_id, line.quantity)
+                    for line in self._lines
+                ),
             )
         )
         return True

@@ -43,6 +43,9 @@ _DOMAIN_OUTBOX_REVISION = run_path(
 _SAGA_DEADLINES_REVISION = run_path(
     str(_VERSIONS_DIR / "0e36b15a4f29_order_saga_deadlines.py")
 )
+_COMPLETED_ITEMS_REVISION = run_path(
+    str(_VERSIONS_DIR / "3896a281cecf_completed_order_items.py")
+)
 _TABLES = ("cart_lines", "carts")
 _CHECKOUT_TABLES = (
     "orders",
@@ -195,9 +198,40 @@ async def test_alembic_upgrade_to_head_matches_orm_metadata_and_downgrade_revert
                 for fk in saga_transitions_fks
             )
 
+            sold_product = uuid.uuid4()
+            await connection.execute(
+                insert(_models.OrderLineModel).values(
+                    id=uuid.uuid4(),
+                    order_id=completed,
+                    product_id=sold_product,
+                    quantity=3,
+                    unit_price_kopecks=100,
+                )
+            )
+            outbox = _models.Base.metadata.tables["outbox_messages"]
+            await connection.execute(
+                insert(outbox).values(
+                    aggregate_type="Order",
+                    aggregate_id=completed,
+                    event_type="order.completed.v1",
+                    payload={"order_id": str(completed)},
+                    occurred_at=created_at,
+                )
+            )
+            await connection.run_sync(
+                lambda conn: _run(_COMPLETED_ITEMS_REVISION, conn, "upgrade")
+            )
+            event_payload = await connection.scalar(select(outbox.c.payload))
+            assert event_payload is not None
+            assert event_payload["items"] == [
+                {"product_id": str(sold_product), "quantity": 3}
+            ]
             diffs = await connection.run_sync(_diff_against_orm_metadata)
             assert diffs == []
 
+            await connection.run_sync(
+                lambda conn: _run(_COMPLETED_ITEMS_REVISION, conn, "downgrade")
+            )
             await connection.run_sync(
                 lambda conn: _run(_SAGA_DEADLINES_REVISION, conn, "downgrade")
             )

@@ -390,6 +390,11 @@ def test_capture_result_completes_order_and_records_order_completed() -> None:
         "order_id": str(order.id),
         "correlation_id": str(order.id),
         "causation_id": str(causation_id),
+        "completed_at": fixed_utc_now().isoformat(),
+        "items": [
+            {"product_id": str(line.product_id), "quantity": line.quantity}
+            for line in order.lines
+        ],
     }
     assert str(order.user_id) not in json.dumps(event.to_payload())
 

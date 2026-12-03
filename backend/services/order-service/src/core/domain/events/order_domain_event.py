@@ -5,6 +5,12 @@ from typing import Any
 from kernel_domain.domain_event import DomainEvent
 
 
+@dataclass(frozen=True)
+class SoldOrderItem:
+    product_id: uuid.UUID
+    quantity: int
+
+
 @dataclass(frozen=True, kw_only=True)
 class OrderCompleted(DomainEvent):
     """Факт успешного завершения Saga checkout (issue #376, D2): capture
@@ -22,6 +28,7 @@ class OrderCompleted(DomainEvent):
 
     order_id: uuid.UUID
     causation_id: uuid.UUID
+    items: tuple[SoldOrderItem, ...]
 
     def aggregate_id(self) -> uuid.UUID:
         return self.order_id
@@ -31,4 +38,9 @@ class OrderCompleted(DomainEvent):
             "order_id": str(self.order_id),
             "correlation_id": str(self.order_id),
             "causation_id": str(self.causation_id),
+            "completed_at": self.occurred_on_utc.isoformat(),
+            "items": [
+                {"product_id": str(item.product_id), "quantity": item.quantity}
+                for item in self.items
+            ],
         }

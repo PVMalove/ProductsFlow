@@ -185,6 +185,9 @@ class ReservationOutboxModel(Base):
             "id",
             postgresql_where=text("published_at IS NULL"),
         ),
+        Index(
+            "ix_reservation_outbox_order_id_command_type", "order_id", "command_type"
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
