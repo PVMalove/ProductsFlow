@@ -11,8 +11,16 @@ from kernel_platform.outbox.settings import EVENTS_EXCHANGE_NAME
 from kernel_platform.topology import declare_topology
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
-from hosts.sales_worker import ORDER_COMPLETED, SALES_QUEUE, build_sales_event_handler
+from hosts.read_model_worker import (
+    ORDER_COMPLETED,
+    SALES_QUEUE,
+    STOCK_QUEUE,
+    STOCK_UPDATED,
+    build_sales_event_handler,
+    build_stock_event_handler,
+)
 from infrastructure.db.product_sales import ProductSalesRow
+from infrastructure.db.product_stock import ProductStockRow
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -66,6 +74,61 @@ async def test_sales_projection_applies_duplicate_and_late_orders_once(
                         assert row.last_sold_at == latest
                         assert other_row is not None
                         assert other_row.total_sold == 3
+                        break
+                await asyncio.sleep(0.05)
+    finally:
+        await queue.cancel(consumer)
+
+
+async def test_stock_projection_keeps_latest_committed_snapshot(
+    channel: AbstractChannel, db_engine: AsyncEngine
+) -> None:
+    sessions = async_sessionmaker(db_engine)
+    queue = await declare_topology(
+        channel,
+        service_name="catalog",
+        queue_name=STOCK_QUEUE,
+        routing_keys=(STOCK_UPDATED,),
+    )
+    exchange = await channel.get_exchange(EVENTS_EXCHANGE_NAME)
+    consumer = await consume(
+        queue, build_stock_event_handler(sessions), prefetch_count=1
+    )
+    product = uuid.uuid4()
+    last_delivery = uuid.uuid4()
+
+    try:
+        for product_id, version, available, reserved in (
+            (product, 32, 4, 2),
+            (product, 31, 6, 0),
+            (product, 32, 4, 2),
+            (last_delivery, 33, 0, 0),
+        ):
+            payload = {
+                "product_id": str(product_id),
+                "available_stock": available,
+                "reserved_stock": reserved,
+            }
+            await exchange.publish(
+                aio_pika.Message(
+                    json.dumps(payload).encode(),
+                    type=STOCK_UPDATED,
+                    message_id=str(version),
+                ),
+                routing_key=STOCK_UPDATED,
+            )
+
+        async with asyncio.timeout(10):
+            while True:
+                async with sessions() as session:
+                    if await session.get(ProductStockRow, last_delivery) is not None:
+                        projected = await session.get(ProductStockRow, product)
+                        assert projected is not None
+                        assert projected.last_outbox_id == 32
+                        assert (
+                            projected.available_stock,
+                            projected.reserved_stock,
+                        ) == (4, 2)
                         break
                 await asyncio.sleep(0.05)
     finally:
