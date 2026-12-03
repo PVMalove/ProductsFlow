@@ -6,8 +6,11 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 import aio_pika
-from aio_pika.abc import AbstractIncomingMessage
+from aio_pika import ExchangeType
+from aio_pika.abc import AbstractConnection, AbstractIncomingMessage
 from kernel_platform.consumer import consume
+from kernel_platform.outbox.publisher import OutboxPublisher
+from kernel_platform.outbox.settings import EVENTS_EXCHANGE_NAME
 from kernel_platform.topology import declare_topology
 from observability.tracing import configure_tracing
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -189,6 +192,26 @@ def build_user_event_handler(
     return _handler
 
 
+async def build_ticket_event_publisher(
+    connection: AbstractConnection,
+    sessions: async_sessionmaker[AsyncSession],
+) -> OutboxPublisher:
+    channel = await connection.channel(on_return_raises=True)
+    exchange = await channel.declare_exchange(
+        EVENTS_EXCHANGE_NAME, ExchangeType.TOPIC, durable=True
+    )
+    return OutboxPublisher(sessions, exchange)
+
+
+async def _relay_ticket_events(publisher: OutboxPublisher) -> None:
+    while True:
+        try:
+            await publisher.run_once()
+        except Exception:
+            logger.exception("Support outbox cycle failed")
+        await asyncio.sleep(settings.support_outbox_poll_interval_seconds)
+
+
 async def main() -> None:
     """Запускает консьюмер проекции user-событий и удаления Support."""
     configure_tracing("support-worker")
@@ -207,7 +230,13 @@ async def main() -> None:
                 queue, build_user_event_handler(session_factory), prefetch_count=1
             )
             logger.info("support-worker: user-event consumer started")
-            await asyncio.Future()
+            if settings.support_outbox_enabled:
+                publisher = await build_ticket_event_publisher(
+                    connection, session_factory
+                )
+                await _relay_ticket_events(publisher)
+            else:
+                await asyncio.Future()
     finally:
         await engine.dispose()
 

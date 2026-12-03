@@ -1,10 +1,8 @@
 import uuid
 from typing import NoReturn
 
-from kernel_domain.domain_event import DomainEvent
 from kernel_domain.errors import Error
-from kernel_platform.outbox.models import OutboxMessage
-from kernel_platform.outbox.trace_context import serialize_trace_context
+from kernel_platform.outbox.drain import drain_events_to_outbox
 from sqlalchemy import Select, select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,12 +18,6 @@ from core.domain.entities.ticket import (
     TicketMessageNotFoundError,
 )
 from core.domain.entities.ticket_message import TicketMessage
-from core.domain.events import (
-    TicketMessageAdded,
-    TicketMessageDeleted,
-    TicketMessageEdited,
-    TicketStatusChanged,
-)
 from core.domain.repositories import Cursor, MessagePage, PageInfo, TicketPage
 from core.domain.value_objects.ticket_id import TicketId
 from infrastructure.db.entity_configurations.models import (
@@ -70,8 +62,7 @@ class TicketRepository:
         await self._session.flush()
         for message in ticket.messages:
             self._session.add(_to_message_model(message))
-        for event in ticket.pull_events():
-            self._session.add(_to_outbox(event))
+        await drain_events_to_outbox(self._session, ticket)
         return ticket
 
     async def process_user_deleted(
@@ -117,7 +108,7 @@ class TicketRepository:
                     self._session.add(_to_message_model(message))
                 else:
                     message_row.author_id = message.author_id
-            await self._drain_outbox(ticket)
+            await drain_events_to_outbox(self._session, ticket)
         return True
 
     async def add_message(
@@ -143,7 +134,7 @@ class TicketRepository:
             _raise_for_error(result.error)
         row.status = ticket.status.value
         self._session.add(_to_message_model(result.value))
-        await self._drain_outbox(ticket)
+        await drain_events_to_outbox(self._session, ticket)
         return ticket
 
     async def change_status(
@@ -159,7 +150,7 @@ class TicketRepository:
             await self._session.rollback()
             _raise_for_error(result.error)
         row.status = ticket.status.value
-        await self._drain_outbox(ticket)
+        await drain_events_to_outbox(self._session, ticket)
         return ticket
 
     async def edit_message(
@@ -189,7 +180,7 @@ class TicketRepository:
             await self._session.rollback()
             _raise_for_error(result.error)
         message_row.body = result.value.body
-        await self._drain_outbox(ticket)
+        await drain_events_to_outbox(self._session, ticket)
         return ticket
 
     async def delete_message(
@@ -218,7 +209,7 @@ class TicketRepository:
             _raise_for_error(result.error)
         message_row.body = result.value.body
         message_row.is_deleted = result.value.is_deleted
-        await self._drain_outbox(ticket)
+        await drain_events_to_outbox(self._session, ticket)
         return ticket
 
     async def get_for_author(
@@ -421,55 +412,6 @@ class TicketRepository:
         )
         rows = list(result.all())
         return rows[0] if rows else None
-
-    async def _drain_outbox(self, ticket: Ticket) -> None:
-        for event in ticket.pull_events():
-            self._session.add(_to_outbox(event))
-
-
-def _to_outbox(event: DomainEvent) -> OutboxMessage:
-    from core.domain.events.ticket_domain_event import TicketCreated
-
-    if isinstance(event, TicketCreated):
-        payload = {
-            "ticket_id": str(event.ticket_id.value),
-            "author_id": str(event.author_id),
-        }
-    elif isinstance(event, TicketMessageAdded):
-        payload = {
-            "ticket_id": str(event.ticket_id.value),
-            "message_id": str(event.message_id),
-            "actor_category": event.actor_category,
-        }
-    elif isinstance(event, TicketMessageEdited):
-        payload = {
-            "ticket_id": str(event.ticket_id.value),
-            "message_id": str(event.message_id),
-            "actor_category": event.actor_category,
-        }
-    elif isinstance(event, TicketMessageDeleted):
-        payload = {
-            "ticket_id": str(event.ticket_id.value),
-            "message_id": str(event.message_id),
-            "actor_category": event.actor_category,
-        }
-    elif isinstance(event, TicketStatusChanged):
-        payload = {
-            "ticket_id": str(event.ticket_id.value),
-            "previous_status": event.previous_status,
-            "status": event.status,
-            "actor_category": event.actor_category,
-        }
-    else:
-        raise TypeError(f"unsupported ticket event: {type(event).__name__}")
-    return OutboxMessage(
-        aggregate_type="Ticket",
-        aggregate_id=event.ticket_id.value,
-        event_type=event.event_type,
-        payload=payload,
-        occurred_at=event.occurred_on_utc,
-        trace_context=serialize_trace_context(),
-    )
 
 
 SqlTicketRepository = TicketRepository

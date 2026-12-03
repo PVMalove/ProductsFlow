@@ -1,3 +1,5 @@
+import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 from runpy import run_path
 from typing import Any
@@ -6,7 +8,8 @@ import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
-from sqlalchemy import Connection, text
+from kernel_platform.outbox.models import OutboxMessage
+from sqlalchemy import Connection, insert, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from infrastructure.db import user_projection as _user_projection  # noqa: F401
@@ -22,6 +25,7 @@ _REVISION_FILES = [
     "0004_user_deletion_inbox.py",
     "0005_user_projection.py",
     "0006_command_inbox.py",
+    "0007_ticket_event_privacy.py",
 ]
 _REVISIONS = [run_path(str(_VERSIONS_DIR / name)) for name in _REVISION_FILES]
 
@@ -44,8 +48,23 @@ def _run_revision(
 
 
 def _upgrade_all(connection: Connection) -> None:
-    for revision in _REVISIONS:
+    for revision in _REVISIONS[:-1]:
         _run_revision(connection, revision, "upgrade")
+
+    ticket_id = uuid.uuid4()
+    connection.execute(
+        insert(OutboxMessage).values(
+            aggregate_type="Ticket",
+            aggregate_id=ticket_id,
+            event_type="ticket.created.v1",
+            payload={"ticket_id": str(ticket_id), "author_id": str(uuid.uuid4())},
+            occurred_at=datetime.now(UTC),
+        )
+    )
+    _run_revision(connection, _REVISIONS[-1], "upgrade")
+    assert connection.scalar(select(OutboxMessage.payload)) == {
+        "ticket_id": str(ticket_id)
+    }
 
 
 def _downgrade_all(connection: Connection) -> None:

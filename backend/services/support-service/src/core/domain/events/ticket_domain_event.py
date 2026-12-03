@@ -26,9 +26,6 @@ class TicketCreated(TicketEvent):
     author_id: uuid.UUID
     event_type: str = "ticket.created.v1"
 
-    def to_payload(self) -> dict[str, Any]:
-        return {**super().to_payload(), "author_id": str(self.author_id)}
-
 
 @dataclass(frozen=True, kw_only=True)
 class TicketMessageAdded(TicketEvent):

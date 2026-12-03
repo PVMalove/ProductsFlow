@@ -16,5 +16,6 @@ services:
       target: ticket_worker
     environment:
       APP_ENV: ${APP_ENV:-dev}
+      SUPPORT_OUTBOX_ENABLED: ${SUPPORT_OUTBOX_ENABLED:-false}
       SUPPORT_DATABASE_URL: ${SUPPORT_DATABASE_URL:-}
       SUPPORT_AMQP_URL: ${SUPPORT_AMQP_URL:-amqp://guest:guest@localhost:5672/}

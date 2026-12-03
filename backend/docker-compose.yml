@@ -395,6 +395,7 @@ services:
       APP_ENV: ${APP_ENV}
       SUPPORT_DATABASE_URL: ${SUPPORT_DATABASE_URL}
       SUPPORT_AMQP_URL: ${SUPPORT_AMQP_URL}
+      SUPPORT_OUTBOX_ENABLED: ${SUPPORT_OUTBOX_ENABLED:-false}
       SUPPORT_JWT_PUBLIC_KEY_PATH: secrets/identity_jwt_public_key.pem
     volumes:
       - ./secrets:/srv/secrets:ro
