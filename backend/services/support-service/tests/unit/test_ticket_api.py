@@ -1,11 +1,11 @@
 from pydantic import ValidationError
 
-from api.http.schemas import (
+from contracts.ticket_status import TicketStatus
+from hosts.http_api.schemas import (
     TicketCreateRequest,
     TicketMessageCreateRequest,
     TicketStatusChangeRequest,
 )
-from domain.ticket_status import TicketStatus
 
 
 def test_ticket_create_request_trims_plaintext() -> None:

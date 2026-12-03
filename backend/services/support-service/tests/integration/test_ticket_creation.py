@@ -9,12 +9,12 @@ from kernel_platform.outbox.models import Base, OutboxMessage
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from application.pagination import decode_cursor
-from domain.entities.ticket import (
+from contracts.ticket_status import TicketStatus
+from core.application.pagination import decode_cursor
+from core.domain.entities.ticket import (
     Ticket,
     TicketMessageImmutableError,
 )
-from domain.ticket_status import TicketStatus
 from infrastructure.db.entity_configurations.models import (
     TicketMessageModel,
     TicketModel,

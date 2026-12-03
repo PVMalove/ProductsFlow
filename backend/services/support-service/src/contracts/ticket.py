@@ -5,9 +5,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime
 
-from domain.entities.ticket import Ticket
-from domain.entities.ticket_message import TicketMessage
-from domain.ticket_status import TicketStatus
+from contracts.ticket_status import TicketStatus
 
 
 @dataclass(frozen=True)
@@ -18,17 +16,6 @@ class TicketMessageView:
     created_at: datetime
     is_system: bool
     is_deleted: bool
-
-    @classmethod
-    def from_domain(cls, message: TicketMessage) -> "TicketMessageView":
-        return cls(
-            id=message.id,
-            author_id=message.author_id,
-            body=message.body,
-            created_at=message.created_at,
-            is_system=message.is_system,
-            is_deleted=message.is_deleted,
-        )
 
 
 @dataclass(frozen=True)
@@ -42,16 +29,6 @@ class TicketView:
     status: TicketStatus
     created_at: datetime
 
-    @classmethod
-    def from_domain(cls, ticket: Ticket) -> "TicketView":
-        return cls(
-            id=ticket.id.value,
-            author_id=ticket.author_id,
-            subject=ticket.subject,
-            status=ticket.status,
-            created_at=ticket.created_at,
-        )
-
 
 @dataclass(frozen=True)
 class TicketDetailView:
@@ -61,16 +38,3 @@ class TicketDetailView:
     status: TicketStatus
     created_at: datetime
     messages: list[TicketMessageView]
-
-    @classmethod
-    def from_domain(
-        cls, ticket: Ticket, messages: list[TicketMessage]
-    ) -> "TicketDetailView":
-        return cls(
-            id=ticket.id.value,
-            author_id=ticket.author_id,
-            subject=ticket.subject,
-            status=ticket.status,
-            created_at=ticket.created_at,
-            messages=[TicketMessageView.from_domain(message) for message in messages],
-        )

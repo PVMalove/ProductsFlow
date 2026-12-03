@@ -14,10 +14,10 @@ from kernel_platform.outbox.models import Base, OutboxMessage
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from application.commands import CreateTicketCommand, CreateTicketCommandHandler
-from domain.entities.ticket import Ticket, TicketClosedError
-from domain.ticket_status import TicketStatus
-from domain.value_objects.ticket_id import TicketId
+from contracts.ticket_status import TicketStatus
+from core.application.commands import CreateTicketCommand, CreateTicketCommandHandler
+from core.domain.entities.ticket import Ticket, TicketClosedError
+from core.domain.value_objects.ticket_id import TicketId
 from infrastructure.db.entity_configurations.models import (
     TicketMessageModel,
     TicketModel,

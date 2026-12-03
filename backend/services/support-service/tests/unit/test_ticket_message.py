@@ -2,8 +2,8 @@ import uuid
 
 import pytest
 
-from domain.entities.ticket_message import TicketMessage
-from domain.value_objects.ticket_id import TicketId
+from core.domain.entities.ticket_message import TicketMessage
+from core.domain.value_objects.ticket_id import TicketId
 
 
 def _message(**overrides: object) -> TicketMessage:

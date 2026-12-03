@@ -1,33 +1,34 @@
 # Архитектура
 
-`api` владеет внешними адаптерами и корнями композиции (`main.py` и
-`worker.py`), `application` — юзкейсами и портами, `domain` — правилами
-support, `infrastructure` — персистентностью и messaging-адаптерами. Сервис
-независимо разворачиваем, со своим `pyproject.toml`, `uv.lock` и Alembic-миграциями.
+`core/domain` содержит правила тикетов, `core/application` — команды, запросы
+и порты, `contracts` — DTO и статусы, `infrastructure` — адаптеры PostgreSQL
+и проверки подписи JWT. В `hosts` находятся точки входа FastAPI, мигратора
+и воркера тикетов. В Compose `support-bootstrap` применяет миграции и проверяет
+соединение с PostgreSQL, после чего могут стартовать HTTP API и воркер.
 
 ## Граница CQRS на уровне application
 
 Командная сторона выставляет `CreateTicketCommand`, `AddTicketMessageCommand`,
 `ChangeTicketStatusCommand`, `EditTicketMessageCommand`,
 `DeleteTicketMessageCommand` и `ProcessUserDeletionCommand` с handler'ами в
-`application/commands/`. Все они зависят от единого доменного контракта
-`domain/unit_of_work.py::SupportUnitOfWork`, который отдаёт полный
-`TicketRepository` (`domain/repositories.py`) — query-методы и сериализованные
+`core/application/commands/`. Все они зависят от единого доменного контракта
+`core/domain/unit_of_work.py::SupportUnitOfWork`, который отдаёт полный
+`TicketRepository` (`core/domain/repositories.py`) — query-методы и сериализованные
 mutation-операции в одном порту (ADR 0006), а не раздельные command/query-порты.
 Реализация в `infrastructure/db/ticket_repository.py` блокирует строку тикета,
 применяет доменное правило и коммитит изменение агрегата и outbox-строки одной
 транзакцией.
 
-Query-сторона выставляет отдельные handler'ы в `application/queries/` — для
+Query-сторона выставляет отдельные handler'ы в `core/application/queries/` — для
 получения одного Ticket'а, списка тикетов вызывающего, списка всех тикетов для
 администратора и списка сообщений тикета. Они зависят только от
-`TicketQueryPort` (`application/ports.py`), возвращают read-результаты и не
+`TicketQueryPort` (`core/application/ports.py`), возвращают read-результаты и не
 мутируют агрегаты и не публикуют события.
 
 Личность и роли запроса приходят из локально валидированного JWT через
 локальную проекцию пользователя, а не через синхронный вызов identity —
 event-консьюмер существует и для поддержания этой проекции, и для анонимизации
-удержанных тикетов после удаления пользователя. `api/worker.py::main` — его
+удержанных тикетов после удаления пользователя. `hosts/ticket_worker.py::main` — его
 исполняемый корень композиции; он объявляет общую топологию `user.*.v1` как
 `support-service` и использует retry-лестницу kernel-platform.
 
@@ -37,7 +38,7 @@ event-консьюмер существует и для поддержания �
 пишет существующие строки `kernel_platform.outbox.OutboxMessage` — ORM-миксина
 для этого нет.
 
-`api/worker.py` поддерживает полную локальную проекцию пользователя
+`hosts/ticket_worker.py` поддерживает полную локальную проекцию пользователя
 (`infrastructure/db/user_projection.py`), не только inbox удаления: он
 принимает все пять событий `user.*.v1` и применяет каждое идемпотентно и
 упорядоченно через `upsert_user_projection()` с guard'ом по
@@ -50,13 +51,13 @@ inbox, который по-прежнему защищает анонимиза�
 гарантирует, что устаревшее или повторно доставленное событие никогда не
 воскресит запись.
 
-`infrastructure/security/auth.py::get_current_actor` строит
+`hosts/http_api/auth.py::get_current_actor` строит
 `kernel_platform.security.Actor` из этой проекции, а не доверяет claim'ам JWT:
 сперва декодирует и валидирует JWT без обращения к БД (поэтому
 отсутствующий/невалидный токен никогда не открывает сессию БД), затем ищет
 вызывающего по `id` в проекции — отсутствующая строка отвечает `401`,
 неактивная или tombstone-строка — `403`. `RequiredActor`
-(`infrastructure/security/auth.py`) — единственная зависимость аутентификации
+(`hosts/http_api/auth.py`) — единственная зависимость аутентификации
 support; отдельного `AdminActor` нет: доступ только для администратора — это
 бизнес-авторизация, не аутентификация, поэтому `ListAdminTicketsQueryHandler`
 и `ChangeTicketStatusCommandHandler` сами владеют этой проверкой и возвращают
@@ -65,7 +66,7 @@ support; отдельного `AdminActor` нет: доступ только д�
 
 ## Тонкие эндпоинты (ADR 0002)
 
-`api/tickets.py` тонкий: модели запроса/зависимостей `api/schemas.py` строят
+`hosts/http_api/endpoints/tickets.py` тонкий: модели запроса/зависимостей `hosts/http_api/schemas.py` строят
 команды и запросы через `to_command()`/`to_query()`, а
 `kernel_platform.http.match.match_result`/`match_created` оборачивают
 application-`Result` в общий `ApiResponse`-конверт напрямую — роутер никогда
@@ -79,7 +80,7 @@ application-`Result` в общий `ApiResponse`-конверт напрямую
 `CreateTicketCommandHandler` таким же образом строит более богатый
 `contracts.ticket.TicketDetailView` (тикет и его сообщения), поэтому `POST`
 тоже не требует маппинга на стороне роутера.
-`application/queries/get_ticket_detail.py` — единственный комбинированный
+`core/application/queries/get_ticket_detail.py` — единственный комбинированный
 запрос, который вызывает эндпоинт для `GET /{ticket_id}`: он загружает тикет и
 первую страницу его сообщений вместе, поэтому эндпоинт никогда не оркестрирует
 два вызова handler'а. Каждый `DELETE` возвращает `200` с `data: null`; пагинация

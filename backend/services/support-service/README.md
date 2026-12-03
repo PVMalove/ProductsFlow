@@ -12,7 +12,7 @@
 ## Архитектурные особенности
 - **Проверка JWT — не через identity.** В отличие от `catalog-service`, support проверяет подпись токена **статически сконфигурированным публичным ключом** (`SUPPORT_JWT_PUBLIC_KEY`/`_PATH`), без единого сетевого обращения к identity. **Deny-by-default**: валидный токен без локальной проекции пользователя — `401`; известный, но неактивный/удалённый — `403`. Синхронного добора (в отличие от catalog) нет вовсе.
 - **Transactional Outbox**: Мутации агрегатов `Ticket`/`TicketMessage` порождают события явным вызовом в `SqlTicketRepository`, в той же транзакции (Unit of Work), что и сама мутация — не через ORM-миксин.
-- **Тонкие эндпоинты**: Контроллеры в `src/api/` занимаются только маппингом HTTP-структур в `Command`/`Query`-объекты, делегируя выполнение Хэндлерам, которые ничего не знают об HTTP.
+- **Тонкие эндпоинты**: Контроллеры в `src/hosts/http_api/` занимаются только маппингом HTTP-структур в `Command`/`Query`-объекты, делегируя выполнение Хэндлерам, которые ничего не знают об HTTP.
 - **Изолированное тестирование**: Юнит- и интеграционные тесты строго в границах своего сервиса; межсервисные сценарии — в общем `backend/tests/e2e/`.
 
 ## Команды разработчика
@@ -48,10 +48,10 @@ make up_prod
 2. Скопируйте .env.example в .env внутри директории support-service.
 3. Находясь в директории support-service, примените миграции базы данных:
    ```bash
-   uv run alembic upgrade head
+   PYTHONPATH=src uv run python -m hosts.migrator
    ```
 4. Запустите сервис локально на порту 8003:
    ```bash
-   uv run uvicorn src.api.main:app --port 8003 --reload
+   PYTHONPATH=src uv run uvicorn hosts.http_api.main:app --port 8003 --reload
    ```
 Swagger сервиса будет доступен по адресу: [http://localhost:8003/docs](http://localhost:8003/docs)

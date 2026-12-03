@@ -16,9 +16,9 @@ from kernel_platform.topology import declare_topology
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from api.workers.worker import build_user_event_handler
-from domain.entities.ticket import Ticket
-from domain.ticket_status import TicketStatus
+from contracts.ticket_status import TicketStatus
+from core.domain.entities.ticket import Ticket
+from hosts.ticket_worker import build_user_event_handler
 from infrastructure.db.entity_configurations.models import (
     ProcessedMessage,
     TicketMessageModel,

@@ -1,12 +1,12 @@
 import uuid
 
-from application.queries.get_ticket_detail import (
+from core.application.queries.get_ticket_detail import (
     GetTicketDetailQuery,
     GetTicketDetailQueryHandler,
 )
-from domain.entities.ticket import Ticket
-from domain.repositories import Cursor, MessagePage, PageInfo, TicketPage
-from domain.value_objects.ticket_id import TicketId
+from core.domain.entities.ticket import Ticket
+from core.domain.repositories import Cursor, MessagePage, PageInfo, TicketPage
+from core.domain.value_objects.ticket_id import TicketId
 
 
 class _FakeTicketQueryPort:

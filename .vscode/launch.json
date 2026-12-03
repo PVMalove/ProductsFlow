@@ -34,7 +34,7 @@
       "type": "debugpy",
       "request": "launch",
       "module": "uvicorn",
-      "args": ["api.main:app", "--reload", "--port", "9012"],
+      "args": ["hosts.http_api.main:app", "--reload", "--port", "9012"],
       "cwd": "${workspaceFolder}/backend/services/support-service",
       "env": {
         "PYTHONPATH": "${workspaceFolder}/backend/services/support-service/src"

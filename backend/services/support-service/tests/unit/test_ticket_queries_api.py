@@ -5,7 +5,25 @@ from kernel_domain.errors import Error, ErrorType
 from kernel_domain.result import Result
 from kernel_platform.security import Actor, ActorRole
 
-from api.http.dependencies import (
+from contracts.ticket import TicketView
+from contracts.ticket_status import TicketStatus
+from core.application.commands import (
+    AddTicketMessageCommand,
+    ChangeTicketStatusCommand,
+    DeleteTicketMessageCommand,
+    EditTicketMessageCommand,
+)
+from core.application.queries import (
+    GetTicketDetailQuery,
+    ListAdminTicketsQuery,
+    ListTicketsQuery,
+    TicketDetail,
+)
+from core.application.views import ticket_detail_view, ticket_view
+from core.domain.entities.ticket import Ticket
+from core.domain.repositories import PageInfo, TicketPage
+from hosts.http_api.auth import get_current_actor
+from hosts.http_api.dependencies import (
     get_add_ticket_message_handler,
     get_change_ticket_status_handler,
     get_delete_ticket_message_handler,
@@ -14,24 +32,7 @@ from api.http.dependencies import (
     get_list_tickets_handler,
     get_ticket_detail_handler,
 )
-from api.http.main import app
-from application.commands import (
-    AddTicketMessageCommand,
-    ChangeTicketStatusCommand,
-    DeleteTicketMessageCommand,
-    EditTicketMessageCommand,
-)
-from application.queries import (
-    GetTicketDetailQuery,
-    ListAdminTicketsQuery,
-    ListTicketsQuery,
-    TicketDetail,
-)
-from contracts.ticket import TicketDetailView, TicketView
-from domain.entities.ticket import Ticket
-from domain.repositories import PageInfo, TicketPage
-from domain.ticket_status import TicketStatus
-from infrastructure.security.auth import get_current_actor
+from hosts.http_api.main import app
 
 
 def _actor(user_id: uuid.UUID, *, admin: bool = False) -> Actor:
@@ -96,7 +97,7 @@ def test_ticket_detail_reads_messages_through_one_combined_query() -> None:
         async def execute(self, query: GetTicketDetailQuery) -> Result[TicketDetail]:
             return Result[TicketDetail].ok(
                 TicketDetail(
-                    view=TicketDetailView.from_domain(ticket, ticket.messages),
+                    view=ticket_detail_view(ticket, ticket.messages),
                     messages_page_info=PageInfo(None, None, False, False),
                 )
             )
@@ -132,7 +133,7 @@ def test_admin_ticket_detail_returns_any_ticket_for_an_admin() -> None:
             assert query.is_admin is True
             return Result[TicketDetail].ok(
                 TicketDetail(
-                    view=TicketDetailView.from_domain(ticket, ticket.messages),
+                    view=ticket_detail_view(ticket, ticket.messages),
                     messages_page_info=PageInfo(None, None, False, False),
                 )
             )
@@ -232,7 +233,7 @@ def test_ticket_message_endpoint_passes_owner_or_admin_context() -> None:
             assert command.ticket_id == ticket.id
             assert command.actor_id == author_id
             assert command.is_admin is False
-            return Result[TicketView].ok(TicketView.from_domain(ticket))
+            return Result[TicketView].ok(ticket_view(ticket))
 
     app.dependency_overrides[get_current_actor] = lambda: _actor(author_id)
     app.dependency_overrides[get_add_ticket_message_handler] = lambda: FakeHandler()
@@ -262,7 +263,7 @@ def test_admin_status_endpoint_passes_status_command() -> None:
             assert command.actor_id == admin_id
             assert command.status is TicketStatus.IN_PROGRESS
             assert command.is_admin is True
-            return Result[TicketView].ok(TicketView.from_domain(ticket))
+            return Result[TicketView].ok(ticket_view(ticket))
 
     app.dependency_overrides[get_current_actor] = lambda: _actor(admin_id, admin=True)
     app.dependency_overrides[get_change_ticket_status_handler] = lambda: FakeHandler()
@@ -327,7 +328,7 @@ def test_ticket_message_edit_endpoint_passes_message_command() -> None:
             assert command.actor_id == author_id
             assert command.body == "Corrected"
             assert command.is_admin is True
-            return Result[TicketView].ok(TicketView.from_domain(ticket))
+            return Result[TicketView].ok(ticket_view(ticket))
 
     app.dependency_overrides[get_current_actor] = lambda: _actor(author_id, admin=True)
     app.dependency_overrides[get_edit_ticket_message_handler] = lambda: FakeHandler()

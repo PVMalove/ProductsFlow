@@ -1,7 +1,7 @@
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
-from api.bootstrap import check_database_connectivity
+from hosts.migrator import check_database_connectivity
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 

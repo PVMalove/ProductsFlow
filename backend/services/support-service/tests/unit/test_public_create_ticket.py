@@ -4,12 +4,13 @@ from fastapi.testclient import TestClient
 from kernel_domain.result import Result
 from kernel_platform.security import Actor, ActorRole
 
-from api.http.dependencies import get_create_ticket_handler
-from api.http.main import app
-from application.commands import CreateTicketCommand
 from contracts.ticket import TicketDetailView
-from domain.entities.ticket import Ticket
-from infrastructure.security.auth import get_current_actor
+from core.application.commands import CreateTicketCommand
+from core.application.views import ticket_detail_view
+from core.domain.entities.ticket import Ticket
+from hosts.http_api.auth import get_current_actor
+from hosts.http_api.dependencies import get_create_ticket_handler
+from hosts.http_api.main import app
 
 
 def test_create_ticket_requires_authentication() -> None:
@@ -47,7 +48,7 @@ def test_create_ticket_returns_created_resource() -> None:
                 first_message=command.first_message,
             ).value
             return Result[TicketDetailView].ok(
-                TicketDetailView.from_domain(ticket, ticket.messages)
+                ticket_detail_view(ticket, ticket.messages)
             )
 
     app.dependency_overrides[get_current_actor] = lambda: Actor(

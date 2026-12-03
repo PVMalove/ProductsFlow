@@ -1,6 +1,6 @@
 from fastapi import FastAPI
 
-from api.http.main import app
+from hosts.http_api.main import app
 
 
 def test_service_exposes_fastapi_entrypoint() -> None:

@@ -1,6 +1,6 @@
 # API
 
-`api.main:app` — точка входа сервиса, `api/tickets.py` — единственный роутер.
+`hosts.http_api.main:app` — точка входа сервиса, `hosts/http_api/endpoints/tickets.py` — единственный роутер.
 
 - `POST /api/v1/tickets` создаёт Ticket вместе с обязательным первым сообщением.
 - `GET /api/v1/tickets` — список Ticket'ов вызывающего с keyset-курсором.

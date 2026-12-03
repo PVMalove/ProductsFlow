@@ -3,9 +3,9 @@ import uuid
 import pytest
 from fake_support_unit_of_work import FakeSupportUnitOfWork
 
-from application.commands import CreateTicketCommand, CreateTicketCommandHandler
-from application.ports import TicketQueryPort
-from application.queries import (
+from core.application.commands import CreateTicketCommand, CreateTicketCommandHandler
+from core.application.ports import TicketQueryPort
+from core.application.queries import (
     GetTicketQuery,
     GetTicketQueryHandler,
     ListAdminTicketsQuery,
@@ -15,11 +15,11 @@ from application.queries import (
     ListTicketsQuery,
     ListTicketsQueryHandler,
 )
-from contracts.ticket import TicketDetailView
-from domain.entities.ticket import Ticket
-from domain.repositories import MessagePage, PageInfo, TicketPage
-from domain.unit_of_work import SupportUnitOfWork
-from domain.value_objects.ticket_id import TicketId
+from core.application.views import ticket_detail_view
+from core.domain.entities.ticket import Ticket
+from core.domain.repositories import MessagePage, PageInfo, TicketPage
+from core.domain.unit_of_work import SupportUnitOfWork
+from core.domain.value_objects.ticket_id import TicketId
 
 
 class FakeTicketRepository:
@@ -94,7 +94,7 @@ async def test_create_ticket_command_uses_the_command_port() -> None:
     assert result.is_ok
     assert result.value.author_id == author_id
     assert repository.created is not None
-    assert result.value == TicketDetailView.from_domain(
+    assert result.value == ticket_detail_view(
         repository.created, repository.created.messages
     )
     assert uow.committed
