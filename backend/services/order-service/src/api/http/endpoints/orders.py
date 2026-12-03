@@ -6,12 +6,22 @@ from kernel_platform.http.envelope import ApiResponse
 from kernel_platform.http.match import match_result
 from kernel_platform.security import Actor, ActorRole
 
-from api.http.dependencies import CancelOrderDI
+from api.http.dependencies import CancelOrderDI, GetOrderDI
 from application.commands import CancelOrderCommand
+from application.queries import GetOrderQuery
 from contracts.order import OrderView
 from infrastructure.security.auth import RequiredActiveUser
 
 router = APIRouter(prefix="/api/v1/orders", tags=["orders"])
+
+
+@router.get("/{order_id}", response_model=ApiResponse[OrderView])
+async def get_order(
+    order_id: uuid.UUID, auth: RequiredActiveUser, handler: GetOrderDI
+) -> ApiResponse[OrderView]:
+    query = GetOrderQuery(order_id=order_id, user_id=auth.user_id)
+    result: Result[OrderView] = await handler.execute(query)
+    return match_result(result)
 
 
 @router.post(

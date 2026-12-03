@@ -5,7 +5,7 @@ selection freeze -> reservation_outbox intent, all-or-nothing."""
 
 import logging
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from kernel_domain.result import Result
@@ -30,8 +30,8 @@ class CheckoutCommand:
     `bearer_token` форвардится в Catalog Quote от имени покупателя (D9)."""
 
     actor: Actor
-    idempotency_key: str
-    bearer_token: str
+    idempotency_key: str = field(repr=False)
+    bearer_token: str = field(repr=False)
 
 
 class CheckoutCommandHandler:
@@ -63,9 +63,8 @@ class CheckoutCommandHandler:
             if existing is not None:
                 if existing.request_fingerprint != fingerprint:
                     logger.warning(
-                        "Checkout отклонён: Idempotency-Key %s уже использован "
+                        "Checkout отклонён: Idempotency-Key уже использован "
                         "с другим содержимым корзины (user_id=%s)",
-                        command.idempotency_key,
                         command.actor.id,
                     )
                     return Result[OrderView].fail(
@@ -77,8 +76,7 @@ class CheckoutCommandHandler:
                     "idempotency_keys.order_id ссылается на существующий Order"
                 )
                 logger.info(
-                    "Checkout: реплей Idempotency-Key %s -> order_id=%s",
-                    command.idempotency_key,
+                    "Checkout: повтор запроса для order_id=%s",
                     order.id,
                 )
                 return Result[OrderView].ok(OrderView.from_domain(order))

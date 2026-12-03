@@ -10,14 +10,15 @@ from application.commands import (
     UpdateCartLineQuantityCommandHandler,
 )
 from application.ports import CatalogQuotePort
-from application.queries import GetCartQueryHandler
-from domain.repositories import CartRepository
+from application.queries import GetCartQueryHandler, GetOrderQueryHandler
+from domain.repositories import CartRepository, OrderRepository
 from domain.unit_of_work import (
     CartUnitOfWork,
     CheckoutUnitOfWork,
     OrderCancellationUnitOfWork,
 )
 from infrastructure.db.cart_repository import CartRepository as SqlCartRepository
+from infrastructure.db.order_repository import OrderRepository as SqlOrderRepository
 from infrastructure.db.session import DbSessionDI
 from infrastructure.db.unit_of_work import SqlOrderServiceUnitOfWork
 from infrastructure.http.catalog_client import CatalogClient
@@ -87,6 +88,20 @@ def get_get_cart_handler(repository: CartRepositoryDI) -> GetCartQueryHandler:
 GetCartDI = Annotated[GetCartQueryHandler, Depends(get_get_cart_handler)]
 
 
+def get_order_repository(session: DbSessionDI) -> OrderRepository:
+    return SqlOrderRepository(session)
+
+
+OrderRepositoryDI = Annotated[OrderRepository, Depends(get_order_repository)]
+
+
+def get_get_order_handler(repository: OrderRepositoryDI) -> GetOrderQueryHandler:
+    return GetOrderQueryHandler(repository)
+
+
+GetOrderDI = Annotated[GetOrderQueryHandler, Depends(get_get_order_handler)]
+
+
 def get_checkout_handler(
     uow: CheckoutUnitOfWorkDI, catalog: CatalogClientDI
 ) -> CheckoutCommandHandler:
@@ -123,6 +138,7 @@ __all__ = [
     "CheckoutDI",
     "CheckoutUnitOfWorkDI",
     "GetCartDI",
+    "GetOrderDI",
     "OrderCancellationUnitOfWorkDI",
     "RemoveCartLineDI",
     "UpdateCartLineQuantityDI",
@@ -134,7 +150,9 @@ __all__ = [
     "get_checkout_handler",
     "get_checkout_uow",
     "get_get_cart_handler",
+    "get_get_order_handler",
     "get_order_cancellation_uow",
+    "get_order_repository",
     "get_remove_cart_line_handler",
     "get_update_cart_line_quantity_handler",
 ]
