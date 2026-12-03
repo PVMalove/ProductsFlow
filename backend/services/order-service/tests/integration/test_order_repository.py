@@ -293,6 +293,11 @@ async def test_order_save_drains_order_completed_into_outbox_messages(
         "order_id": str(order.id),
         "correlation_id": str(order.id),
         "causation_id": str(causation_id),
+        "completed_at": fixed_utc_now().isoformat(),
+        "items": [
+            {"product_id": str(line.product_id), "quantity": line.quantity}
+            for line in order.lines
+        ],
     }
     assert await _journal(db_session, order.id) == [
         ("awaiting_reservation", "pending"),
