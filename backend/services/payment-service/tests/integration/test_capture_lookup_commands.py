@@ -26,16 +26,16 @@ from kernel_platform.topology import COMMANDS_EXCHANGE_NAME, declare_command_top
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-import api.workers.commands.payment_commands as payment_commands
-from api.workers.commands.payment_commands import (
-    handle_capture_command,
-    handle_lookup_capture_command,
-)
-from domain.entities.payment_authorization import PaymentAuthorization
-from domain.psp_client import (
+import hosts.saga_worker.commands.payment_commands as payment_commands
+from core.domain.entities.payment_authorization import PaymentAuthorization
+from core.domain.psp_client import (
     PspAuthorizeOutcome,
     PspCaptureLookupOutcome,
     PspCaptureOutcome,
+)
+from hosts.saga_worker.commands.payment_commands import (
+    handle_capture_command,
+    handle_lookup_capture_command,
 )
 from infrastructure.db.entity_configurations.models import PaymentAuthorizationModel
 from infrastructure.db.payment_repository import PaymentAuthorizationRepository

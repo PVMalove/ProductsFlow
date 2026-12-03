@@ -1,11 +1,11 @@
 """Domain-агрегат PaymentAuthorization (ADR 0016, issue #368) — Always-Valid
 Domain state machine, зеркалит test_inventory_entity.py."""
 
-from domain.entities.payment_authorization import (
+from core.domain.entities.payment_authorization import (
     PaymentAuthorization,
     PaymentAuthorizationStatus,
 )
-from domain.psp_client import (
+from core.domain.psp_client import (
     PspAuthorizeOutcome,
     PspCaptureLookupOutcome,
     PspCaptureOutcome,

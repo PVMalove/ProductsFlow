@@ -5,10 +5,10 @@ import pytest
 import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
+from hosts.http_api.auth import get_identity_client
+from hosts.http_api.session import get_db_session
 from infrastructure.db.entity_configurations.models import Base
-from infrastructure.db.session import get_db_session
 from infrastructure.psp.mock_psp_adapter import MockPspAdapter
-from infrastructure.security.auth import get_identity_client
 from tests.integration.fake_identity_client import FakeIdentityClient
 
 
@@ -64,8 +64,8 @@ async def payment_client(
     (`db_session`, savepoint на тест), фейкового identity-клиента и реального
     (детерминированного, без I/O) `MockPspAdapter` — HTTP-слой прогоняется
     целиком, identity-service — нет, реального PSP не существует (DoD п.7)."""
-    from api.http.dependencies import get_psp_client
-    from api.http.main import app
+    from hosts.http_api.dependencies import get_psp_client
+    from hosts.http_api.main import app
 
     async def _override_session() -> AsyncIterator[AsyncSession]:
         yield db_session

@@ -5,8 +5,8 @@ from types import TracebackType
 from kernel_platform.unit_of_work import SqlAlchemyUnitOfWork
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from domain.repositories import PaymentAuthorizationRepository
-from domain.unit_of_work import PaymentUnitOfWork
+from core.domain.repositories import PaymentAuthorizationRepository
+from core.domain.unit_of_work import PaymentUnitOfWork
 from infrastructure.db.payment_repository import (
     PaymentAuthorizationRepository as SqlPaymentAuthorizationRepository,
 )

@@ -21,8 +21,8 @@ from kernel_platform.topology import COMMANDS_EXCHANGE_NAME, declare_command_top
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-import api.workers.commands.payment_commands as payment_commands
-from api.workers.commands.payment_commands import (
+import hosts.saga_worker.commands.payment_commands as payment_commands
+from hosts.saga_worker.commands.payment_commands import (
     handle_authorize_command,
     handle_void_command,
 )

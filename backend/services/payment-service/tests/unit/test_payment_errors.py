@@ -2,7 +2,7 @@
 
 from kernel_domain.errors import ErrorType
 
-from domain.errors import PaymentErrors
+from core.domain.errors import PaymentErrors
 
 
 def test_invalid_amount_is_a_stable_validation_error() -> None:

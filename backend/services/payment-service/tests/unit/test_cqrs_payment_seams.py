@@ -2,7 +2,7 @@
 inventory's test_cqrs_inventory_seams.py) — ловит забытую регистрацию нового
 handler'а."""
 
-from application.commands import (
+from core.application.commands import (
     AuthorizePaymentCommand,
     AuthorizePaymentCommandHandler,
     CapturePaymentCommand,
@@ -10,7 +10,7 @@ from application.commands import (
     VoidPaymentCommand,
     VoidPaymentCommandHandler,
 )
-from application.queries import LookupPaymentQuery, LookupPaymentQueryHandler
+from core.application.queries import LookupPaymentQuery, LookupPaymentQueryHandler
 
 
 def test_payment_application_exposes_exactly_three_command_handlers() -> None:

@@ -6,9 +6,12 @@ import uuid
 
 from kernel_platform.security import Actor, ActorRole
 
-from application.commands import AuthorizePaymentCommand, AuthorizePaymentCommandHandler
 from contracts.payment import PaymentAuthorizationView
-from domain.psp_client import PspAuthorizeOutcome
+from core.application.commands import (
+    AuthorizePaymentCommand,
+    AuthorizePaymentCommandHandler,
+)
+from core.domain.psp_client import PspAuthorizeOutcome
 from tests.unit.fake_payment_repository import FakePaymentAuthorizationRepository
 from tests.unit.fake_payment_unit_of_work import FakePaymentUnitOfWork
 from tests.unit.fake_psp_client import FakePspClient

@@ -2,9 +2,9 @@
 lookup по idempotency-ключу, единственный реалистичный сценарий reconciliation
 (вызывающий может знать только ключ, который сам отправил)."""
 
-from application.queries import LookupPaymentQuery, LookupPaymentQueryHandler
-from domain.entities.payment_authorization import PaymentAuthorization
-from domain.psp_client import PspAuthorizeOutcome
+from core.application.queries import LookupPaymentQuery, LookupPaymentQueryHandler
+from core.domain.entities.payment_authorization import PaymentAuthorization
+from core.domain.psp_client import PspAuthorizeOutcome
 from tests.unit.fake_payment_repository import FakePaymentAuthorizationRepository
 
 

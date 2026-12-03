@@ -525,12 +525,7 @@ services:
     build:
       context: .
       dockerfile: services/payment-service/Dockerfile
-    command:
-      [
-        "sh",
-        "-c",
-        "alembic -c infrastructure/db/alembic.ini upgrade head && python -m api.bootstrap",
-      ]
+      target: migrator
     environment:
       APP_ENV: ${APP_ENV}
       PAYMENT_DATABASE_URL: ${PAYMENT_DATABASE_URL}
@@ -545,6 +540,7 @@ services:
     build:
       context: .
       dockerfile: services/payment-service/Dockerfile
+      target: http_api
     environment:
       APP_ENV: ${APP_ENV}
       PAYMENT_DATABASE_URL: ${PAYMENT_DATABASE_URL}
@@ -557,11 +553,11 @@ services:
 
   payment-worker:
     restart: unless-stopped
-    # payment.authorize.v1/payment.void.v1 command consumer (issue #371).
+    stop_signal: SIGINT
     build:
       context: .
       dockerfile: services/payment-service/Dockerfile
-    command: ["python", "-m", "api.workers.worker"]
+      target: saga_worker
     environment:
       APP_ENV: ${APP_ENV}
       PAYMENT_DATABASE_URL: ${PAYMENT_DATABASE_URL}
@@ -569,22 +565,25 @@ services:
     depends_on:
       payment-bootstrap:
         condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
     networks:
       - backend-network
 
   payment-outbox-worker:
     restart: unless-stopped
+    stop_signal: SIGINT
     build:
       context: .
       dockerfile: services/payment-service/Dockerfile
-    command: ["python", "-m", "api.workers.outbox_worker"]
+      target: outbox_worker
     environment:
       APP_ENV: ${APP_ENV}
       PAYMENT_DATABASE_URL: ${PAYMENT_DATABASE_URL}
       PAYMENT_AMQP_URL: ${PAYMENT_AMQP_URL}
     depends_on:
-      payment-db:
-        condition: service_healthy
+      payment-bootstrap:
+        condition: service_completed_successfully
       rabbitmq:
         condition: service_healthy
     networks:

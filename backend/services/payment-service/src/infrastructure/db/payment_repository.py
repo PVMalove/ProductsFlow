@@ -4,11 +4,11 @@ from sqlalchemy import or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from domain.entities.payment_authorization import (
+from core.domain.entities.payment_authorization import (
     PaymentAuthorization,
     PaymentAuthorizationStatus,
 )
-from domain.repositories import (
+from core.domain.repositories import (
     PaymentAuthorizationRepository as PaymentAuthorizationRepositoryPort,
 )
 from infrastructure.db.entity_configurations.models import PaymentAuthorizationModel
