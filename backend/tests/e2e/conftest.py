@@ -3,6 +3,7 @@ import os
 import socket
 import subprocess
 import time
+import uuid
 from collections.abc import AsyncIterator, Iterable
 from pathlib import Path
 from random import uniform
@@ -16,7 +17,7 @@ _COMPOSE_FILES = (
     "docker-compose.yml",
     "docker-compose.e2e.yml",
 )
-_COMPOSE_PROJECT = "productsflow-e2e"
+_COMPOSE_PROJECT = f"productsflow-e2e-{uuid.uuid4().hex[:12]}"
 _ADMIN_EMAIL = "e2e-admin@example.test"
 _ADMIN_PASSWORD = "E2e-admin-password-123"
 _READINESS_DEADLINE_SECONDS = 30.0

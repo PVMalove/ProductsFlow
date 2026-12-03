@@ -47,13 +47,13 @@ def rabbitmq_amqp_url(rabbitmq_container: RabbitMqContainer) -> str:
     return f"amqp://{rabbitmq_container.username}:{rabbitmq_container.password}@{params.host}:{params.port}/{vhost}"
 
 
-@pytest_asyncio.fixture(scope="module", loop_scope="session")
+@pytest_asyncio.fixture(loop_scope="session")
 async def amqp_connection(
     rabbitmq_amqp_url: str,
 ) -> AsyncIterator[AbstractRobustConnection]:
     """Открывает robust коннекшен к кролику с автореконнектом.
 
-    Открывается один раз на модуль. По завершении аккуратно закрывает сокет.
+    Каждый тест открывает своё соединение и закрывает его после завершения.
 
     Args:
         rabbitmq_amqp_url (str): URI кролика.

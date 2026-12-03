@@ -8,36 +8,26 @@ import os
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 
-MEMBERS = (
-    "kernel-domain",
-    "kernel-platform",
-    "observability",
-    "test-support",
+SERVICES = (
     "identity-service",
     "catalog-service",
     "support-service",
+    "inventory-service",
+    "payment-service",
+    "order-service",
 )
-SERVICES = ("identity-service", "catalog-service", "support-service")
+LIBRARIES = ("kernel-domain", "kernel-platform", "observability", "test-support")
+MEMBERS = (*LIBRARIES, *SERVICES)
 
 PACKAGE_PATHS = {
-    "backend/libs/kernel-domain/": "kernel-domain",
-    "backend/libs/kernel-platform/": "kernel-platform",
-    "backend/libs/observability/": "observability",
-    "backend/libs/test-support/": "test-support",
-    "backend/services/identity-service/": "identity-service",
-    "backend/services/catalog-service/": "catalog-service",
-    "backend/services/support-service/": "support-service",
+    **{f"backend/libs/{library}/": library for library in LIBRARIES},
+    **{f"backend/services/{service}/": service for service in SERVICES},
 }
 DEPENDENTS = {
-    "kernel-domain": {
-        "kernel-platform",
-        "identity-service",
-        "catalog-service",
-        "support-service",
-    },
-    "kernel-platform": {"identity-service", "catalog-service", "support-service"},
-    "observability": {"identity-service", "catalog-service"},
-    "test-support": {"catalog-service", "support-service"},
+    "kernel-domain": {"kernel-platform", *SERVICES},
+    "kernel-platform": set(SERVICES),
+    "observability": set(SERVICES),
+    "test-support": {"kernel-platform", *SERVICES} - {"identity-service"},
 }
 SHARED_INFRASTRUCTURE_FILES = {
     ".github/workflows/ci.yml",

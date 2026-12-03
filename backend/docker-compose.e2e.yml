@@ -13,6 +13,18 @@ x-catalog-environment: &catalog-environment
   MINIO_ROOT_PASSWORD: minio-secret-key
   MINIO_BUCKET_NAME_PRODUCT: product-chunks
 
+x-inventory-environment: &inventory-environment
+  APP_ENV: e2e
+  INVENTORY_DATABASE_URL: postgresql+asyncpg://admin:admin@inventory-db:5432/inventory
+
+x-payment-environment: &payment-environment
+  APP_ENV: e2e
+  PAYMENT_DATABASE_URL: postgresql+asyncpg://admin:admin@payment-db:5432/payment
+
+x-order-environment: &order-environment
+  APP_ENV: e2e
+  ORDER_DATABASE_URL: postgresql+asyncpg://admin:admin@order-db:5432/order
+
 services:
   # The key pair is generated inside this project-scoped volume for every
   # stack. No developer key or credential is ever mounted into E2E.
@@ -145,13 +157,91 @@ services:
       [
         "sh",
         "-c",
-        "until python -m api.worker; do echo 'support-worker: topology unavailable, retrying in 1s'; sleep 1; done",
+        "until python -m api.workers.worker; do echo 'support-worker: topology unavailable, retrying in 1s'; sleep 1; done",
       ]
     environment:
       APP_ENV: e2e
       SUPPORT_DATABASE_URL: postgresql+asyncpg://admin:admin@support-db:5432/support
       SUPPORT_AMQP_URL: amqp://guest:guest@rabbitmq:5672/
     depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+  inventory-bootstrap:
+    environment:
+      <<: *inventory-environment
+
+  inventory-api:
+    environment:
+      <<: *inventory-environment
+      INVENTORY_IDENTITY_BASE_URL: http://identity-api:8000
+
+  inventory-worker:
+    environment:
+      <<: *inventory-environment
+      INVENTORY_AMQP_URL: amqp://guest:guest@rabbitmq:5672/
+    depends_on:
+      inventory-bootstrap:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+
+  inventory-outbox-worker:
+    environment:
+      <<: *inventory-environment
+      INVENTORY_AMQP_URL: amqp://guest:guest@rabbitmq:5672/
+    depends_on:
+      inventory-bootstrap:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+
+  payment-bootstrap:
+    environment:
+      <<: *payment-environment
+
+  payment-api:
+    environment:
+      <<: *payment-environment
+      PAYMENT_IDENTITY_BASE_URL: http://identity-api:8000
+
+  payment-worker:
+    environment:
+      <<: *payment-environment
+      PAYMENT_AMQP_URL: amqp://guest:guest@rabbitmq:5672/
+    depends_on:
+      payment-bootstrap:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+
+  payment-outbox-worker:
+    environment:
+      <<: *payment-environment
+      PAYMENT_AMQP_URL: amqp://guest:guest@rabbitmq:5672/
+    depends_on:
+      payment-bootstrap:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+
+  order-bootstrap:
+    environment:
+      <<: *order-environment
+
+  order-api:
+    environment:
+      <<: *order-environment
+      ORDER_IDENTITY_BASE_URL: http://identity-api:8000
+      ORDER_CATALOG_BASE_URL: http://catalog-api:8000
+
+  order-worker:
+    environment:
+      <<: *order-environment
+      ORDER_AMQP_URL: amqp://guest:guest@rabbitmq:5672/
+    depends_on:
+      order-bootstrap:
+        condition: service_completed_successfully
       rabbitmq:
         condition: service_healthy
 
