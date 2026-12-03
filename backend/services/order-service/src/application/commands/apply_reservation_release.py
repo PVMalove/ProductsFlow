@@ -68,6 +68,9 @@ class ApplyReservationReleaseCommandHandler:
                     command.reason.value,
                 )
                 return
+            case ReservationReleaseOutcome.LATE_RESERVATION_RELEASED:
+                await self._order_repo.save(order)
+                return
             case ReservationReleaseOutcome.COMPENSATION_COMPLETED:
                 await self._order_repo.save(order)
                 await self._return_lines_to_cart(order)

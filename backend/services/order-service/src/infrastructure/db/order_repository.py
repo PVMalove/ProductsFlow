@@ -3,12 +3,18 @@ from collections.abc import Callable, Iterable
 from datetime import datetime, timedelta
 
 from kernel_platform.outbox.drain import drain_events_to_outbox
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.clock import utc_now
 from core.settings import settings
-from domain.entities.order import Order, OrderLine, OrderSagaStep, OrderStatus
+from domain.entities.order import (
+    STEPS_BEFORE_CAPTURE,
+    Order,
+    OrderLine,
+    OrderSagaStep,
+    OrderStatus,
+)
 from domain.repositories import OrderRepository as OrderRepositoryPort
 from infrastructure.db.entity_configurations.models import (
     OrderLineModel,
@@ -48,6 +54,34 @@ class OrderRepository:
             rows[0][0], (line for _, line in rows if line is not None)
         )
 
+    async def claim_due_before_capture(self, *, now: datetime) -> Order | None:
+        """Блокирует один просроченный заказ, доступный этому экземпляру воркера."""
+        row = await self.session.scalar(
+            select(OrderModel)
+            .where(
+                OrderModel.saga_deadline_at <= now,
+                or_(
+                    and_(
+                        OrderModel.status == OrderStatus.PENDING.value,
+                        OrderModel.saga_step.in_(
+                            step.value for step in STEPS_BEFORE_CAPTURE
+                        ),
+                    ),
+                    and_(
+                        OrderModel.status == OrderStatus.CANCELLED.value,
+                        OrderModel.saga_step
+                        == OrderSagaStep.AWAITING_RESERVATION.value,
+                    ),
+                ),
+            )
+            .order_by(OrderModel.saga_deadline_at, OrderModel.id)
+            .limit(1)
+            .with_for_update(skip_locked=True)
+        )
+        if row is None:
+            return None
+        return await self._hydrate_locked_order(row)
+
     async def get_locked_by_id(self, order_id: uuid.UUID) -> Order | None:
         row = await self.session.scalar(
             select(OrderModel)
@@ -59,6 +93,9 @@ class OrderRepository:
         )
         if row is None:
             return None
+        return await self._hydrate_locked_order(row)
+
+    async def _hydrate_locked_order(self, row: OrderModel) -> Order:
         line_rows = await self.session.scalars(
             select(OrderLineModel)
             .where(OrderLineModel.order_id == row.id)

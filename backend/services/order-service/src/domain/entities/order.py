@@ -38,6 +38,8 @@ class OrderStatus(Enum):
 class OrderSagaStep(Enum):
     AWAITING_RESERVATION = "awaiting_reservation"
     RESERVATION_FAILED = "reservation_failed"
+    RESERVATION_TIMED_OUT = "reservation_timed_out"
+    RELEASING_LATE_RESERVATION = "releasing_late_reservation"
     # issue #375, D1: заменяет `reservation_confirmed` (#372) — после резерва
     # Saga ждёт результата `payment.authorize.v1`.
     AWAITING_AUTHORIZATION = "awaiting_authorization"
@@ -65,6 +67,7 @@ class OrderSagaStep(Enum):
             OrderSagaStep.AWAITING_ALLOCATION,
             OrderSagaStep.AWAITING_CAPTURE,
             OrderSagaStep.COMPENSATING,
+            OrderSagaStep.RELEASING_LATE_RESERVATION,
         )
 
 
@@ -93,6 +96,7 @@ class ReservationReleaseOutcome(Enum):
     # Нет перехода (повтор, терминал, `AWAITING_CAPTURE`, `manual` вне
     # `COMPENSATING`).
     IGNORED = "ignored"
+    LATE_RESERVATION_RELEASED = "late_reservation_released"
     # `COMPENSATING` -> `COMPENSATED`: строки Order уже забраны из Cart,
     # возвращаются в него.
     COMPENSATION_COMPLETED = "compensation_completed"
@@ -110,11 +114,12 @@ FAILURE_REASON_PAYMENT_TIMED_OUT = "PAYMENT_TIMED_OUT"
 # попадает в `unavailable_reason` возвращённых строк Cart.
 FAILURE_REASON_CANCELLED_BY_CUSTOMER = "CANCELLED_BY_CUSTOMER"
 FAILURE_REASON_RESERVATION_EXPIRED = "RESERVATION_EXPIRED"
+FAILURE_REASON_SAGA_TIMED_OUT = "SAGA_TIMED_OUT"
 
 # issue #377, D1/R1: «до capture» — до запроса `payment.capture.v1`. В
 # `AWAITING_CAPTURE` capture уже отправлен: void после него — тихий no-op
 # payment-service, void до него отправляет capture в DLQ.
-_STEPS_BEFORE_CAPTURE = frozenset(
+STEPS_BEFORE_CAPTURE = frozenset(
     {
         OrderSagaStep.AWAITING_RESERVATION,
         OrderSagaStep.AWAITING_AUTHORIZATION,
@@ -247,7 +252,16 @@ class Order(Entity[uuid.UUID]):
         Отменённый с подтверждёнными строками — `COMPENSATING` (строки усечены
         до подтверждённых, резерв надо освободить); иначе — `COMPENSATED`
         (резерва нет). Истёкший Order сюда не попадает: `expire` сразу
-        `COMPENSATED`, поздний результат отсекает guard выше."""
+        `COMPENSATED`, поздний результат отсекает проверка шага.
+        После таймаута поздний непустой резерв переходит к освобождению.
+        Строки корзины к этому моменту уже разблокированы."""
+        if self._saga_step is OrderSagaStep.RESERVATION_TIMED_OUT:
+            if confirmed_product_ids:
+                self._saga_step = OrderSagaStep.RELEASING_LATE_RESERVATION
+            else:
+                self._saga_step = OrderSagaStep.COMPENSATED
+            return True
+
         if self._saga_step is not OrderSagaStep.AWAITING_RESERVATION:
             return False
 
@@ -366,6 +380,23 @@ class Order(Entity[uuid.UUID]):
             self._saga_step = OrderSagaStep.COMPENSATING
         return True
 
+    def time_out_before_capture(self) -> bool:
+        """Завершает ожидание до списания и сохраняет путь для поздних ответов."""
+        awaiting_reservation = self._saga_step is OrderSagaStep.AWAITING_RESERVATION
+        cancelled_in_flight = (
+            self._status is OrderStatus.CANCELLED and awaiting_reservation
+        )
+        if not cancelled_in_flight and not self._terminate_before_capture(
+            OrderStatus.FAILED, FAILURE_REASON_SAGA_TIMED_OUT
+        ):
+            return False
+        self._saga_step = (
+            OrderSagaStep.RESERVATION_TIMED_OUT
+            if awaiting_reservation
+            else OrderSagaStep.COMPENSATING
+        )
+        return True
+
     def expire(self) -> bool:
         """Истечение резерва (`inventory.released.v1` с `reason=expired`,
         issue #377, D1). Тот же guard, что `cancel`: `False` без мутации, если
@@ -391,6 +422,12 @@ class Order(Entity[uuid.UUID]):
         (`expire`), а отменённый, пока результат резерва был в пути
         (`CANCELLED` + `AWAITING_RESERVATION`), сразу `COMPENSATED` — статус и
         причина отмены сохраняются. Остальное — `IGNORED` без мутации."""
+        if self._saga_step is OrderSagaStep.RELEASING_LATE_RESERVATION or (
+            self._saga_step is OrderSagaStep.RESERVATION_TIMED_OUT
+            and reason is ReleaseReason.EXPIRED
+        ):
+            self._saga_step = OrderSagaStep.COMPENSATED
+            return ReservationReleaseOutcome.LATE_RESERVATION_RELEASED
         if self.complete_compensation():
             return ReservationReleaseOutcome.COMPENSATION_COMPLETED
         if reason is not ReleaseReason.EXPIRED:
@@ -407,12 +444,19 @@ class Order(Entity[uuid.UUID]):
         return ReservationReleaseOutcome.EXPIRED_LINES_TAKEN
 
     def record_late_authorization(self, *, authorization_id: uuid.UUID) -> bool:
-        """Фиксирует успешную авторизацию, пришедшую после отмены или
-        истечения Order (issue #377, D1): вызывающий обязан её аннулировать
+        """Фиксирует успешную авторизацию после отмены, истечения резерва или
+        таймаута саги. Вызывающий обязан её аннулировать
         (`payment.void.v1`). `False` без мутации для любого другого статуса и
         для уже сохранённой авторизации (повторный факт не ставит второй
         void)."""
-        if self._status not in (OrderStatus.CANCELLED, OrderStatus.EXPIRED):
+        timed_out = (
+            self._status is OrderStatus.FAILED
+            and self._failure_reason == FAILURE_REASON_SAGA_TIMED_OUT
+        )
+        if (
+            self._status not in (OrderStatus.CANCELLED, OrderStatus.EXPIRED)
+            and not timed_out
+        ):
             return False
         if self._payment_authorization_id is not None:
             return False
@@ -432,5 +476,5 @@ class Order(Entity[uuid.UUID]):
     def _is_pending_before_capture(self) -> bool:
         return (
             self._status is OrderStatus.PENDING
-            and self._saga_step in _STEPS_BEFORE_CAPTURE
+            and self._saga_step in STEPS_BEFORE_CAPTURE
         )

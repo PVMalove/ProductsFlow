@@ -9,7 +9,7 @@ AC1-AC4; issue #377, AC1-AC4): `handle_inventory_event`/`handle_payment_event`
 import json
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import cast
 
 import pytest
@@ -26,6 +26,7 @@ from api.workers.commands.inventory_event_handler import (
 from api.workers.commands.payment_event_handler import (
     handle_payment_event,
 )
+from api.workers.saga_watchdog import expire_due_orders
 from application.commands.cancel_order import (
     CancelOrderCommand,
     CancelOrderCommandHandler,
@@ -36,6 +37,7 @@ from domain.entities.order import Order, OrderLine, OrderSagaStep, OrderStatus
 from infrastructure.db.cart_repository import CartRepository
 from infrastructure.db.entity_configurations.models import (
     OrderLineModel,
+    OrderModel,
     OrderSagaTransitionModel,
     ProcessedMessageModel,
     ReservationOutboxModel,
@@ -1234,3 +1236,134 @@ async def test_cancel_after_expiry_conflicts(
     assert result.error.code == "order_not_cancellable"
     order = await _load_order(saga_session_factory, checkout.order_id)
     assert order.status is OrderStatus.EXPIRED
+
+
+@pytest.mark.parametrize("cancelled", [False, True])
+async def test_watchdog_releases_a_late_reservation_without_duplicating_cart_lines(
+    saga_session_factory: async_sessionmaker[AsyncSession], cancelled: bool
+) -> None:
+    checkout = await _checked_out_order(saga_session_factory)
+    if cancelled:
+        assert (await _cancel(saga_session_factory, checkout)).is_ok
+    expected_status = OrderStatus.CANCELLED if cancelled else OrderStatus.FAILED
+    expected_reason = "CANCELLED_BY_CUSTOMER" if cancelled else "SAGA_TIMED_OUT"
+    async with saga_session_factory() as session:
+        deadline = await session.scalar(
+            select(OrderModel.saga_deadline_at).where(
+                OrderModel.id == checkout.order_id
+            )
+        )
+    assert deadline is not None
+
+    assert (
+        await expire_due_orders(
+            saga_session_factory, now=deadline - timedelta(seconds=1)
+        )
+        == 0
+    )
+    assert await expire_due_orders(saga_session_factory, now=deadline) == 1
+    assert await expire_due_orders(saga_session_factory, now=deadline) == 0
+
+    order = await _load_order(saga_session_factory, checkout.order_id)
+    assert order.status is expected_status
+    assert order.saga_step is OrderSagaStep.RESERVATION_TIMED_OUT
+    assert order.failure_reason == expected_reason
+    lines = await _cart_lines(saga_session_factory, checkout.user_id)
+    assert len(lines) == 2
+    assert all(line.locked_by_order_id is None for line in lines.values())
+
+    await _deliver_reserved(saga_session_factory, checkout, message_id=1)
+    await _deliver_reserved(saga_session_factory, checkout, message_id=2)
+    await _deliver_released(saga_session_factory, checkout.order_id, message_id=3)
+
+    order = await _load_order(saga_session_factory, checkout.order_id)
+    assert order.status is expected_status
+    assert order.saga_step is OrderSagaStep.COMPENSATED
+    rows = await _outbox_rows(saga_session_factory, checkout.order_id)
+    assert [row.command_type for row in rows] == ["inventory.release.v1"]
+    lines = await _cart_lines(saga_session_factory, checkout.user_id)
+    assert len(lines) == 2
+    assert lines[checkout.confirmed.product_id].quantity == checkout.confirmed.quantity
+
+
+async def test_watchdog_releases_stock_and_voids_late_authorization(
+    saga_session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    checkout = await _checked_out_order(saga_session_factory)
+    await _deliver_reserved(saga_session_factory, checkout, message_id=1)
+    due = datetime.now(UTC) + timedelta(minutes=4)
+    authorization_id = uuid.uuid4()
+
+    assert await expire_due_orders(saga_session_factory, now=due) == 1
+    assert await expire_due_orders(saga_session_factory, now=due) == 0
+    await _deliver_released(saga_session_factory, checkout.order_id, message_id=2)
+    for message_id in (1, 2):
+        await _deliver_authorization(
+            saga_session_factory,
+            checkout.order_id,
+            "payment.authorized.v1",
+            message_id=message_id,
+            authorization_id=authorization_id,
+        )
+
+    order = await _load_order(saga_session_factory, checkout.order_id)
+    assert order.status is OrderStatus.FAILED
+    assert order.saga_step is OrderSagaStep.COMPENSATED
+    assert order.payment_authorization_id == authorization_id
+    rows = await _outbox_rows(saga_session_factory, checkout.order_id)
+    assert sorted(row.command_type for row in rows) == [
+        "inventory.release.v1",
+        "payment.authorize.v1",
+        "payment.void.v1",
+    ]
+    assert _payloads(rows, "payment.void.v1") == [
+        {"authorization_id": str(authorization_id)}
+    ]
+    lines = await _cart_lines(saga_session_factory, checkout.user_id)
+    assert lines[checkout.confirmed.product_id].unavailable_reason == "SAGA_TIMED_OUT"
+
+
+async def test_watchdog_voids_stored_authorization_and_rejects_late_allocation(
+    saga_session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    authorization_id = uuid.uuid4()
+    checkout = await _authorized_order(saga_session_factory, authorization_id)
+
+    assert (
+        await expire_due_orders(
+            saga_session_factory, now=datetime.now(UTC) + timedelta(minutes=4)
+        )
+        == 1
+    )
+    await _deliver_allocated(saga_session_factory, checkout, message_id=2)
+    await _deliver_released(saga_session_factory, checkout.order_id, message_id=3)
+
+    order = await _load_order(saga_session_factory, checkout.order_id)
+    assert order.status is OrderStatus.FAILED
+    assert order.saga_step is OrderSagaStep.COMPENSATED
+    rows = await _outbox_rows(saga_session_factory, checkout.order_id)
+    assert not _rows_of_type(rows, "payment.capture.v1")
+    assert len(_rows_of_type(rows, "inventory.release.v1")) == 1
+    assert _payloads(rows, "payment.void.v1") == [
+        {"authorization_id": str(authorization_id)}
+    ]
+
+
+async def test_watchdog_leaves_an_unconfirmed_capture_pending(
+    saga_session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    checkout = await _allocated_order(saga_session_factory, uuid.uuid4())
+    before = await _outbox_rows(saga_session_factory, checkout.order_id)
+
+    assert (
+        await expire_due_orders(
+            saga_session_factory, now=datetime.now(UTC) + timedelta(minutes=4)
+        )
+        == 0
+    )
+
+    order = await _load_order(saga_session_factory, checkout.order_id)
+    assert order.status is OrderStatus.PENDING
+    assert order.saga_step is OrderSagaStep.AWAITING_CAPTURE
+    after = await _outbox_rows(saga_session_factory, checkout.order_id)
+    assert {row.id for row in after} == {row.id for row in before}

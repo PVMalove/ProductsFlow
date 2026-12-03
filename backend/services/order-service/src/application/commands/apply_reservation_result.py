@@ -61,6 +61,7 @@ class ApplyReservationResultCommandHandler:
             )
             return
 
+        was_timed_out = order.saga_step is OrderSagaStep.RESERVATION_TIMED_OUT
         applied = order.apply_reservation_result(
             confirmed_product_ids=command.confirmed_product_ids
         )
@@ -73,6 +74,11 @@ class ApplyReservationResultCommandHandler:
             return
 
         await self._order_repo.save(order)
+
+        if was_timed_out:
+            if order.saga_step is OrderSagaStep.RELEASING_LATE_RESERVATION:
+                await self._outbox.enqueue_release(order_id=order.id)
+            return
 
         if order.saga_step is OrderSagaStep.AWAITING_AUTHORIZATION:
             await self._outbox.enqueue_authorization(

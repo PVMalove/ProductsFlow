@@ -5,11 +5,13 @@ import logging
 
 import aio_pika
 from kernel_platform.consumer import consume
+from observability.formatters import configure_logging
 from observability.tracing import configure_tracing
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from api.workers.commands.inventory_event_handler import build_inventory_event_handler
 from api.workers.commands.payment_event_handler import build_payment_event_handler
+from api.workers.saga_watchdog import watch_saga_deadlines
 from core.settings import settings
 from infrastructure.amqp.reply_topology import declare_order_reply_queues
 from infrastructure.db.engine import build_engine
@@ -18,6 +20,7 @@ logger = logging.getLogger(__name__)
 
 
 async def main() -> None:
+    configure_logging(settings.app_env, "order-worker")
     configure_tracing("order-worker")
     engine = build_engine(settings.order_database_url)
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
@@ -39,7 +42,7 @@ async def main() -> None:
                 prefetch_count=1,
             )
             logger.info("Order saga consumers started")
-            await asyncio.Future()
+            await watch_saga_deadlines(session_factory)
     finally:
         await engine.dispose()
 

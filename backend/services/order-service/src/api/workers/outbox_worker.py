@@ -8,6 +8,7 @@ from aio_pika import ExchangeType
 from kernel_platform.outbox.publisher import OutboxPublisher
 from kernel_platform.outbox.settings import EVENTS_EXCHANGE_NAME
 from kernel_platform.topology import COMMANDS_EXCHANGE_NAME, declare_command_topology
+from observability.formatters import configure_logging
 from observability.tracing import configure_tracing
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
@@ -32,6 +33,7 @@ async def _drain_loop(
 
 
 async def main() -> None:
+    configure_logging(settings.app_env, "order-outbox-worker")
     configure_tracing("order-outbox-worker")
     engine = build_engine(settings.order_database_url)
     session_factory = async_sessionmaker(engine, expire_on_commit=False)

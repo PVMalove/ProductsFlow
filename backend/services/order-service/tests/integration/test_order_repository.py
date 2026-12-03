@@ -9,8 +9,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from kernel_platform.outbox.models import OutboxMessage
-from sqlalchemy import event, select
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+from sqlalchemy import delete, event, select
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from domain.entities.idempotency_key import IdempotencyKeyRecord
 from domain.entities.order import (
@@ -101,6 +101,38 @@ async def test_order_deadline_follows_transitions_and_ignores_repeated_saves(
     await repo.save(order)
     await db_session.flush()
     assert row.saga_deadline_at is None
+
+
+async def test_watchdog_claim_skips_orders_locked_by_another_worker(
+    db_engine: AsyncEngine,
+) -> None:
+    sessions = async_sessionmaker(db_engine, expire_on_commit=False)
+    first, second = _order_with_two_lines(), _order_with_two_lines()
+    orders = (first.id, second.id)
+    due = fixed_utc_now() + timedelta(minutes=3)
+
+    async with sessions.begin() as session:
+        repo = OrderRepository(session)
+        await repo.save(first)
+        await repo.save(second)
+
+    try:
+        async with (
+            sessions.begin() as first_session,
+            sessions.begin() as second_session,
+        ):
+            first_claim = await OrderRepository(first_session).claim_due_before_capture(
+                now=due
+            )
+            second_claim = await OrderRepository(
+                second_session
+            ).claim_due_before_capture(now=due)
+            assert first_claim is not None
+            assert second_claim is not None
+            assert {first_claim.id, second_claim.id} == set(orders)
+    finally:
+        async with sessions.begin() as session:
+            await session.execute(delete(OrderModel).where(OrderModel.id.in_(orders)))
 
 
 async def test_order_save_trims_lines_on_partial_reservation(
