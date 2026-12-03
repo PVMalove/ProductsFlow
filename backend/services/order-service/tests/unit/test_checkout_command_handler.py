@@ -16,6 +16,7 @@ from domain.entities.cart import Cart
 from domain.entities.idempotency_key import IdempotencyKeyRecord
 from domain.entities.order import Order, OrderLine
 from domain.value_objects.cart_id import CartId
+from tests.clock import fixed_utc_now
 from tests.unit.fake_cart_repository import FakeCartRepository
 from tests.unit.fake_catalog_client import FakeCatalogClient
 from tests.unit.fake_checkout_unit_of_work import FakeCheckoutUnitOfWork
@@ -54,7 +55,7 @@ def _handler(
         idempotency_keys=idempotency_repo,
         saga_command_outbox=outbox_repo,
     )
-    handler = CheckoutCommandHandler(uow, catalog or FakeCatalogClient())
+    handler = CheckoutCommandHandler(uow, catalog or FakeCatalogClient(), fixed_utc_now)
     return handler, uow
 
 
@@ -105,6 +106,8 @@ async def test_happy_path_creates_order_locks_cart_and_enqueues_reservation() ->
     assert len(order_view.lines) == 1
     assert order_view.lines[0].unit_price_kopecks == 4_500
     assert order_view.status == "pending"
+    assert order_view.created_at == fixed_utc_now()
+    assert uow.idempotency_keys.save_calls[0].created_at == order_view.created_at
     assert uow.committed is True
     assert len(uow.orders.save_calls) == 1
     assert len(uow.idempotency_keys.save_calls) == 1
@@ -194,6 +197,7 @@ async def test_different_key_is_independent_even_with_identical_cart() -> None:
                 unit_price_kopecks=1_000,
             )
         ],
+        created_at=fixed_utc_now(),
     )
     cart = _cart_with_one_line(product_id)
     cart_repo = FakeCartRepository([cart])
@@ -215,7 +219,7 @@ async def test_different_key_is_independent_even_with_identical_cart() -> None:
         idempotency_keys=idempotency_repo,
         saga_command_outbox=outbox_repo,
     )
-    handler = CheckoutCommandHandler(uow, FakeCatalogClient())
+    handler = CheckoutCommandHandler(uow, FakeCatalogClient(), fixed_utc_now)
 
     result = await handler.execute(
         CheckoutCommand(actor=ACTOR, idempotency_key="key-2", bearer_token="t")

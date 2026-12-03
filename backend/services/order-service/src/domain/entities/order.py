@@ -15,7 +15,7 @@ capture и компенсируются теми же шагами `COMPENSATING
 
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from enum import Enum, StrEnum
 from typing import cast
 
@@ -170,7 +170,12 @@ class Order(Entity[uuid.UUID]):
 
     @classmethod
     def create(
-        cls, id: uuid.UUID, *, user_id: uuid.UUID, lines: list[OrderLine]
+        cls,
+        id: uuid.UUID,
+        *,
+        user_id: uuid.UUID,
+        lines: list[OrderLine],
+        created_at: datetime,
     ) -> "Order":
         return cls(
             PRIVATE_MARKER,
@@ -180,7 +185,7 @@ class Order(Entity[uuid.UUID]):
             saga_step=OrderSagaStep.AWAITING_RESERVATION,
             lines=lines,
             failure_reason=None,
-            created_at=datetime.now(UTC),
+            created_at=created_at,
             payment_authorization_id=None,
         )
 
@@ -298,7 +303,11 @@ class Order(Entity[uuid.UUID]):
         return True
 
     def apply_capture_result(
-        self, *, authorization_id: uuid.UUID, causation_id: uuid.UUID
+        self,
+        *,
+        authorization_id: uuid.UUID,
+        causation_id: uuid.UUID,
+        occurred_at: datetime,
     ) -> bool:
         """Применяет факт `payment.captured.v1` (issue #376, D1): Order
         `COMPLETED`, Saga в терминальном `CAPTURED`, одно событие
@@ -314,7 +323,9 @@ class Order(Entity[uuid.UUID]):
         self._status = OrderStatus.COMPLETED
         self._saga_step = OrderSagaStep.CAPTURED
         self.add_domain_event(
-            OrderCompleted(order_id=self.id, causation_id=causation_id)
+            OrderCompleted(
+                order_id=self.id, causation_id=causation_id, occurred_on_utc=occurred_at
+            )
         )
         return True
 

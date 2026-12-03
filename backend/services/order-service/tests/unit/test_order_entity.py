@@ -20,6 +20,7 @@ from domain.entities.order import (
     ReservationReleaseOutcome,
 )
 from domain.events.order_domain_event import OrderCompleted
+from tests.clock import fixed_utc_now
 from tests.unit.order_builders import (
     order_awaiting_allocation,
     order_awaiting_authorization,
@@ -40,7 +41,9 @@ def _order_with_lines(count: int = 2) -> tuple[Order, list[OrderLine]]:
         )
         for _ in range(count)
     ]
-    order = Order.create(uuid.uuid4(), user_id=USER_ID, lines=list(lines))
+    order = Order.create(
+        uuid.uuid4(), user_id=USER_ID, lines=list(lines), created_at=fixed_utc_now()
+    )
     return order, lines
 
 
@@ -52,11 +55,14 @@ def test_create_starts_pending_awaiting_reservation() -> None:
     assert order.saga_step is OrderSagaStep.AWAITING_RESERVATION
     assert order.failure_reason is None
     assert order.lines == tuple(lines)
+    assert order.created_at == fixed_utc_now()
 
 
 def test_create_copies_the_initial_lines() -> None:
     _, lines = _order_with_lines()
-    order = Order.create(uuid.uuid4(), user_id=USER_ID, lines=lines)
+    order = Order.create(
+        uuid.uuid4(), user_id=USER_ID, lines=lines, created_at=fixed_utc_now()
+    )
     expected_lines = tuple(lines)
 
     lines.clear()
@@ -115,7 +121,12 @@ def test_authorization_amount_is_the_sum_of_confirmed_lines_only() -> None:
     unavailable = OrderLine(
         id=uuid.uuid4(), product_id=uuid.uuid4(), quantity=2, unit_price_kopecks=7_000
     )
-    order = Order.create(uuid.uuid4(), user_id=USER_ID, lines=[confirmed, unavailable])
+    order = Order.create(
+        uuid.uuid4(),
+        user_id=USER_ID,
+        lines=[confirmed, unavailable],
+        created_at=fixed_utc_now(),
+    )
 
     order.apply_reservation_result(
         confirmed_product_ids=frozenset({confirmed.product_id})
@@ -359,7 +370,9 @@ def test_capture_result_completes_order_and_records_order_completed() -> None:
     causation_id = uuid.uuid4()
 
     applied = order.apply_capture_result(
-        authorization_id=_authorization_id(order), causation_id=causation_id
+        authorization_id=_authorization_id(order),
+        causation_id=causation_id,
+        occurred_at=fixed_utc_now(),
     )
 
     assert applied is True
@@ -385,12 +398,16 @@ def test_repeated_capture_result_is_a_no_op_without_a_second_event() -> None:
     order = _order_awaiting_capture()
     authorization_id = _authorization_id(order)
     order.apply_capture_result(
-        authorization_id=authorization_id, causation_id=uuid.uuid4()
+        authorization_id=authorization_id,
+        causation_id=uuid.uuid4(),
+        occurred_at=fixed_utc_now(),
     )
     order.pull_events()
 
     applied_again = order.apply_capture_result(
-        authorization_id=authorization_id, causation_id=uuid.uuid4()
+        authorization_id=authorization_id,
+        causation_id=uuid.uuid4(),
+        occurred_at=fixed_utc_now(),
     )
 
     assert applied_again is False
@@ -403,7 +420,9 @@ def test_capture_result_for_another_authorization_is_a_no_op() -> None:
     order = _order_awaiting_capture()
 
     applied = order.apply_capture_result(
-        authorization_id=uuid.uuid4(), causation_id=uuid.uuid4()
+        authorization_id=uuid.uuid4(),
+        causation_id=uuid.uuid4(),
+        occurred_at=fixed_utc_now(),
     )
 
     assert applied is False
@@ -429,7 +448,9 @@ def test_capture_result_outside_awaiting_capture_is_a_no_op(
     step_before = order.saga_step
 
     applied = order.apply_capture_result(
-        authorization_id=uuid.uuid4(), causation_id=uuid.uuid4()
+        authorization_id=uuid.uuid4(),
+        causation_id=uuid.uuid4(),
+        occurred_at=fixed_utc_now(),
     )
 
     assert applied is False
@@ -441,7 +462,9 @@ def test_capture_result_outside_awaiting_capture_is_a_no_op(
 def test_allocation_result_after_capture_is_a_no_op() -> None:
     order = _order_awaiting_capture()
     order.apply_capture_result(
-        authorization_id=_authorization_id(order), causation_id=uuid.uuid4()
+        authorization_id=_authorization_id(order),
+        causation_id=uuid.uuid4(),
+        occurred_at=fixed_utc_now(),
     )
 
     assert order.apply_allocation_result() is False
@@ -467,7 +490,9 @@ def _order_reservation_failed() -> Order:
 def _order_captured() -> Order:
     order = _order_awaiting_capture()
     order.apply_capture_result(
-        authorization_id=_authorization_id(order), causation_id=uuid.uuid4()
+        authorization_id=_authorization_id(order),
+        causation_id=uuid.uuid4(),
+        occurred_at=fixed_utc_now(),
     )
     order.pull_events()
     return order

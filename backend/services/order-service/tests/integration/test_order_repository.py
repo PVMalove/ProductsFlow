@@ -29,6 +29,7 @@ from infrastructure.db.order_repository import OrderRepository
 from infrastructure.db.saga_command_outbox_repository import (
     SagaCommandOutboxRepository,
 )
+from tests.clock import fixed_utc_now
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -42,7 +43,9 @@ def _order_with_two_lines() -> Order:
             id=uuid.uuid4(), product_id=uuid.uuid4(), quantity=2, unit_price_kopecks=200
         ),
     ]
-    return Order.create(uuid.uuid4(), user_id=uuid.uuid4(), lines=lines)
+    return Order.create(
+        uuid.uuid4(), user_id=uuid.uuid4(), lines=lines, created_at=fixed_utc_now()
+    )
 
 
 async def test_order_save_and_get_by_id_round_trips(db_session: AsyncSession) -> None:
@@ -201,7 +204,9 @@ async def test_order_save_drains_order_completed_into_outbox_messages(
     order.apply_allocation_result()
     causation_id = uuid.uuid4()
     order.apply_capture_result(
-        authorization_id=authorization_id, causation_id=causation_id
+        authorization_id=authorization_id,
+        causation_id=causation_id,
+        occurred_at=fixed_utc_now(),
     )
 
     await repo.save(order)
@@ -213,6 +218,7 @@ async def test_order_save_drains_order_completed_into_outbox_messages(
     assert row.event_type == "order.completed.v1"
     assert row.aggregate_type == "Order"
     assert row.published_at is None
+    assert row.occurred_at == fixed_utc_now()
     assert row.payload == {
         "order_id": str(order.id),
         "correlation_id": str(order.id),

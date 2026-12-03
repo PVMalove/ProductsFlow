@@ -5,8 +5,9 @@ selection freeze -> reservation_outbox intent, all-or-nothing."""
 
 import logging
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import datetime
 
 from kernel_domain.result import Result
 from kernel_platform.security import Actor
@@ -43,9 +44,15 @@ class CheckoutCommandHandler:
     Side Effects: Идентичный повтор (user_id, Idempotency-Key) возвращает существующий Order без повторного quote (D2). Иначе: создаёт Order, блокирует строки корзины (Cart.lock_for_checkout), пишет Idempotency-Key запись и reservation_outbox intent — всё в одной транзакции (D5).
     """
 
-    def __init__(self, uow: CheckoutUnitOfWork, catalog: CatalogQuotePort) -> None:
+    def __init__(
+        self,
+        uow: CheckoutUnitOfWork,
+        catalog: CatalogQuotePort,
+        clock: Callable[[], datetime],
+    ) -> None:
         self._uow = uow
         self._catalog = catalog
+        self._clock = clock
 
     async def execute(self, command: CheckoutCommand) -> Result[OrderView]:
         async with self._uow:
@@ -117,8 +124,12 @@ class CheckoutCommandHandler:
                     )
                 )
 
+            now = self._clock()
             order = Order.create(
-                uuid.uuid4(), user_id=command.actor.id, lines=quoted_lines
+                uuid.uuid4(),
+                user_id=command.actor.id,
+                lines=quoted_lines,
+                created_at=now,
             )
             cart.lock_for_checkout(order_id=order.id)
 
@@ -129,7 +140,7 @@ class CheckoutCommandHandler:
                     key=command.idempotency_key,
                     request_fingerprint=fingerprint,
                     order_id=order.id,
-                    created_at=datetime.now(UTC),
+                    created_at=now,
                 )
             )
             await self._uow.carts.save(cart)

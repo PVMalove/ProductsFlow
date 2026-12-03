@@ -35,6 +35,7 @@ from application.commands.apply_capture_result import (
     ApplyCaptureResultCommand,
     ApplyCaptureResultCommandHandler,
 )
+from core.clock import utc_now
 from domain.entities.order import AuthorizationOutcome
 from infrastructure.db.order_repository import OrderRepository
 from infrastructure.db.saga_command_outbox_repository import (
@@ -142,9 +143,9 @@ def _route_captured(body: bytes) -> ParsedEvent:
     command = parse_capture_result(body)
 
     async def apply(session: AsyncSession) -> None:
-        await ApplyCaptureResultCommandHandler(OrderRepository(session)).execute(
-            command
-        )
+        await ApplyCaptureResultCommandHandler(
+            OrderRepository(session), utc_now
+        ).execute(command)
 
     return ParsedEvent(command.order_id, apply)
 

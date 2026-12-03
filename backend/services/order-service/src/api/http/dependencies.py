@@ -11,6 +11,7 @@ from application.commands import (
 )
 from application.ports import CatalogQuotePort
 from application.queries import GetCartQueryHandler, GetOrderQueryHandler
+from core.clock import utc_now
 from domain.repositories import CartRepository, OrderRepository
 from domain.unit_of_work import (
     CartUnitOfWork,
@@ -105,7 +106,7 @@ GetOrderDI = Annotated[GetOrderQueryHandler, Depends(get_get_order_handler)]
 def get_checkout_handler(
     uow: CheckoutUnitOfWorkDI, catalog: CatalogClientDI
 ) -> CheckoutCommandHandler:
-    return CheckoutCommandHandler(uow, catalog)
+    return CheckoutCommandHandler(uow, catalog, utc_now)
 
 
 CheckoutDI = Annotated[CheckoutCommandHandler, Depends(get_checkout_handler)]

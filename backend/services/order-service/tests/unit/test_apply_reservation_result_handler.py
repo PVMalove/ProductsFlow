@@ -14,6 +14,7 @@ from application.commands.apply_reservation_result import (
 from domain.entities.cart import Cart
 from domain.entities.order import Order, OrderLine, OrderSagaStep, OrderStatus
 from domain.value_objects.cart_id import CartId
+from tests.clock import fixed_utc_now
 from tests.unit.fake_cart_repository import FakeCartRepository
 from tests.unit.fake_order_repository import FakeOrderRepository
 from tests.unit.fake_saga_command_outbox_repository import (
@@ -51,6 +52,7 @@ def _locked_cart_and_order(
             )
             for pid in product_ids
         ],
+        created_at=fixed_utc_now(),
     )
     cart.lock_for_checkout(order_id=order.id)
     return cart, order, order.id

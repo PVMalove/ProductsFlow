@@ -9,8 +9,8 @@ from kernel_domain.domain_event import DomainEvent
 class OrderCompleted(DomainEvent):
     """Факт успешного завершения Saga checkout (issue #376, D2): capture
     подтверждён, Order `COMPLETED`. Версия — суффикс `.v1` routing key
-    (платформенная конвенция); `occurred_at` и trace context добавляет
-    `drain_events_to_outbox`.
+    (платформенная конвенция). Outbox сохраняет время доменного события
+    и добавляет trace context.
 
     Payload нарочно минимален и не несёт `user_id` или иных данных
     покупателя (ADR 0016): `correlation_id` — `str(order_id)`, как у всех

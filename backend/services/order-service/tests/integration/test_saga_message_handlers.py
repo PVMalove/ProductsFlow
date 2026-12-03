@@ -42,6 +42,7 @@ from infrastructure.db.entity_configurations.models import (
 )
 from infrastructure.db.order_repository import OrderRepository
 from infrastructure.db.unit_of_work import SqlOrderServiceUnitOfWork
+from tests.clock import fixed_utc_now
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -91,7 +92,12 @@ async def _checked_out_order(
     unavailable = OrderLine(
         id=uuid.uuid4(), product_id=uuid.uuid4(), quantity=1, unit_price_kopecks=9_900
     )
-    order = Order.create(uuid.uuid4(), user_id=user_id, lines=[confirmed, unavailable])
+    order = Order.create(
+        uuid.uuid4(),
+        user_id=user_id,
+        lines=[confirmed, unavailable],
+        created_at=fixed_utc_now(),
+    )
     async with session_factory() as session:
         async with session.begin():
             await OrderRepository(session).save(order)

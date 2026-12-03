@@ -6,7 +6,9 @@ D4) — message-driven use case по прецеденту `apply_reservation_res
 
 import logging
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 
 from domain.entities.order import Order
 from domain.repositories import OrderRepository
@@ -34,8 +36,11 @@ class ApplyCaptureResultCommandHandler:
     Side Effects: Order -> COMPLETED + CAPTURED; OrderRepository.save в той же транзакции пишет строку журнала Saga и дренирует OrderCompleted в outbox_messages.
     """
 
-    def __init__(self, order_repo: OrderRepository) -> None:
+    def __init__(
+        self, order_repo: OrderRepository, clock: Callable[[], datetime]
+    ) -> None:
         self._order_repo = order_repo
+        self._clock = clock
 
     async def execute(self, command: ApplyCaptureResultCommand) -> None:
         order: Order | None = await self._order_repo.get_locked_by_id(command.order_id)
@@ -49,6 +54,7 @@ class ApplyCaptureResultCommandHandler:
         if not order.apply_capture_result(
             authorization_id=command.authorization_id,
             causation_id=command.causation_id,
+            occurred_at=self._clock(),
         ):
             logger.info(
                 "Capture result — no-op: order_id=%s не в AWAITING_CAPTURE "

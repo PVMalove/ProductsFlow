@@ -16,6 +16,7 @@ from domain.entities.order import (
     OrderSagaStep,
     OrderStatus,
 )
+from tests.clock import fixed_utc_now
 from tests.unit.fake_order_repository import FakeOrderRepository
 from tests.unit.fake_saga_command_outbox_repository import (
     CaptureIntent,
@@ -27,7 +28,9 @@ def _order_awaiting_authorization() -> Order:
     line = OrderLine(
         id=uuid.uuid4(), product_id=uuid.uuid4(), quantity=1, unit_price_kopecks=100
     )
-    order = Order.create(uuid.uuid4(), user_id=uuid.uuid4(), lines=[line])
+    order = Order.create(
+        uuid.uuid4(), user_id=uuid.uuid4(), lines=[line], created_at=fixed_utc_now()
+    )
     order.apply_reservation_result(confirmed_product_ids=frozenset({line.product_id}))
     return order
 
