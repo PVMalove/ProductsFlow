@@ -3,7 +3,7 @@ TDD #2) — код/description/`ErrorType` стабильны."""
 
 from kernel_domain.errors import ErrorType
 
-from domain.errors import CartErrors
+from core.domain.errors import CartErrors
 
 
 def test_invalid_quantity_is_a_validation_error_on_quantity_field() -> None:

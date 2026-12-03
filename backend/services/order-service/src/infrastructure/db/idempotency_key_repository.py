@@ -3,8 +3,10 @@ import uuid
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from domain.entities.idempotency_key import IdempotencyKeyRecord
-from domain.repositories import IdempotencyKeyRepository as IdempotencyKeyRepositoryPort
+from core.domain.entities.idempotency_key import IdempotencyKeyRecord
+from core.domain.repositories import (
+    IdempotencyKeyRepository as IdempotencyKeyRepositoryPort,
+)
 from infrastructure.db.entity_configurations.models import IdempotencyKeyModel
 
 

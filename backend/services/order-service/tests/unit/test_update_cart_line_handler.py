@@ -10,13 +10,13 @@ from datetime import UTC, datetime
 import pytest
 from kernel_platform.security import Actor, ActorRole
 
-from application.commands import (
+from core.application.commands import (
     UpdateCartLineQuantityCommand,
     UpdateCartLineQuantityCommandHandler,
 )
-from application.errors import CartAccessDeniedError, CartLineNotFoundError
-from domain.entities.cart import Cart
-from domain.value_objects.cart_id import CartId
+from core.application.errors import CartAccessDeniedError, CartLineNotFoundError
+from core.domain.entities.cart import Cart
+from core.domain.value_objects.cart_id import CartId
 from tests.unit.fake_cart_repository import FakeCartRepository
 from tests.unit.fake_cart_unit_of_work import FakeCartUnitOfWork
 

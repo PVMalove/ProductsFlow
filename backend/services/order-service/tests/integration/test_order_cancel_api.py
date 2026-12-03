@@ -12,7 +12,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from domain.entities.order import Order, OrderLine, OrderSagaStep, OrderStatus
+from core.domain.entities.order import Order, OrderLine, OrderSagaStep, OrderStatus
 from infrastructure.db.entity_configurations.models import (
     OrderSagaTransitionModel,
     ReservationOutboxModel,

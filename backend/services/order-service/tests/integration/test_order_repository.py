@@ -5,15 +5,15 @@ migration/diff coverage itself lives in test_cart_repository.py's full
 history round-trip test."""
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from kernel_platform.outbox.models import OutboxMessage
-from sqlalchemy import event, select
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+from sqlalchemy import delete, event, select
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from domain.entities.idempotency_key import IdempotencyKeyRecord
-from domain.entities.order import (
+from core.domain.entities.idempotency_key import IdempotencyKeyRecord
+from core.domain.entities.order import (
     AuthorizationOutcome,
     Order,
     OrderLine,
@@ -21,6 +21,7 @@ from domain.entities.order import (
     OrderStatus,
 )
 from infrastructure.db.entity_configurations.models import (
+    OrderModel,
     OrderSagaTransitionModel,
     ReservationOutboxModel,
 )
@@ -29,6 +30,7 @@ from infrastructure.db.order_repository import OrderRepository
 from infrastructure.db.saga_command_outbox_repository import (
     SagaCommandOutboxRepository,
 )
+from tests.clock import fixed_utc_now
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -42,7 +44,9 @@ def _order_with_two_lines() -> Order:
             id=uuid.uuid4(), product_id=uuid.uuid4(), quantity=2, unit_price_kopecks=200
         ),
     ]
-    return Order.create(uuid.uuid4(), user_id=uuid.uuid4(), lines=lines)
+    return Order.create(
+        uuid.uuid4(), user_id=uuid.uuid4(), lines=lines, created_at=fixed_utc_now()
+    )
 
 
 async def test_order_save_and_get_by_id_round_trips(db_session: AsyncSession) -> None:
@@ -60,6 +64,75 @@ async def test_order_save_and_get_by_id_round_trips(db_session: AsyncSession) ->
     assert {line.product_id for line in fetched.lines} == {
         line.product_id for line in order.lines
     }
+
+
+async def test_order_deadline_follows_transitions_and_ignores_repeated_saves(
+    db_session: AsyncSession,
+) -> None:
+    order = _order_with_two_lines()
+    now = order.created_at + timedelta(seconds=30)
+    repo = OrderRepository(db_session, clock=lambda: now)
+
+    await repo.save(order)
+    await db_session.flush()
+    row = await db_session.get(OrderModel, order.id)
+    assert row is not None
+    assert row.saga_deadline_at == order.created_at + timedelta(minutes=3)
+
+    order.apply_reservation_result(
+        confirmed_product_ids=frozenset(line.product_id for line in order.lines)
+    )
+    await repo.save(order)
+    await db_session.flush()
+    expected = now + timedelta(minutes=3)
+    assert row.saga_deadline_at == expected
+
+    now += timedelta(seconds=20)
+    await repo.save(order)
+    await db_session.flush()
+    assert row.saga_deadline_at == expected
+
+    assert order.cancel()
+    await repo.save(order)
+    await db_session.flush()
+    assert row.saga_deadline_at == now + timedelta(minutes=3)
+
+    assert order.complete_compensation()
+    await repo.save(order)
+    await db_session.flush()
+    assert row.saga_deadline_at is None
+
+
+async def test_watchdog_claim_skips_orders_locked_by_another_worker(
+    db_engine: AsyncEngine,
+) -> None:
+    sessions = async_sessionmaker(db_engine, expire_on_commit=False)
+    first, second = _order_with_two_lines(), _order_with_two_lines()
+    orders = (first.id, second.id)
+    due = fixed_utc_now() + timedelta(minutes=3)
+
+    async with sessions.begin() as session:
+        repo = OrderRepository(session)
+        await repo.save(first)
+        await repo.save(second)
+
+    try:
+        async with (
+            sessions.begin() as first_session,
+            sessions.begin() as second_session,
+        ):
+            first_claim = await OrderRepository(first_session).claim_due_before_capture(
+                now=due
+            )
+            second_claim = await OrderRepository(
+                second_session
+            ).claim_due_before_capture(now=due)
+            assert first_claim is not None
+            assert second_claim is not None
+            assert {first_claim.id, second_claim.id} == set(orders)
+    finally:
+        async with sessions.begin() as session:
+            await session.execute(delete(OrderModel).where(OrderModel.id.in_(orders)))
 
 
 async def test_order_save_trims_lines_on_partial_reservation(
@@ -201,7 +274,9 @@ async def test_order_save_drains_order_completed_into_outbox_messages(
     order.apply_allocation_result()
     causation_id = uuid.uuid4()
     order.apply_capture_result(
-        authorization_id=authorization_id, causation_id=causation_id
+        authorization_id=authorization_id,
+        causation_id=causation_id,
+        occurred_at=fixed_utc_now(),
     )
 
     await repo.save(order)
@@ -213,6 +288,7 @@ async def test_order_save_drains_order_completed_into_outbox_messages(
     assert row.event_type == "order.completed.v1"
     assert row.aggregate_type == "Order"
     assert row.published_at is None
+    assert row.occurred_at == fixed_utc_now()
     assert row.payload == {
         "order_id": str(order.id),
         "correlation_id": str(order.id),

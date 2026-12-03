@@ -5,8 +5,8 @@ fingerprint Checkout Selection: порядок строк не влияет на
 import uuid
 from datetime import UTC, datetime
 
-from domain.checkout_fingerprint import compute_fingerprint
-from domain.entities.cart_line import CartLine
+from core.domain.checkout_fingerprint import compute_fingerprint
+from core.domain.entities.cart_line import CartLine
 
 
 def _line(line_id: uuid.UUID, product_id: uuid.UUID, quantity: int) -> CartLine:

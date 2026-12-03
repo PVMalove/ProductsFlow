@@ -5,18 +5,19 @@
 
 import uuid
 
-from application.commands.apply_capture_result import (
+from core.application.commands.apply_capture_result import (
     ApplyCaptureResultCommand,
     ApplyCaptureResultCommandHandler,
 )
-from domain.entities.order import (
+from core.domain.entities.order import (
     AuthorizationOutcome,
     Order,
     OrderLine,
     OrderSagaStep,
     OrderStatus,
 )
-from domain.events.order_domain_event import OrderCompleted
+from core.domain.events.order_domain_event import OrderCompleted
+from tests.clock import fixed_utc_now
 from tests.unit.fake_order_repository import FakeOrderRepository
 
 
@@ -24,7 +25,9 @@ def _order_awaiting_allocation() -> Order:
     line = OrderLine(
         id=uuid.uuid4(), product_id=uuid.uuid4(), quantity=1, unit_price_kopecks=100
     )
-    order = Order.create(uuid.uuid4(), user_id=uuid.uuid4(), lines=[line])
+    order = Order.create(
+        uuid.uuid4(), user_id=uuid.uuid4(), lines=[line], created_at=fixed_utc_now()
+    )
     order.apply_reservation_result(confirmed_product_ids=frozenset({line.product_id}))
     order.apply_authorization_result(
         outcome=AuthorizationOutcome.AUTHORIZED, authorization_id=uuid.uuid4()
@@ -49,7 +52,7 @@ def _command(order: Order) -> ApplyCaptureResultCommand:
 
 async def test_unknown_order_is_a_no_op() -> None:
     order_repo = FakeOrderRepository()
-    handler = ApplyCaptureResultCommandHandler(order_repo)
+    handler = ApplyCaptureResultCommandHandler(order_repo, fixed_utc_now)
 
     await handler.execute(_command(_order_awaiting_capture()))
 
@@ -59,7 +62,7 @@ async def test_unknown_order_is_a_no_op() -> None:
 async def test_captured_completes_order_with_one_order_completed_event() -> None:
     order = _order_awaiting_capture()
     order_repo = FakeOrderRepository([order])
-    handler = ApplyCaptureResultCommandHandler(order_repo)
+    handler = ApplyCaptureResultCommandHandler(order_repo, fixed_utc_now)
     command = _command(order)
 
     await handler.execute(command)
@@ -72,12 +75,13 @@ async def test_captured_completes_order_with_one_order_completed_event() -> None
     assert len(events) == 1
     assert isinstance(events[0], OrderCompleted)
     assert events[0].causation_id == command.causation_id
+    assert events[0].occurred_on_utc == fixed_utc_now()
 
 
 async def test_repeated_captured_result_is_a_no_op() -> None:
     order = _order_awaiting_capture()
     order_repo = FakeOrderRepository([order])
-    handler = ApplyCaptureResultCommandHandler(order_repo)
+    handler = ApplyCaptureResultCommandHandler(order_repo, fixed_utc_now)
     await handler.execute(_command(order))
     order.pull_events()
 
@@ -91,7 +95,7 @@ async def test_repeated_captured_result_is_a_no_op() -> None:
 async def test_captured_result_before_allocation_is_a_no_op() -> None:
     order = _order_awaiting_allocation()
     order_repo = FakeOrderRepository([order])
-    handler = ApplyCaptureResultCommandHandler(order_repo)
+    handler = ApplyCaptureResultCommandHandler(order_repo, fixed_utc_now)
 
     await handler.execute(_command(order))
 
@@ -104,7 +108,7 @@ async def test_captured_result_before_allocation_is_a_no_op() -> None:
 async def test_captured_result_for_another_authorization_is_a_no_op() -> None:
     order = _order_awaiting_capture()
     order_repo = FakeOrderRepository([order])
-    handler = ApplyCaptureResultCommandHandler(order_repo)
+    handler = ApplyCaptureResultCommandHandler(order_repo, fixed_utc_now)
 
     await handler.execute(
         ApplyCaptureResultCommand(
@@ -121,7 +125,7 @@ async def test_captured_result_for_another_authorization_is_a_no_op() -> None:
 async def test_capture_result_reads_the_order_under_a_row_lock() -> None:
     order = _order_awaiting_capture()
     order_repo = FakeOrderRepository([order])
-    handler = ApplyCaptureResultCommandHandler(order_repo)
+    handler = ApplyCaptureResultCommandHandler(order_repo, fixed_utc_now)
 
     await handler.execute(_command(order))
 

@@ -5,10 +5,10 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from domain.entities.cart import Cart
-from domain.entities.cart_line import CartLine
-from domain.repositories import CartRepository as CartRepositoryPort
-from domain.value_objects.cart_id import CartId
+from core.domain.entities.cart import Cart
+from core.domain.entities.cart_line import CartLine
+from core.domain.repositories import CartRepository as CartRepositoryPort
+from core.domain.value_objects.cart_id import CartId
 from infrastructure.db.entity_configurations.models import CartLineModel, CartModel
 
 

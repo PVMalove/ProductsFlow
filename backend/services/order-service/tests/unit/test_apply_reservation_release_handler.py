@@ -9,19 +9,19 @@ repo: `inventory.released.v1` в `COMPENSATING` завершает компен�
 import uuid
 from datetime import UTC, datetime
 
-from application.commands.apply_reservation_release import (
+from core.application.commands.apply_reservation_release import (
     ApplyReservationReleaseCommand,
     ApplyReservationReleaseCommandHandler,
 )
-from domain.entities.cart import Cart
-from domain.entities.order import (
+from core.domain.entities.cart import Cart
+from core.domain.entities.order import (
     AuthorizationOutcome,
     Order,
     OrderSagaStep,
     OrderStatus,
     ReleaseReason,
 )
-from domain.value_objects.cart_id import CartId
+from core.domain.value_objects.cart_id import CartId
 from tests.unit.fake_cart_repository import FakeCartRepository
 from tests.unit.fake_order_repository import FakeOrderRepository
 from tests.unit.fake_saga_command_outbox_repository import (

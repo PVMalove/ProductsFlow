@@ -118,3 +118,32 @@ def test_strict_cli_fails_for_mixed_application_modules(
     )
 
     assert main() == 1
+
+
+def test_three_zone_service_enforces_core_contracts_and_infrastructure(
+    tmp_path: Path,
+) -> None:
+    service_src = tmp_path / "services/example/src"
+    for package, statement in (
+        ("core/domain", "import hosts.http_api"),
+        ("core/application", "import infrastructure.db"),
+        ("contracts", "from core import domain"),
+        ("infrastructure", "import hosts.saga_worker"),
+    ):
+        directory = service_src / package
+        directory.mkdir(parents=True)
+        (directory / "bad.py").write_text(f"{statement}\n", encoding="utf-8")
+
+    findings = scan(tmp_path)
+
+    assert {
+        item.path.parent.relative_to(service_src).as_posix() for item in findings
+    } == {
+        "core/domain",
+        "core/application",
+        "contracts",
+        "infrastructure",
+    }
+    assert all(
+        item.blocking and item.rule == "forbidden-layer-import" for item in findings
+    )

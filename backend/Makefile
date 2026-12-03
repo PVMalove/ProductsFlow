@@ -100,14 +100,16 @@ down_v: ## Остановить все контейнеры и удалить в
 	docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.prod.yml -f docker-compose.monitoring.yml down -v
 
 setup: ## Поднять *-db + MinIO + RabbitMQ + search infrastructure, дождаться health, прогнать миграции всех *-bootstrap (без сида, без *-api/*-worker)
-	docker compose up -d --wait identity-db catalog-db support-db inventory-db minio rabbitmq opensearch redis
+	docker compose up -d --wait identity-db catalog-db support-db inventory-db payment-db order-db minio rabbitmq opensearch redis
 	docker compose run --rm --no-deps identity-bootstrap alembic -c infrastructure/db/alembic.ini upgrade head
 	docker compose run --rm --no-deps catalog-bootstrap alembic -c infrastructure/db/alembic.ini upgrade head
 	docker compose run --rm --no-deps support-bootstrap alembic -c infrastructure/db/alembic.ini upgrade head
 	docker compose run --rm --no-deps inventory-bootstrap alembic -c infrastructure/db/alembic.ini upgrade head
+	docker compose run --rm --no-deps payment-bootstrap alembic -c infrastructure/db/alembic.ini upgrade head
+	docker compose run --rm --no-deps order-bootstrap alembic -c infrastructure/db/alembic.ini upgrade head
 
 demo: setup ## setup + сид каждого сервиса (супер-админ, 360 товаров через identity/catalog/search workers, connectivity-check support, остатки через inventory-worker)
-	docker compose up -d --wait --no-deps identity-worker catalog-worker catalog-outbox-worker catalog-search-worker support-worker inventory-worker inventory-outbox-worker
+	docker compose up -d --wait --no-deps identity-worker catalog-worker catalog-outbox-worker catalog-search-worker support-worker inventory-worker inventory-outbox-worker payment-worker payment-outbox-worker order-worker order-outbox-worker
 	docker compose run --rm --no-deps identity-bootstrap python -m api.bootstrap
 	docker compose run --rm --no-deps catalog-bootstrap python -m api.bootstrap
 	docker compose run --rm --no-deps support-bootstrap python -m api.bootstrap

@@ -236,14 +236,12 @@ services:
       ORDER_CATALOG_BASE_URL: http://catalog-api:8000
 
   order-worker:
-    environment:
+    environment: &order-amqp-environment
       <<: *order-environment
       ORDER_AMQP_URL: amqp://guest:guest@rabbitmq:5672/
-    depends_on:
-      order-bootstrap:
-        condition: service_completed_successfully
-      rabbitmq:
-        condition: service_healthy
+
+  order-outbox-worker:
+    environment: *order-amqp-environment
 
   gateway:
     image: nginx:1.27-alpine

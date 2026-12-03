@@ -7,7 +7,7 @@ orders/reservation_outbox/lock columns, Seams for TDD #5/#9): полная ис�
 
 import asyncio
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from runpy import run_path
 from typing import Any
@@ -16,10 +16,10 @@ import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
-from sqlalchemy import Connection, inspect, select, text
+from sqlalchemy import Connection, insert, inspect, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from domain.entities.cart import Cart
+from core.domain.entities.cart import Cart
 from infrastructure.db.cart_repository import CartRepository
 from infrastructure.db.entity_configurations import models as _models
 from infrastructure.db.entity_configurations.models import CartModel
@@ -39,6 +39,9 @@ _SAGA_TRANSITIONS_REVISION = run_path(
 )
 _DOMAIN_OUTBOX_REVISION = run_path(
     str(_VERSIONS_DIR / "225840d6a75f_order_domain_outbox.py")
+)
+_SAGA_DEADLINES_REVISION = run_path(
+    str(_VERSIONS_DIR / "0e36b15a4f29_order_saga_deadlines.py")
 )
 _TABLES = ("cart_lines", "carts")
 _CHECKOUT_TABLES = (
@@ -121,6 +124,49 @@ async def test_alembic_upgrade_to_head_matches_orm_metadata_and_downgrade_revert
                 lambda conn: _run(_DOMAIN_OUTBOX_REVISION, conn, "upgrade")
             )
 
+            created_at = datetime(2026, 1, 1, tzinfo=UTC)
+            last_transition_at = created_at + timedelta(seconds=45)
+            pending = uuid.uuid4()
+            without_history = uuid.uuid4()
+            completed = uuid.uuid4()
+            orders = _models.OrderModel.__table__
+            await connection.execute(
+                insert(_models.OrderModel),
+                [
+                    {
+                        "id": order_id,
+                        "user_id": uuid.uuid4(),
+                        "status": status,
+                        "saga_step": step,
+                        "created_at": created_at,
+                    }
+                    for order_id, status, step in (
+                        (pending, "pending", "awaiting_capture"),
+                        (without_history, "pending", "awaiting_reservation"),
+                        (completed, "completed", "captured"),
+                    )
+                ],
+            )
+            await connection.execute(
+                insert(_models.OrderSagaTransitionModel).values(
+                    order_id=pending,
+                    status="pending",
+                    saga_step="awaiting_capture",
+                    occurred_at=last_transition_at,
+                )
+            )
+            await connection.run_sync(
+                lambda conn: _run(_SAGA_DEADLINES_REVISION, conn, "upgrade")
+            )
+            deadlines = await connection.execute(
+                select(orders.c.id, orders.c.saga_deadline_at)
+            )
+            assert dict(deadlines.tuples().all()) == {
+                pending: last_transition_at + timedelta(minutes=3),
+                without_history: created_at + timedelta(minutes=3),
+                completed: None,
+            }
+
             pk_columns = await connection.run_sync(_carts_pk_columns)
             assert pk_columns == ["id"]
             idempotency_keys_pk = await connection.run_sync(
@@ -152,6 +198,9 @@ async def test_alembic_upgrade_to_head_matches_orm_metadata_and_downgrade_revert
             diffs = await connection.run_sync(_diff_against_orm_metadata)
             assert diffs == []
 
+            await connection.run_sync(
+                lambda conn: _run(_SAGA_DEADLINES_REVISION, conn, "downgrade")
+            )
             await connection.run_sync(
                 lambda conn: _run(_DOMAIN_OUTBOX_REVISION, conn, "downgrade")
             )

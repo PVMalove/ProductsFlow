@@ -31,7 +31,16 @@ COPY --from=builder /srv/services/order-service/src /srv/services/order-service/
 ENV PATH="/srv/.venv/bin:$PATH"
 ENV PYTHONPATH="/srv/services/order-service/src"
 
+
+FROM runtime AS migrator
+CMD ["python", "-m", "hosts.migrator"]
+
+FROM runtime AS saga_worker
+CMD ["python", "-m", "hosts.saga_worker"]
+
+FROM runtime AS outbox_worker
+CMD ["python", "-m", "hosts.outbox_worker"]
+
+FROM runtime AS http_api
 EXPOSE 8000
-CMD ["uvicorn", "api.http.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
-
-
+CMD ["uvicorn", "hosts.http_api.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]

@@ -4,7 +4,8 @@
 
 import uuid
 
-from domain.entities.order import AuthorizationOutcome, Order, OrderLine
+from core.domain.entities.order import AuthorizationOutcome, Order, OrderLine
+from tests.clock import fixed_utc_now
 
 
 def order_awaiting_reservation(
@@ -22,7 +23,9 @@ def order_awaiting_reservation(
         )
         for quantity in quantities
     ]
-    return Order.create(uuid.uuid4(), user_id=user_id, lines=lines)
+    return Order.create(
+        uuid.uuid4(), user_id=user_id, lines=lines, created_at=fixed_utc_now()
+    )
 
 
 def order_awaiting_authorization(

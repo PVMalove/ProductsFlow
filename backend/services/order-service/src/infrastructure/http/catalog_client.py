@@ -9,7 +9,7 @@ import uuid
 
 import httpx
 
-from application.ports import QuoteLine, QuoteResult
+from core.application.ports import QuoteLine, QuoteResult
 
 DEFAULT_QUOTE_PATH_TEMPLATE = "/api/v1/products/{product_id}/quote"
 

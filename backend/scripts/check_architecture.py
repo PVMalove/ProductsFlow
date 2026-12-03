@@ -14,8 +14,25 @@ from dataclasses import dataclass
 from pathlib import Path
 
 _FORBIDDEN_IMPORTS = {
-    "domain": {"api", "application", "infrastructure", "fastapi", "sqlalchemy"},
-    "application": {"api", "infrastructure", "fastapi", "sqlalchemy"},
+    "domain": {
+        "api",
+        "application",
+        "hosts",
+        "infrastructure",
+        "fastapi",
+        "sqlalchemy",
+    },
+    "application": {"api", "hosts", "infrastructure", "fastapi", "sqlalchemy"},
+    "contracts": {
+        "api",
+        "application",
+        "domain",
+        "hosts",
+        "infrastructure",
+        "fastapi",
+        "sqlalchemy",
+    },
+    "infrastructure": {"hosts"},
 }
 _WRITE_MARKERS = (
     "activate",
@@ -43,17 +60,31 @@ class Finding:
 
 
 def scan(root: Path) -> list[Finding]:
-    """Возвращает детерминированные находки для файлов application и domain."""
-
+    """Проверяет действующие плоские и трёхзонные сервисы."""
     findings: list[Finding] = []
-    for layer in ("domain", "application"):
-        for path in sorted(root.rglob(f"src/{layer}/**/*.py")):
-            findings.extend(_layer_import_findings(root, path, layer))
-            if layer == "application":
-                findings.extend(_cqrs_import_findings(path))
-                finding = _mixed_module_finding(path)
-                if finding is not None:
-                    findings.append(finding)
+    layers = {
+        "domain": [*root.rglob("src/domain"), *root.rglob("src/core/domain")],
+        "application": [
+            *root.rglob("src/application"),
+            *root.rglob("src/core/application"),
+        ],
+        "contracts": [],
+        "infrastructure": [],
+    }
+    for core in root.rglob("src/core/domain"):
+        service_src = core.parents[1]
+        layers["contracts"].append(service_src / "contracts")
+        layers["infrastructure"].append(service_src / "infrastructure")
+
+    for layer, packages in layers.items():
+        for package in packages:
+            for path in sorted(package.rglob("*.py")):
+                findings.extend(_layer_import_findings(root, path, layer))
+                if layer == "application":
+                    findings.extend(_cqrs_import_findings(path))
+                    finding = _mixed_module_finding(path)
+                    if finding is not None:
+                        findings.append(finding)
     return sorted(findings, key=lambda item: (item.path.as_posix(), item.line or 0))
 
 
@@ -62,26 +93,22 @@ def _layer_import_findings(root: Path, path: Path, layer: str) -> list[Finding]:
     forbidden = _FORBIDDEN_IMPORTS[layer]
     findings: list[Finding] = []
     for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            names = [alias.name for alias in node.names]
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            names = [node.module]
-        else:
-            continue
-        for name in names:
-            dependency = next(
-                (part for part in name.split(".") if part in forbidden), None
-            )
-            if dependency is not None:
-                findings.append(
-                    Finding(
-                        rule="forbidden-layer-import",
-                        path=path,
-                        line=node.lineno,
-                        blocking=True,
-                        message=f"{layer} imports {dependency}",
-                    )
+        dependencies = {
+            part
+            for name in _import_names(node)
+            for part in name.split(".")
+            if part in forbidden
+        }
+        for dependency in sorted(dependencies):
+            findings.append(
+                Finding(
+                    rule="forbidden-layer-import",
+                    path=path,
+                    line=node.lineno,
+                    blocking=True,
+                    message=f"{layer} imports {dependency}",
                 )
+            )
     return findings
 
 

@@ -9,7 +9,7 @@ AC1-AC4; issue #377, AC1-AC4): `handle_inventory_event`/`handle_payment_event`
 import json
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import cast
 
 import pytest
@@ -20,28 +20,35 @@ from kernel_platform.security import Actor, ActorRole
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from api.workers.commands.inventory_event_handler import (
-    handle_inventory_event,
-)
-from api.workers.commands.payment_event_handler import (
-    handle_payment_event,
-)
-from application.commands.cancel_order import (
+from contracts.order import OrderView
+from core.application.commands.cancel_order import (
     CancelOrderCommand,
     CancelOrderCommandHandler,
 )
-from contracts.order import OrderView
-from domain.entities.cart_line import CartLine
-from domain.entities.order import Order, OrderLine, OrderSagaStep, OrderStatus
+from core.application.views import order_view
+from core.domain.entities.cart_line import CartLine
+from core.domain.entities.order import Order, OrderLine, OrderSagaStep, OrderStatus
+from hosts.saga_worker.commands.inventory_event_handler import (
+    handle_inventory_event,
+)
+from hosts.saga_worker.commands.payment_event_handler import (
+    handle_payment_event,
+)
+from hosts.saga_worker.saga_watchdog import (
+    expire_due_orders,
+    request_due_capture_lookups,
+)
 from infrastructure.db.cart_repository import CartRepository
 from infrastructure.db.entity_configurations.models import (
     OrderLineModel,
+    OrderModel,
     OrderSagaTransitionModel,
     ProcessedMessageModel,
     ReservationOutboxModel,
 )
 from infrastructure.db.order_repository import OrderRepository
 from infrastructure.db.unit_of_work import SqlOrderServiceUnitOfWork
+from tests.clock import fixed_utc_now
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -91,7 +98,12 @@ async def _checked_out_order(
     unavailable = OrderLine(
         id=uuid.uuid4(), product_id=uuid.uuid4(), quantity=1, unit_price_kopecks=9_900
     )
-    order = Order.create(uuid.uuid4(), user_id=user_id, lines=[confirmed, unavailable])
+    order = Order.create(
+        uuid.uuid4(),
+        user_id=user_id,
+        lines=[confirmed, unavailable],
+        created_at=fixed_utc_now(),
+    )
     async with session_factory() as session:
         async with session.begin():
             await OrderRepository(session).save(order)
@@ -597,7 +609,7 @@ async def test_captured_result_completes_order_with_history_and_order_completed(
     order = await _load_order(saga_session_factory, checkout.order_id)
     assert order.status is OrderStatus.COMPLETED
     assert order.saga_step is OrderSagaStep.CAPTURED
-    assert OrderView.from_domain(order).status == "completed"
+    assert order_view(order).status == "completed"
     assert await _journal(saga_session_factory, checkout.order_id) == [
         ("awaiting_reservation", "pending"),
         ("awaiting_authorization", "pending"),
@@ -1115,7 +1127,7 @@ async def test_expiry_awaiting_authorization_expires_and_returns_lines(
     assert order.status is OrderStatus.EXPIRED
     assert order.failure_reason == "RESERVATION_EXPIRED"
     assert order.saga_step is OrderSagaStep.COMPENSATED
-    assert OrderView.from_domain(order).status == "expired"
+    assert order_view(order).status == "expired"
     assert (await _journal(saga_session_factory, checkout.order_id))[-1] == (
         "compensated",
         "expired",
@@ -1228,3 +1240,262 @@ async def test_cancel_after_expiry_conflicts(
     assert result.error.code == "order_not_cancellable"
     order = await _load_order(saga_session_factory, checkout.order_id)
     assert order.status is OrderStatus.EXPIRED
+
+
+@pytest.mark.parametrize("cancelled", [False, True])
+async def test_watchdog_releases_a_late_reservation_without_duplicating_cart_lines(
+    saga_session_factory: async_sessionmaker[AsyncSession], cancelled: bool
+) -> None:
+    checkout = await _checked_out_order(saga_session_factory)
+    if cancelled:
+        assert (await _cancel(saga_session_factory, checkout)).is_ok
+    expected_status = OrderStatus.CANCELLED if cancelled else OrderStatus.FAILED
+    expected_reason = "CANCELLED_BY_CUSTOMER" if cancelled else "SAGA_TIMED_OUT"
+    async with saga_session_factory() as session:
+        deadline = await session.scalar(
+            select(OrderModel.saga_deadline_at).where(
+                OrderModel.id == checkout.order_id
+            )
+        )
+    assert deadline is not None
+
+    assert (
+        await expire_due_orders(
+            saga_session_factory, now=deadline - timedelta(seconds=1)
+        )
+        == 0
+    )
+    assert await expire_due_orders(saga_session_factory, now=deadline) == 1
+    assert await expire_due_orders(saga_session_factory, now=deadline) == 0
+
+    order = await _load_order(saga_session_factory, checkout.order_id)
+    assert order.status is expected_status
+    assert order.saga_step is OrderSagaStep.RESERVATION_TIMED_OUT
+    assert order.failure_reason == expected_reason
+    lines = await _cart_lines(saga_session_factory, checkout.user_id)
+    assert len(lines) == 2
+    assert all(line.locked_by_order_id is None for line in lines.values())
+
+    await _deliver_reserved(saga_session_factory, checkout, message_id=1)
+    await _deliver_reserved(saga_session_factory, checkout, message_id=2)
+    await _deliver_released(saga_session_factory, checkout.order_id, message_id=3)
+
+    order = await _load_order(saga_session_factory, checkout.order_id)
+    assert order.status is expected_status
+    assert order.saga_step is OrderSagaStep.COMPENSATED
+    rows = await _outbox_rows(saga_session_factory, checkout.order_id)
+    assert [row.command_type for row in rows] == ["inventory.release.v1"]
+    lines = await _cart_lines(saga_session_factory, checkout.user_id)
+    assert len(lines) == 2
+    assert lines[checkout.confirmed.product_id].quantity == checkout.confirmed.quantity
+
+
+async def test_watchdog_releases_stock_and_voids_late_authorization(
+    saga_session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    checkout = await _checked_out_order(saga_session_factory)
+    await _deliver_reserved(saga_session_factory, checkout, message_id=1)
+    due = datetime.now(UTC) + timedelta(minutes=4)
+    authorization_id = uuid.uuid4()
+
+    assert await expire_due_orders(saga_session_factory, now=due) == 1
+    assert await expire_due_orders(saga_session_factory, now=due) == 0
+    await _deliver_released(saga_session_factory, checkout.order_id, message_id=2)
+    for message_id in (1, 2):
+        await _deliver_authorization(
+            saga_session_factory,
+            checkout.order_id,
+            "payment.authorized.v1",
+            message_id=message_id,
+            authorization_id=authorization_id,
+        )
+
+    order = await _load_order(saga_session_factory, checkout.order_id)
+    assert order.status is OrderStatus.FAILED
+    assert order.saga_step is OrderSagaStep.COMPENSATED
+    assert order.payment_authorization_id == authorization_id
+    rows = await _outbox_rows(saga_session_factory, checkout.order_id)
+    assert sorted(row.command_type for row in rows) == [
+        "inventory.release.v1",
+        "payment.authorize.v1",
+        "payment.void.v1",
+    ]
+    assert _payloads(rows, "payment.void.v1") == [
+        {"authorization_id": str(authorization_id)}
+    ]
+    lines = await _cart_lines(saga_session_factory, checkout.user_id)
+    assert lines[checkout.confirmed.product_id].unavailable_reason == "SAGA_TIMED_OUT"
+
+
+async def test_watchdog_voids_stored_authorization_and_rejects_late_allocation(
+    saga_session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    authorization_id = uuid.uuid4()
+    checkout = await _authorized_order(saga_session_factory, authorization_id)
+
+    assert (
+        await expire_due_orders(
+            saga_session_factory, now=datetime.now(UTC) + timedelta(minutes=4)
+        )
+        == 1
+    )
+    await _deliver_allocated(saga_session_factory, checkout, message_id=2)
+    await _deliver_released(saga_session_factory, checkout.order_id, message_id=3)
+
+    order = await _load_order(saga_session_factory, checkout.order_id)
+    assert order.status is OrderStatus.FAILED
+    assert order.saga_step is OrderSagaStep.COMPENSATED
+    rows = await _outbox_rows(saga_session_factory, checkout.order_id)
+    assert not _rows_of_type(rows, "payment.capture.v1")
+    assert len(_rows_of_type(rows, "inventory.release.v1")) == 1
+    assert _payloads(rows, "payment.void.v1") == [
+        {"authorization_id": str(authorization_id)}
+    ]
+
+
+async def test_watchdog_leaves_an_unconfirmed_capture_pending(
+    saga_session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    checkout = await _allocated_order(saga_session_factory, uuid.uuid4())
+    before = await _outbox_rows(saga_session_factory, checkout.order_id)
+
+    assert (
+        await expire_due_orders(
+            saga_session_factory, now=datetime.now(UTC) + timedelta(minutes=4)
+        )
+        == 0
+    )
+
+    order = await _load_order(saga_session_factory, checkout.order_id)
+    assert order.status is OrderStatus.PENDING
+    assert order.saga_step is OrderSagaStep.AWAITING_CAPTURE
+    after = await _outbox_rows(saga_session_factory, checkout.order_id)
+    assert {row.id for row in after} == {row.id for row in before}
+
+
+async def _deliver_capture_uncertainty(
+    session_factory: async_sessionmaker[AsyncSession],
+    order_id: uuid.UUID,
+    *,
+    event_type: str,
+    authorization_id: uuid.UUID,
+    causation_id: uuid.UUID,
+    message_id: int,
+) -> None:
+    await handle_payment_event(
+        _message(
+            event_type,
+            message_id,
+            {
+                "authorization_id": str(authorization_id),
+                "correlation_id": str(order_id),
+                "causation_id": str(causation_id),
+            },
+        ),
+        session_factory,
+    )
+
+
+async def test_capture_uncertainty_uses_the_original_key_and_completes_after_lookup(
+    saga_session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    authorization_id = uuid.uuid4()
+    checkout = await _allocated_order(saga_session_factory, authorization_id)
+    rows = await _outbox_rows(saga_session_factory, checkout.order_id)
+    capture = _rows_of_type(rows, "payment.capture.v1")[0]
+
+    await _deliver_capture_uncertainty(
+        saga_session_factory,
+        checkout.order_id,
+        event_type="payment.capture_unknown.v1",
+        authorization_id=authorization_id,
+        causation_id=uuid.uuid4(),
+        message_id=2,
+    )
+    order = await _load_order(saga_session_factory, checkout.order_id)
+    assert order.saga_step is OrderSagaStep.AWAITING_CAPTURE
+
+    for message_id in (3, 4):
+        await _deliver_capture_uncertainty(
+            saga_session_factory,
+            checkout.order_id,
+            event_type="payment.capture_unknown.v1",
+            authorization_id=authorization_id,
+            causation_id=capture.id,
+            message_id=message_id,
+        )
+
+    order = await _load_order(saga_session_factory, checkout.order_id)
+    assert order.saga_step is OrderSagaStep.PENDING_RECONCILIATION
+    assert order.status is OrderStatus.PENDING
+    rows = await _outbox_rows(saga_session_factory, checkout.order_id)
+    lookups = _rows_of_type(rows, "payment.lookup_capture.v1")
+    assert [row.payload for row in lookups] == [{"idempotency_key": str(capture.id)}]
+
+    await _deliver_captured(
+        saga_session_factory,
+        checkout.order_id,
+        authorization_id=authorization_id,
+        message_id=5,
+        causation_id=lookups[0].id,
+    )
+    order = await _load_order(saga_session_factory, checkout.order_id)
+    assert order.saga_step is OrderSagaStep.CAPTURED
+    assert order.status is OrderStatus.COMPLETED
+    published = await _event_outbox_rows(saga_session_factory, checkout.order_id)
+    assert [row.event_type for row in published] == ["order.completed.v1"]
+    assert published[0].payload["causation_id"] == str(lookups[0].id)
+
+
+async def test_capture_deadline_retries_lookup_and_accepts_only_correlated_absence(
+    saga_session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    authorization_id = uuid.uuid4()
+    checkout = await _allocated_order(saga_session_factory, authorization_id)
+    due = datetime.now(UTC) + timedelta(minutes=4)
+
+    assert await request_due_capture_lookups(saga_session_factory, now=due) == 1
+    assert await request_due_capture_lookups(saga_session_factory, now=due) == 0
+    assert (
+        await request_due_capture_lookups(
+            saga_session_factory, now=due + timedelta(minutes=4)
+        )
+        == 1
+    )
+
+    rows = await _outbox_rows(saga_session_factory, checkout.order_id)
+    capture = _rows_of_type(rows, "payment.capture.v1")[0]
+    lookups = _rows_of_type(rows, "payment.lookup_capture.v1")
+    assert [row.payload for row in lookups] == [{"idempotency_key": str(capture.id)}]
+
+    await _deliver_capture_uncertainty(
+        saga_session_factory,
+        checkout.order_id,
+        event_type="payment.capture_not_found.v1",
+        authorization_id=authorization_id,
+        causation_id=capture.id,
+        message_id=2,
+    )
+    order = await _load_order(saga_session_factory, checkout.order_id)
+    assert order.status is OrderStatus.PENDING
+
+    for message_id in (3, 4):
+        await _deliver_capture_uncertainty(
+            saga_session_factory,
+            checkout.order_id,
+            event_type="payment.capture_not_found.v1",
+            authorization_id=authorization_id,
+            causation_id=lookups[0].id,
+            message_id=message_id,
+        )
+
+    order = await _load_order(saga_session_factory, checkout.order_id)
+    assert order.status is OrderStatus.FAILED
+    assert order.saga_step is OrderSagaStep.COMPENSATING
+    assert order.failure_reason == "CAPTURE_NOT_COMPLETED"
+    rows = await _outbox_rows(saga_session_factory, checkout.order_id)
+    assert len(_rows_of_type(rows, "payment.capture.v1")) == 1
+    assert len(_rows_of_type(rows, "inventory.release.v1")) == 1
+    assert _payloads(rows, "payment.void.v1") == [
+        {"authorization_id": str(authorization_id)}
+    ]

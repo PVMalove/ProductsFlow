@@ -3,7 +3,7 @@
 
 import uuid
 
-from application.ports import QuoteLine, QuoteResult
+from core.application.ports import QuoteLine, QuoteResult
 
 
 class FakeCatalogClient:
