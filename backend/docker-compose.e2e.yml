@@ -135,6 +135,11 @@ services:
       opensearch:
         condition: service_healthy
 
+  catalog-sales-worker:
+    environment:
+      <<: *catalog-environment
+      CATALOG_AMQP_URL: amqp://guest:guest@rabbitmq:5672/
+
   support-bootstrap:
     environment:
       APP_ENV: e2e

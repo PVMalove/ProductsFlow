@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 # `models.py`, регистрируя ProductModel/ProductAuditLog на `Base.metadata`
 # для autogenerate — сам модуль дальше не используется.
 from infrastructure.db import audit as _audit  # noqa: F401
+from infrastructure.db import product_sales as _product_sales  # noqa: F401
 from infrastructure.settings import settings
 
 # this is the Alembic Config object, which provides

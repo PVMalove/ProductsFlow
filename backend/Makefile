@@ -109,7 +109,7 @@ setup: ## Поднять *-db + MinIO + RabbitMQ + search infrastructure, дож
 	docker compose run --rm --no-deps order-bootstrap alembic -c infrastructure/db/alembic.ini upgrade head
 
 demo: setup ## setup + сид каждого сервиса (супер-админ, 360 товаров через identity/catalog/search workers, connectivity-check support, остатки через inventory-worker)
-	docker compose up -d --wait --no-deps identity-worker catalog-worker catalog-outbox-worker catalog-search-worker support-worker inventory-worker inventory-outbox-worker payment-worker payment-outbox-worker order-worker order-outbox-worker
+	docker compose up -d --wait --no-deps identity-worker catalog-worker catalog-outbox-worker catalog-search-worker catalog-sales-worker support-worker inventory-worker inventory-outbox-worker payment-worker payment-outbox-worker order-worker order-outbox-worker
 	docker compose run --rm --no-deps identity-bootstrap python -m hosts.migrator --seed-only
 	docker compose run --rm --no-deps catalog-bootstrap
 	docker compose run --rm --no-deps support-bootstrap python -m hosts.migrator --check-only
