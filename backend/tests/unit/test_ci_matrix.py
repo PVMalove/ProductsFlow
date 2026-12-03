@@ -21,8 +21,18 @@ def test_select_targets_propagates_kernel_domain_to_all_dependents() -> None:
             "identity-service",
             "catalog-service",
             "support-service",
+            "inventory-service",
+            "payment-service",
+            "order-service",
         ],
-        "services": ["identity-service", "catalog-service", "support-service"],
+        "services": [
+            "identity-service",
+            "catalog-service",
+            "support-service",
+            "inventory-service",
+            "payment-service",
+            "order-service",
+        ],
         "has_backend_changes": True,
     }
 
@@ -55,7 +65,27 @@ def test_select_targets_falls_back_to_every_member_for_shared_infrastructure(
             "identity-service",
             "catalog-service",
             "support-service",
+            "inventory-service",
+            "payment-service",
+            "order-service",
         ],
-        "services": ["identity-service", "catalog-service", "support-service"],
+        "services": [
+            "identity-service",
+            "catalog-service",
+            "support-service",
+            "inventory-service",
+            "payment-service",
+            "order-service",
+        ],
         "has_backend_changes": True,
     }
+
+
+@pytest.mark.parametrize(
+    "service", ["inventory-service", "payment-service", "order-service"]
+)
+def test_select_targets_runs_commerce_service_checks(service: str) -> None:
+    result = select_targets([f"backend/services/{service}/src/api/http/main.py"])
+
+    assert result["members"] == [service]
+    assert result["services"] == [service]

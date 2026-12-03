@@ -11,6 +11,7 @@ COPY services/catalog-service/pyproject.toml services/catalog-service/
 COPY services/support-service/pyproject.toml services/support-service/
 COPY services/inventory-service/pyproject.toml services/inventory-service/
 COPY services/payment-service/pyproject.toml services/payment-service/
+COPY services/order-service/pyproject.toml services/order-service/
 
 RUN uv sync --package identity-service  --no-dev --no-install-project
 
