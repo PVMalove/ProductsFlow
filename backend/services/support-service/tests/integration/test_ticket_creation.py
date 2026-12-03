@@ -1,12 +1,15 @@
 import asyncio
+import json
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 
 import pytest
 import pytest_asyncio
+from aio_pika.abc import AbstractChannel, AbstractRobustConnection
 from kernel_platform.outbox.models import Base, OutboxMessage
-from sqlalchemy import select
+from kernel_platform.outbox.settings import EVENTS_EXCHANGE_NAME
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from contracts.ticket_status import TicketStatus
@@ -15,6 +18,7 @@ from core.domain.entities.ticket import (
     Ticket,
     TicketMessageImmutableError,
 )
+from hosts.ticket_worker import build_ticket_event_publisher
 from infrastructure.db.entity_configurations.models import (
     TicketMessageModel,
     TicketModel,
@@ -58,6 +62,57 @@ async def test_ticket_and_outbox_are_persisted_together(
     assert stored_message is not None
     assert outbox is not None
     assert outbox.event_type == "ticket.created.v1"
+    assert outbox.payload == {"ticket_id": str(ticket.id.value)}
+
+
+async def test_ticket_outbox_waits_for_a_durable_subscriber(
+    db_engine: AsyncEngine,
+    amqp_connection: AbstractRobustConnection,
+    channel: AbstractChannel,
+) -> None:
+    sessions = async_sessionmaker(db_engine, expire_on_commit=False)
+    publisher = await build_ticket_event_publisher(amqp_connection, sessions)
+    ticket = Ticket.create(
+        author_id=uuid.uuid4(), subject="Subject", first_message="Message"
+    ).value
+    ticket_id = ticket.id.value
+    own_event = OutboxMessage.aggregate_id == ticket_id
+    async with sessions.begin() as session:
+        await SqlTicketRepository(session).create(ticket)
+
+    try:
+        await publisher.run_once()
+        async with sessions.begin() as session:
+            outbox = await session.scalar(select(OutboxMessage).where(own_event))
+            assert outbox is not None
+            assert outbox.published_at is None
+            assert outbox.attempts == 1
+            await session.execute(
+                update(OutboxMessage).where(own_event).values(next_attempt_at=None)
+            )
+
+        exchange = await channel.get_exchange(EVENTS_EXCHANGE_NAME)
+        queue = await channel.declare_queue("support.test.ticket-events", durable=True)
+        try:
+            await queue.bind(exchange, routing_key="ticket.created.v1")
+            await publisher.run_once()
+            message = await queue.get(timeout=5)
+            assert message is not None
+            async with message.process():
+                assert json.loads(message.body) == {"ticket_id": str(ticket_id)}
+        finally:
+            await queue.delete()
+
+        async with sessions() as session:
+            outbox = await session.scalar(select(OutboxMessage).where(own_event))
+            assert outbox is not None
+            assert outbox.published_at is not None
+    finally:
+        async with sessions.begin() as session:
+            await session.execute(delete(OutboxMessage).where(own_event))
+            await session.execute(
+                delete(TicketModel).where(TicketModel.id == ticket_id)
+            )
 
 
 async def test_ticket_list_is_owner_scoped_and_cursor_is_stable_for_timestamp_ties(
