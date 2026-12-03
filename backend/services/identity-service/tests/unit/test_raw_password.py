@@ -1,7 +1,7 @@
 import pytest
 from kernel_domain.errors import ErrorList, ErrorType
 
-from domain.value_objects.raw_password import RawPassword
+from core.domain.value_objects.raw_password import RawPassword
 
 
 def _password(value: str) -> RawPassword:

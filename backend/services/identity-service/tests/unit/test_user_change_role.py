@@ -1,9 +1,9 @@
 from kernel_domain.errors import ErrorType
 
-from domain.entities.user import User
-from domain.events import RoleChanged
-from domain.role import Role
-from domain.value_objects.email import Email
+from core.domain.entities.user import User
+from core.domain.events import RoleChanged
+from core.domain.role import Role
+from core.domain.value_objects.email import Email
 
 
 def _user(*, role: Role) -> User:

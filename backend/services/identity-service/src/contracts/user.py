@@ -1,12 +1,13 @@
-"""Framework-independent контракты вывода для BFF-эндпоинтов identity
-(ADR 0002) — application-хендлеры возвращают их, HTTP только сериализует."""
+"""Публичное представление учётной записи."""
 
 import uuid
 from dataclasses import dataclass
+from enum import StrEnum
 
-from application.ports import UserReadModel
-from domain.entities.user import User
-from domain.role import Role
+
+class Role(StrEnum):
+    ADMIN = "admin"
+    USER = "user"
 
 
 @dataclass(frozen=True)
@@ -15,12 +16,3 @@ class UserView:
     email: str
     role: Role
     is_active: bool
-
-    @classmethod
-    def from_user(cls, user: "User | UserReadModel") -> "UserView":
-        return cls(
-            id=user.id.value,
-            email=user.email.value,
-            role=user.role,
-            is_active=user.is_active,
-        )

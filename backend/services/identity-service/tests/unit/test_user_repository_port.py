@@ -1,4 +1,4 @@
-from domain.repositories import UserRepository
+from core.domain.repositories import UserRepository
 from infrastructure.db.user_repository import (
     UserRepository as UserRepositoryImplementation,
 )

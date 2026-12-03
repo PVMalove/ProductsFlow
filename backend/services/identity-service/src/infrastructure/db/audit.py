@@ -21,13 +21,13 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, Mapper, mapped_column
 
-from application.ports import (
+from core.application.ports import (
     UserAuditAction,
     UserAuditEntry,
     UserAuditPage,
     UserAuditQueryPort,
 )
-from domain.value_objects.user_id import UserId
+from core.domain.value_objects.user_id import UserId
 from infrastructure.db.entity_configurations.models import UserModel
 
 

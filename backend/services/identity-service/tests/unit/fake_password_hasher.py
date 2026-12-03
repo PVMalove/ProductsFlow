@@ -1,4 +1,4 @@
-from application.password_hasher import PasswordHasher
+from core.application.password_hasher import PasswordHasher
 
 _PREFIX = "hashed::"
 

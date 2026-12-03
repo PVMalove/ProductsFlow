@@ -1,14 +1,14 @@
 from kernel_domain.errors import ErrorType
 
-from application.commands.delete_account import (
+from core.application.commands.delete_account import (
     DeleteAccountCommand,
     DeleteAccountCommandHandler,
 )
-from application.commands.register_user import (
+from core.application.commands.register_user import (
     RegisterUserCommand,
     RegisterUserCommandHandler,
 )
-from domain.value_objects.user_id import UserId
+from core.domain.value_objects.user_id import UserId
 from tests.unit.fake_identity_unit_of_work import FakeIdentityUnitOfWork
 from tests.unit.fake_password_hasher import FakePasswordHasher
 from tests.unit.fake_user_repository import FakeUserRepository

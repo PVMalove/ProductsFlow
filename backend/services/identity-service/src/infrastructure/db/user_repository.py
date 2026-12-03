@@ -3,12 +3,12 @@ from kernel_platform.pagination import Cursor, PageInfo, encode_cursor
 from sqlalchemy import Select, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from application.ports import UserListQueryPort, UserPage, UserReadModel
-from domain.entities.user import User
-from domain.repositories import UserRepository as UserRepositoryPort
-from domain.role import Role
-from domain.value_objects.email import Email
-from domain.value_objects.user_id import UserId
+from core.application.ports import UserListQueryPort, UserPage, UserReadModel
+from core.domain.entities.user import User
+from core.domain.repositories import UserRepository as UserRepositoryPort
+from core.domain.role import Role
+from core.domain.value_objects.email import Email
+from core.domain.value_objects.user_id import UserId
 
 # Импорт модуля-слушателя намеренный: он регистрирует ORM-события User при
 # каждом использовании репозитория, в том числе из application-кода.

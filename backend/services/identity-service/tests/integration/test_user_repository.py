@@ -10,8 +10,8 @@ from observability.context import actor_id_var
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
-from domain.entities.user import User
-from domain.value_objects.email import Email
+from core.domain.entities.user import User
+from core.domain.value_objects.email import Email
 from infrastructure.db import audit as _audit  # noqa: F401
 from infrastructure.db.audit import UserAuditAction, UserAuditLog
 from infrastructure.db.entity_configurations.models import UserModel

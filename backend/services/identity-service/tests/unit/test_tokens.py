@@ -4,14 +4,14 @@ from uuid import UUID
 import jwt
 import pytest
 
-from core.secrets import compute_kid, load_private_key
-from core.security.tokens import (
+from infrastructure.security.keys import compute_kid, load_private_key
+from infrastructure.security.tokens import (
     ALGORITHM,
     ISSUER,
     create_access_token,
     decode_access_token,
 )
-from core.settings import settings
+from settings import settings
 from tests.unit.keygen import write_rsa_key_file
 
 pytestmark = pytest.mark.usefixtures("configured_key_path")

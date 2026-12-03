@@ -2,7 +2,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from api.workers import worker
+from hosts import outbox_worker as worker
 
 
 @pytest.mark.asyncio

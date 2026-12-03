@@ -1,6 +1,6 @@
 import pytest
 
-from domain.value_objects.email import Email
+from core.domain.value_objects.email import Email
 
 
 def _email(value: str) -> Email:

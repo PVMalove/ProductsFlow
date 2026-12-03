@@ -1,15 +1,14 @@
-from application.commands.register_user import (
+from contracts.user import Role, UserView
+from core.application.commands.register_user import (
     RegisterUserCommand,
     RegisterUserCommandHandler,
 )
-from application.ports import UserReadModel
-from application.queries.get_current_user import (
+from core.application.ports import UserReadModel
+from core.application.queries.get_current_user import (
     GetCurrentUserHandler,
     GetCurrentUserQuery,
 )
-from contracts.user import UserView
-from domain.role import Role
-from domain.value_objects.user_id import UserId
+from core.domain.value_objects.user_id import UserId
 from tests.unit.fake_identity_unit_of_work import FakeIdentityUnitOfWork
 from tests.unit.fake_password_hasher import FakePasswordHasher
 from tests.unit.fake_user_repository import FakeUserRepository

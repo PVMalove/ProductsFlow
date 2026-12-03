@@ -8,9 +8,9 @@ from kernel_platform.pagination import decode_cursor
 from observability.context import actor_id_var
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
-from application.ports import UserAuditAction
-from domain.entities.user import User
-from domain.value_objects.email import Email
+from core.application.ports import UserAuditAction
+from core.domain.entities.user import User
+from core.domain.value_objects.email import Email
 from infrastructure.db.audit import SqlUserAuditReader
 from infrastructure.db.user_repository import SqlUserQueryRepository, UserRepository
 

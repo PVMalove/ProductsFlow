@@ -4,9 +4,12 @@ from datetime import UTC, datetime
 import pytest
 from kernel_platform.pagination import encode_cursor
 
-from api.http.schemas import UserListRequest
-from application.errors import UserListCursorConflictError, UserListInvalidCursorError
-from application.queries import ListUsersQuery
+from core.application.errors import (
+    UserListCursorConflictError,
+    UserListInvalidCursorError,
+)
+from core.application.queries import ListUsersQuery
+from hosts.http_api.schemas import UserListRequest
 
 
 def test_list_request_to_query_carries_limit_and_no_cursor() -> None:

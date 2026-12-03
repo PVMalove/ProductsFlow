@@ -1,12 +1,15 @@
 from kernel_domain.errors import ErrorType
 
-from application.deactivate_user import (
+from core.application.deactivate_user import (
     DeactivateUserCommand,
     DeactivateUserCommandHandler,
 )
-from application.register_user import RegisterUserCommand, RegisterUserCommandHandler
-from domain.entities.user import User
-from domain.events import Deactivated
+from core.application.register_user import (
+    RegisterUserCommand,
+    RegisterUserCommandHandler,
+)
+from core.domain.entities.user import User
+from core.domain.events import Deactivated
 from tests.unit.fake_identity_unit_of_work import FakeIdentityUnitOfWork
 from tests.unit.fake_password_hasher import FakePasswordHasher
 from tests.unit.fake_user_repository import FakeUserRepository
