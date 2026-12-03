@@ -12,6 +12,7 @@ from sqlalchemy import (
     Integer,
     Text,
     UniqueConstraint,
+    column,
     func,
     text,
 )
@@ -82,6 +83,13 @@ class OrderModel(Base):
     набор; `saga_step` — внутренний, не раскрывается клиенту."""
 
     __tablename__ = "orders"
+    __table_args__ = (
+        Index(
+            "ix_orders_saga_deadline_at",
+            "saga_deadline_at",
+            postgresql_where=column("saga_deadline_at").is_not(None),
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
     user_id: Mapped[uuid.UUID] = mapped_column(
@@ -89,6 +97,7 @@ class OrderModel(Base):
     )
     status: Mapped[str] = mapped_column(Text, nullable=False)
     saga_step: Mapped[str] = mapped_column(Text, nullable=False)
+    saga_deadline_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     failure_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()

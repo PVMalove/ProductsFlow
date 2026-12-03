@@ -56,6 +56,17 @@ class OrderSagaStep(Enum):
     # со своим терминальным статусом (`FAILED`/`CANCELLED`/`EXPIRED`).
     COMPENSATED = "compensated"
 
+    @property
+    def awaits_reply(self) -> bool:
+        """Определяет, ждёт ли шаг подтверждения от участника саги."""
+        return self in (
+            OrderSagaStep.AWAITING_RESERVATION,
+            OrderSagaStep.AWAITING_AUTHORIZATION,
+            OrderSagaStep.AWAITING_ALLOCATION,
+            OrderSagaStep.AWAITING_CAPTURE,
+            OrderSagaStep.COMPENSATING,
+        )
+
 
 class AuthorizationOutcome(Enum):
     """issue #375, D1: результат `payment.authorize.v1` — по одному на каждый

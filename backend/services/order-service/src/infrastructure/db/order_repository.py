@@ -1,10 +1,13 @@
 import uuid
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
+from datetime import datetime, timedelta
 
 from kernel_platform.outbox.drain import drain_events_to_outbox
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.clock import utc_now
+from core.settings import settings
 from domain.entities.order import Order, OrderLine, OrderSagaStep, OrderStatus
 from domain.repositories import OrderRepository as OrderRepositoryPort
 from infrastructure.db.entity_configurations.models import (
@@ -21,8 +24,12 @@ class OrderRepository:
     `save` дописывает строку `order_saga_transitions` на создание Order и на
     каждое изменение `(saga_step, status)` — в той же транзакции."""
 
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(
+        self, session: AsyncSession, *, clock: Callable[[], datetime] = utc_now
+    ) -> None:
         self.session = session
+        self._clock = clock
+        self._step_timeout = timedelta(seconds=settings.order_saga_step_timeout_seconds)
 
     async def get_by_id(self, order_id: uuid.UUID) -> Order | None:
         # Отдаём статус и строки из одного снимка PostgreSQL. Иначе между
@@ -70,19 +77,24 @@ class OrderRepository:
                     user_id=order.user_id,
                     status=order.status.value,
                     saga_step=order.saga_step.value,
+                    saga_deadline_at=self._deadline(order.saga_step, order.created_at),
                     failure_reason=order.failure_reason,
                     created_at=order.created_at,
                     payment_authorization_id=order.payment_authorization_id,
                 )
             )
-            self._journal_transition(order)
+            self._journal_transition(order, occurred_at=order.created_at)
         else:
             # issue #376, D5: сравнение — ДО присваивания новых значений.
             if (existing_row.saga_step, existing_row.status) != (
                 order.saga_step.value,
                 order.status.value,
             ):
-                self._journal_transition(order)
+                occurred_at = self._clock()
+                existing_row.saga_deadline_at = self._deadline(
+                    order.saga_step, occurred_at
+                )
+                self._journal_transition(order, occurred_at=occurred_at)
             existing_row.status = order.status.value
             existing_row.saga_step = order.saga_step.value
             existing_row.failure_reason = order.failure_reason
@@ -117,12 +129,18 @@ class OrderRepository:
         # `outbox_messages` той же транзакцией, что и переход Order.
         await drain_events_to_outbox(self.session, order)
 
-    def _journal_transition(self, order: Order) -> None:
+    def _deadline(self, step: OrderSagaStep, occurred_at: datetime) -> datetime | None:
+        if step.awaits_reply:
+            return occurred_at + self._step_timeout
+        return None
+
+    def _journal_transition(self, order: Order, *, occurred_at: datetime) -> None:
         self.session.add(
             OrderSagaTransitionModel(
                 order_id=order.id,
                 saga_step=order.saga_step.value,
                 status=order.status.value,
+                occurred_at=occurred_at,
             )
         )
 

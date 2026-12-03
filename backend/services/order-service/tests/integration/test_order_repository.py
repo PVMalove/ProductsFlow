@@ -5,7 +5,7 @@ migration/diff coverage itself lives in test_cart_repository.py's full
 history round-trip test."""
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from kernel_platform.outbox.models import OutboxMessage
@@ -21,6 +21,7 @@ from domain.entities.order import (
     OrderStatus,
 )
 from infrastructure.db.entity_configurations.models import (
+    OrderModel,
     OrderSagaTransitionModel,
     ReservationOutboxModel,
 )
@@ -63,6 +64,43 @@ async def test_order_save_and_get_by_id_round_trips(db_session: AsyncSession) ->
     assert {line.product_id for line in fetched.lines} == {
         line.product_id for line in order.lines
     }
+
+
+async def test_order_deadline_follows_transitions_and_ignores_repeated_saves(
+    db_session: AsyncSession,
+) -> None:
+    order = _order_with_two_lines()
+    now = order.created_at + timedelta(seconds=30)
+    repo = OrderRepository(db_session, clock=lambda: now)
+
+    await repo.save(order)
+    await db_session.flush()
+    row = await db_session.get(OrderModel, order.id)
+    assert row is not None
+    assert row.saga_deadline_at == order.created_at + timedelta(minutes=3)
+
+    order.apply_reservation_result(
+        confirmed_product_ids=frozenset(line.product_id for line in order.lines)
+    )
+    await repo.save(order)
+    await db_session.flush()
+    expected = now + timedelta(minutes=3)
+    assert row.saga_deadline_at == expected
+
+    now += timedelta(seconds=20)
+    await repo.save(order)
+    await db_session.flush()
+    assert row.saga_deadline_at == expected
+
+    assert order.cancel()
+    await repo.save(order)
+    await db_session.flush()
+    assert row.saga_deadline_at == now + timedelta(minutes=3)
+
+    assert order.complete_compensation()
+    await repo.save(order)
+    await db_session.flush()
+    assert row.saga_deadline_at is None
 
 
 async def test_order_save_trims_lines_on_partial_reservation(

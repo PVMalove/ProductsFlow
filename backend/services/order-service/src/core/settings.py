@@ -1,3 +1,4 @@
+from pydantic import PositiveInt
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -13,8 +14,9 @@ class Settings(BaseSettings):
     order_catalog_base_url: str = "http://catalog-api:8000"
     order_amqp_url: str = "amqp://guest:guest@localhost:5672/"
     # issue #372, D6/D8: интервал периодического дренажа reservation_outbox
-    # в order-worker — тот же приём, что `catalog_outbox_poll_interval_seconds`.
+    # в order-outbox-worker — тот же приём, что `catalog_outbox_poll_interval_seconds`.
     order_outbox_poll_interval_seconds: float = 5.0
+    order_saga_step_timeout_seconds: PositiveInt = 180
     # issue #375, D7: `payment_method_token` для `payment.authorize.v1` —
     # селектор сценария Test PSP (`success`/`decline`/`timeout`, ADR 0016:17)
     # для demo/test, не секрет. Checkout API не несёт способа оплаты, поэтому
