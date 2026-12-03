@@ -12,9 +12,11 @@ import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
-from sqlalchemy import Connection, inspect, text
+from kernel_platform.outbox.models import OutboxMessage
+from sqlalchemy import Connection, insert, inspect, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
+from contracts.stock_events import STOCK_UPDATED
 from core.domain.entities.reservation import (
     Reservation,
     ReservationLine,
@@ -34,6 +36,9 @@ _BASE_REVISION = run_path(
 )
 _RESERVATION_REVISION = run_path(
     str(_VERSIONS_DIR / "c2efd7fcab13_inventory_reservations.py")
+)
+_STOCK_REVISION = run_path(
+    str(_VERSIONS_DIR / "596a5b9185b8_inventory_stock_snapshots.py")
 )
 _TABLES = ("inventory", "inventory_audit_log", "outbox_messages", "processed_messages")
 _RESERVATION_TABLES = ("reservation_lines", "reservations", "inbox_messages")
@@ -91,6 +96,26 @@ async def test_alembic_upgrade_to_head_matches_orm_metadata_and_downgrade_revert
             await connection.run_sync(
                 lambda conn: _run(_RESERVATION_REVISION, conn, "upgrade")
             )
+
+            existing = uuid.uuid4()
+            await connection.execute(
+                insert(_models.InventoryModel).values(
+                    product_id=existing, quantity=7, reserved=2
+                )
+            )
+            await connection.run_sync(
+                lambda conn: _run(_STOCK_REVISION, conn, "upgrade")
+            )
+            payload = await connection.scalar(
+                select(OutboxMessage.payload).where(
+                    OutboxMessage.event_type == STOCK_UPDATED
+                )
+            )
+            assert payload == {
+                "product_id": str(existing),
+                "available_stock": 5,
+                "reserved_stock": 2,
+            }
 
             pk_columns = await connection.run_sync(_inventory_primary_key_columns)
             assert pk_columns == ["product_id"]
@@ -299,3 +324,34 @@ async def test_claim_expired_returns_only_active_reservations_past_expiry(
     claimed = await repo.claim_expired(now=now, limit=10)
 
     assert [reservation.id for reservation in claimed] == [expired.id]
+
+
+async def test_stock_snapshot_follows_adjustment_reservation_and_release(
+    db_session: AsyncSession,
+) -> None:
+    repository = InventoryRepository(db_session)
+    product = uuid.uuid4()
+    assert await repository.create_zero(product)
+    assert not await repository.create_zero(product)
+    changed = await repository.adjust(product, 5, reason="Stock receipt")
+    assert changed is not None and changed.is_ok
+    reserved = await repository.reserve(product, 3)
+    assert reserved is not None and reserved.is_ok
+    refused = await repository.reserve(product, 3)
+    assert refused is not None and refused.is_err
+    released = await repository.release(product, 1)
+    assert released is not None and released.is_ok
+    snapshots = (
+        await db_session.scalars(
+            select(OutboxMessage)
+            .where(
+                OutboxMessage.aggregate_id == product,
+                OutboxMessage.event_type == STOCK_UPDATED,
+            )
+            .order_by(OutboxMessage.id)
+        )
+    ).all()
+    assert [
+        (row.payload["available_stock"], row.payload["reserved_stock"])
+        for row in snapshots
+    ] == [(0, 0), (5, 0), (2, 3), (3, 2)]

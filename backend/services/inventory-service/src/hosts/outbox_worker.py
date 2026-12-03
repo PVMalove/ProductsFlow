@@ -5,9 +5,11 @@ import aio_pika
 from kernel_platform.outbox.listener import OutboxListener, to_asyncpg_dsn
 from kernel_platform.outbox.publisher import OutboxPublisher
 from kernel_platform.outbox.settings import EVENTS_EXCHANGE_NAME
+from kernel_platform.topology import declare_topology
 from observability.tracing import configure_tracing
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from contracts.stock_events import STOCK_PROJECTION_QUEUE, STOCK_UPDATED
 from infrastructure.db.engine import build_engine
 from settings import settings
 
@@ -28,6 +30,12 @@ async def main() -> None:
             channel = await connection.channel()
             exchange = await channel.declare_exchange(
                 EVENTS_EXCHANGE_NAME, aio_pika.ExchangeType.TOPIC, durable=True
+            )
+            await declare_topology(
+                channel,
+                service_name="catalog",
+                queue_name=STOCK_PROJECTION_QUEUE,
+                routing_keys=(STOCK_UPDATED,),
             )
             publisher = OutboxPublisher(session_factory, exchange)
             listener_dsn = to_asyncpg_dsn(settings.inventory_database_url)
