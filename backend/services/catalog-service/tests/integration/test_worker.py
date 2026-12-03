@@ -140,3 +140,48 @@ async def test_worker_syncs_user_events_idempotently_and_by_version(
         assert processed_count == 5
     finally:
         await queue.cancel(consumer_tag)
+
+
+async def test_worker_hides_deleted_owner_and_ignores_older_activation(
+    channel: AbstractChannel,
+    worker_session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    queue = await declare_topology(channel, service_name=SERVICE_NAME)
+    handler = build_user_event_handler(worker_session_factory)
+    consumer_tag = await consume(queue, handler, prefetch_count=1)
+    user_id = uuid.uuid4()
+
+    try:
+        await _publish_user_event(
+            channel,
+            message_id=200,
+            event_type="user.registered.v1",
+            user_id=user_id,
+        )
+        owner = await _wait_for_owner(worker_session_factory, user_id, version=200)
+        assert owner.is_active
+
+        await _publish_user_event(
+            channel,
+            message_id=202,
+            event_type="user.deleted.v1",
+            user_id=user_id,
+        )
+        await _publish_user_event(
+            channel,
+            message_id=201,
+            event_type="user.activated.v1",
+            user_id=user_id,
+        )
+        # This final sparse event confirms the older activation was delivered.
+        await _publish_user_event(
+            channel,
+            message_id=203,
+            event_type="user.role_changed.v1",
+            user_id=user_id,
+            role="user",
+        )
+        owner = await _wait_for_owner(worker_session_factory, user_id, version=203)
+        assert owner.is_active is False
+    finally:
+        await queue.cancel(consumer_tag)
