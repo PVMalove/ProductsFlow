@@ -25,6 +25,7 @@ USER_EVENT_TYPES = frozenset(
         "user.registered.v1",
         "user.activated.v1",
         "user.deactivated.v1",
+        "user.deleted.v1",
         "user.role_changed.v1",
     }
 )
@@ -82,7 +83,7 @@ def _parse_user_event_snapshot(event_type: str, body: bytes) -> UserEventSnapsho
         is_active = True if is_active is None else is_active
     elif event_type == "user.activated.v1":
         is_active = True
-    elif event_type == "user.deactivated.v1":
+    elif event_type in {"user.deactivated.v1", "user.deleted.v1"}:
         is_active = False
     elif event_type == "user.role_changed.v1" and role is None:
         raise ValueError("Role-changed event must contain role")

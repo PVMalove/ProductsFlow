@@ -32,13 +32,16 @@ bootstrap. Dockerfile задаёт отдельные точки входа дл
 ## Фоновые процессы: проекция владельцев, outbox и поиск (ADR 0011)
 
 `hosts/owner_worker.py` запускает отдельный процесс Catalog (ADR 0010). Он объявляет топологию
-`catalog.user-events` через `kernel-platform`, потребляет четыре
+`catalog.user-events` через `kernel-platform`, потребляет пять
 поддерживаемых события `user.*.v1` (включая разреженные payload'ы текущей
 доменной модели identity) и применяет каждый снепшот владельца через
 inbox/version-guard'ы `owner_read_model` (ADR 0011): не read-then-write —
 конкурентные писатели (событийный консьюмер и синхронный добор при холодном
 промахе) разрешаются атомарным upsert с проверкой версии по
-`last_applied_outbox_id`.
+`last_applied_outbox_id`. Событие `user.deleted.v1` выключает владельца в
+этой же проекции, поэтому чтение товара и котировка видят удаление. После
+обновления воркера ранее отклонённые `user.deleted.v1` из `catalog.user-events.dlq`
+можно повторно доставить в `catalog.user-events` с исходным идентификатором.
 
 `hosts/outbox_worker.py` публикует строки Catalog transactional outbox в topic
 exchange RabbitMQ. Индексируемые мутации `Product` несут полный
