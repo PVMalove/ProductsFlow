@@ -16,6 +16,7 @@ from infrastructure import db as _db  # noqa: F401
 from infrastructure.db import owner_read_model as _owner_read_model  # noqa: F401
 from infrastructure.db import processed_messages as _processed_messages  # noqa: F401
 from infrastructure.db import product_sales as _product_sales  # noqa: F401
+from infrastructure.db import product_stock as _product_stock  # noqa: F401
 from infrastructure.db import search_owner_state as _search_owner_state  # noqa: F401
 from infrastructure.storage import get_storage
 from tests.integration.fake_identity_gateway import FakeIdentityGateway
