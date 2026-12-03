@@ -2,10 +2,10 @@ import uuid
 from collections.abc import Sequence
 from datetime import datetime, timezone
 
-from application.queries.attach_image_urls import attach_image_urls
 from contracts.product import ProductView
-from domain.product_image import ProductImage
-from domain.value_objects.product_id import ProductId
+from core.application.queries.attach_image_urls import attach_image_urls
+from core.domain.product_image import ProductImage
+from core.domain.value_objects.product_id import ProductId
 
 
 class ImageRepository:

@@ -1,9 +1,9 @@
 import uuid
 
-from domain.entities.product import Product
-from domain.value_objects.product_id import ProductId
-from domain.viewer import Viewer
-from domain.visibility import ProductVisibilityPolicy
+from core.domain.entities.product import Product
+from core.domain.value_objects.product_id import ProductId
+from core.domain.viewer import Viewer
+from core.domain.visibility import ProductVisibilityPolicy
 
 OWNER_ID = uuid.uuid4()
 OTHER_ID = uuid.uuid4()

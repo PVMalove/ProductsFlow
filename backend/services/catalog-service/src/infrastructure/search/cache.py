@@ -20,13 +20,13 @@ from typing import Protocol
 
 from kernel_platform.pagination import Page, PageInfo
 
-from application.ports import ProductSearchPort
-from application.search_cursor import (
+from contracts.product import ProductView
+from core.application.ports import ProductSearchPort
+from core.application.search_cursor import (
     ProductSortOption,
     SearchCursor,
     resolve_search_sort,
 )
-from contracts.product import ProductView
 from infrastructure.metrics.search_metrics import SEARCH_CACHE_REQUESTS
 
 logger = logging.getLogger(__name__)

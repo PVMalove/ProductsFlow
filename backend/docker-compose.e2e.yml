@@ -86,6 +86,10 @@ services:
       rabbitmq:
         condition: service_healthy
 
+  catalog-migrator:
+    environment:
+      <<: *catalog-environment
+
   catalog-bootstrap:
     environment:
       <<: *catalog-environment

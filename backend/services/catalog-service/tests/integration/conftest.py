@@ -6,6 +6,9 @@ import pytest_asyncio
 from kernel_platform.outbox.models import Base
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
+from hosts.http_api.auth import get_identity_gateway
+from hosts.http_api.session import get_db_session
+
 # Импорт регистрирует ProductModel/ProductAuditLog на общем Base.metadata
 # (тот же Base, что и kernel_platform.OutboxMessage) — сам модуль напрямую
 # не используется, только его сторонний эффект на импорте.
@@ -13,8 +16,6 @@ from infrastructure import db as _db  # noqa: F401
 from infrastructure.db import owner_read_model as _owner_read_model  # noqa: F401
 from infrastructure.db import processed_messages as _processed_messages  # noqa: F401
 from infrastructure.db import search_owner_state as _search_owner_state  # noqa: F401
-from infrastructure.db.session import get_db_session
-from infrastructure.security.auth import get_identity_gateway
 from infrastructure.storage import get_storage
 from tests.integration.fake_identity_gateway import FakeIdentityGateway
 
@@ -73,7 +74,7 @@ async def catalog_client(
     """ASGI-тестклиент (ADR 0013, Seam A) поверх настоящего Postgres
     (`db_session`, savepoint на тест) и фейкового `IdentityGateway` —
     HTTP-слой прогоняется целиком, identity-service — нет."""
-    from api.http.main import app
+    from hosts.http_api.main import app
 
     async def _override_session() -> AsyncIterator[AsyncSession]:
         yield db_session

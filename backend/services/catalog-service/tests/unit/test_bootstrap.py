@@ -1,10 +1,13 @@
+import sys
 import uuid
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from api.bootstrap import wait_for_admin_user_id
-from api.seed_factories import generate_products
-from application.ports import OwnerSnapshot
+from core.application.ports import OwnerSnapshot
+from hosts import migrator
+from hosts.migrator import wait_for_admin_user_id
+from hosts.seed_factories import generate_products
 
 ADMIN_ID = uuid.uuid4()
 
@@ -76,3 +79,30 @@ def test_generate_products_is_deterministic_and_produces_unique_names() -> None:
     assert products[0].name == "Компактный лейка"
     assert products[0].category == "Дом и сад"
     assert products[-1].name == "Прочный наушники"
+
+
+@pytest.mark.parametrize(
+    ("flag", "runs_migrations", "runs_bootstrap"),
+    [
+        (None, True, True),
+        ("--migrate-only", True, False),
+        ("--seed-only", False, True),
+    ],
+)
+def test_catalog_migrator_modes(
+    monkeypatch: pytest.MonkeyPatch,
+    flag: str | None,
+    runs_migrations: bool,
+    runs_bootstrap: bool,
+) -> None:
+    monkeypatch.setattr(sys, "argv", ["migrator", *([flag] if flag else [])])
+    monkeypatch.setattr(migrator.settings, "catalog_database_url", "test-value")
+    upgrade = Mock()
+    bootstrap = AsyncMock()
+    monkeypatch.setattr(migrator.command, "upgrade", upgrade)
+    monkeypatch.setattr(migrator, "bootstrap_storage_and_demo", bootstrap)
+
+    migrator.main()
+
+    assert upgrade.call_count == int(runs_migrations)
+    assert bootstrap.await_count == int(runs_bootstrap)

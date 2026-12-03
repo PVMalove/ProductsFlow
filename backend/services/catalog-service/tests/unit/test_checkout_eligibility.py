@@ -1,8 +1,8 @@
 import uuid
 
-from domain.checkout_eligibility import evaluate_checkout_eligibility
-from domain.entities.product import Product
-from domain.value_objects.product_id import ProductId
+from core.domain.checkout_eligibility import evaluate_checkout_eligibility
+from core.domain.entities.product import Product
+from core.domain.value_objects.product_id import ProductId
 
 
 def _product(*, is_active: bool = True) -> Product:

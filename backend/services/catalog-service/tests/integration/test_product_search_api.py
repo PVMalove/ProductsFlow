@@ -5,15 +5,15 @@ from contextlib import contextmanager
 import pytest
 from kernel_platform.pagination import Page, PageInfo
 
-from application.queries.search_products import SearchProductsQueryHandler
-from application.search_cursor import (
+from contracts.product import ProductView
+from core.application.queries.search_products import SearchProductsQueryHandler
+from core.application.search_cursor import (
     ProductSortOption,
     SearchCursor,
     decode_search_cursor,
     encode_search_cursor,
 )
-from contracts.product import ProductView
-from domain.product_image import ProductImage
+from core.domain.product_image import ProductImage
 
 _PRODUCT = ProductView(
     id=uuid.UUID("00000000-0000-0000-0000-000000000001"),
@@ -89,8 +89,8 @@ class _UnusedImageStorage:
 
 @contextmanager
 def _overridden_search(search: FakeProductSearch) -> Iterator[None]:
-    from api.http.dependencies import get_search_products_handler
-    from api.http.main import app
+    from hosts.http_api.dependencies import get_search_products_handler
+    from hosts.http_api.main import app
 
     app.dependency_overrides[get_search_products_handler] = lambda: (
         SearchProductsQueryHandler(

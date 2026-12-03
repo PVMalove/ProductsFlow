@@ -5,12 +5,15 @@ from datetime import datetime
 import httpx
 import pytest
 
-from application.search_cursor import (
+from core.application.search_cursor import (
     ProductSortOption,
     SearchCursor,
     decode_search_cursor,
 )
-from application.search_snapshot import ProductSearchSnapshot, ProductSearchTombstone
+from core.application.search_snapshot import (
+    ProductSearchSnapshot,
+    ProductSearchTombstone,
+)
 from infrastructure.search.opensearch import OpenSearchProductSearch
 
 _CREATED_AT = datetime(2026, 1, 1, 12, 0, 0)

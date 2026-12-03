@@ -7,8 +7,8 @@ from sqlalchemy import select
 from sqlalchemy.engine import Row
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from application.ports import SearchSnapshotWithOwner
-from application.search_snapshot import ProductSearchSnapshot
+from core.application.ports import SearchSnapshotWithOwner
+from core.application.search_snapshot import ProductSearchSnapshot
 from infrastructure.db.entity_configurations.models import ProductModel
 from infrastructure.db.search_owner_state import SearchOwnerStateRow
 

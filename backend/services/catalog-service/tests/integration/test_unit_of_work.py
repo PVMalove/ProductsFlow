@@ -7,9 +7,9 @@ from kernel_platform.outbox.models import OutboxMessage
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from application.commands import CreateProductCommand, CreateProductCommandHandler
-from application.ports import Actor, IdentityUser
-from domain.value_objects.product_id import ProductId
+from core.application.commands import CreateProductCommand, CreateProductCommandHandler
+from core.application.ports import Actor, IdentityUser
+from core.domain.value_objects.product_id import ProductId
 from infrastructure.db.audit import ProductAuditLog
 from infrastructure.db.entity_configurations.models import (
     ProductImageModel,

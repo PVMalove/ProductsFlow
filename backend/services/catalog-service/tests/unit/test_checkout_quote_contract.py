@@ -1,8 +1,8 @@
 import uuid
 
-from contracts.checkout_quote import CheckoutQuoteView
-from domain.entities.product import Product
-from domain.value_objects.product_id import ProductId
+from core.application.views import checkout_quote_view
+from core.domain.entities.product import Product
+from core.domain.value_objects.product_id import ProductId
 
 
 def _product() -> Product:
@@ -21,7 +21,7 @@ def _product() -> Product:
 def test_checkout_quote_view_from_domain_converts_price_and_carries_quantity() -> None:
     product = _product()
 
-    view = CheckoutQuoteView.from_domain(product, quantity=3)
+    view = checkout_quote_view(product, quantity=3)
 
     assert view.product_id == product.id.value
     assert view.description == "Описание товара"

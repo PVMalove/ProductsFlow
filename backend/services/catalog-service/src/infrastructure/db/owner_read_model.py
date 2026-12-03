@@ -6,7 +6,7 @@ from sqlalchemy.dialects.postgresql import UUID, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
-from application.ports import OwnerReadModel, OwnerSnapshot
+from core.application.ports import OwnerReadModel, OwnerSnapshot
 
 # Сентинел синхронного добора (ADR 0011): реальные события несут
 # `outbox_messages.id >= 1` (bigserial), поэтому строка с версией 0 всегда

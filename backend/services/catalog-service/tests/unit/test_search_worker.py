@@ -7,15 +7,18 @@ from typing import cast
 import pytest
 from aio_pika.abc import AbstractIncomingMessage
 
-from api.search_worker import (
+from core.application.ports import OwnerSearchState
+from core.application.search_snapshot import (
+    ProductSearchSnapshot,
+    ProductSearchTombstone,
+)
+from hosts.search_worker import (
     build_search_event_handler,
     handle_owner_event,
     handle_product_event,
     handle_product_tombstone,
     handle_search_event,
 )
-from application.ports import OwnerSearchState
-from application.search_snapshot import ProductSearchSnapshot, ProductSearchTombstone
 from infrastructure.metrics.search_metrics import (
     SEARCH_INDEXING_LAG,
     SEARCH_OLDEST_PENDING_EVENT_AGE,

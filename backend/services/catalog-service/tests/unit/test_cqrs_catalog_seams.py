@@ -3,7 +3,8 @@ import uuid
 import pytest
 from kernel_domain.result import Result
 
-from application.commands import (
+from contracts.product_image import ProductImageMutation
+from core.application.commands import (
     ActivateProductCommand,
     ActivateProductCommandHandler,
     CreateProductCommand,
@@ -19,9 +20,8 @@ from application.commands import (
     UpsertProductImageCommand,
     UpsertProductImageCommandHandler,
 )
-from application.image_dto import ProductImageMutation
-from application.ports import Actor, IdentityUser, OwnerSnapshot
-from application.queries import (
+from core.application.ports import Actor, IdentityUser, OwnerSnapshot
+from core.application.queries import (
     GetCheckoutQuoteQuery,
     GetCheckoutQuoteQueryHandler,
     GetProductAuditQuery,
@@ -33,8 +33,8 @@ from application.queries import (
     ListProductsQuery,
     ListProductsQueryHandler,
 )
-from domain.entities.product import Product
-from domain.value_objects.product_id import ProductId
+from core.domain.entities.product import Product
+from core.domain.value_objects.product_id import ProductId
 from tests.unit.fake_catalog_unit_of_work import FakeCatalogUnitOfWork
 
 OWNER_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")

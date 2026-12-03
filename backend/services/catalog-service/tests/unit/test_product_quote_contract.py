@@ -1,8 +1,8 @@
 import uuid
 
-from api.http.schemas import ProductQuoteRequest
-from application.ports import Actor
-from application.queries import GetCheckoutQuoteQuery
+from core.application.ports import Actor
+from core.application.queries import GetCheckoutQuoteQuery
+from hosts.http_api.schemas import ProductQuoteRequest
 
 
 def test_product_quote_request_to_query_carries_path_id_quantity_and_actor() -> None:

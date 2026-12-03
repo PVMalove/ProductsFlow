@@ -6,7 +6,7 @@
       "type": "debugpy",
       "request": "launch",
       "module": "uvicorn",
-      "args": ["api.main:app", "--reload", "--port", "9011"],
+      "args": ["hosts.http_api.main:app", "--reload", "--port", "9011"],
       "cwd": "${workspaceFolder}/backend/services/catalog-service",
       "env": {
         "PYTHONPATH": "${workspaceFolder}/backend/services/catalog-service/src"

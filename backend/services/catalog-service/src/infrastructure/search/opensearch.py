@@ -5,14 +5,17 @@ from datetime import UTC, datetime
 import httpx
 from kernel_platform.pagination import Page, PageInfo
 
-from application.search_cursor import (
+from contracts.product import ProductView
+from core.application.search_cursor import (
     ProductSortOption,
     SearchCursor,
     encode_search_cursor,
     resolve_search_sort,
 )
-from application.search_snapshot import ProductSearchSnapshot, ProductSearchTombstone
-from contracts.product import ProductView
+from core.application.search_snapshot import (
+    ProductSearchSnapshot,
+    ProductSearchTombstone,
+)
 from infrastructure.metrics.search_metrics import observe_opensearch_latency
 
 _SORT_CLAUSES: dict[ProductSortOption, list[dict[str, str]]] = {

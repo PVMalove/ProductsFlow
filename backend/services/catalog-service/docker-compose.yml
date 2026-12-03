@@ -3,6 +3,7 @@ services:
     build:
       context: ../..
       dockerfile: services/catalog-service/Dockerfile
+      target: http_api
     environment:
       APP_ENV: ${APP_ENV:-dev}
       CATALOG_DATABASE_URL: ${CATALOG_DATABASE_URL:-}
@@ -24,7 +25,7 @@ services:
     build:
       context: ../..
       dockerfile: services/catalog-service/Dockerfile
-    command: ["python", "-m", "api.worker"]
+      target: owner_worker
     environment:
       APP_ENV: ${APP_ENV:-dev}
       CATALOG_DATABASE_URL: ${CATALOG_DATABASE_URL:-}

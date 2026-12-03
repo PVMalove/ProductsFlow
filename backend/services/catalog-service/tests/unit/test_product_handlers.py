@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 import pytest
 from kernel_domain.result import Result
 
-from application.commands import (
+from core.application.commands import (
     ActivateProductCommand,
     ActivateProductCommandHandler,
     CreateProductCommand,
@@ -17,15 +17,15 @@ from application.commands import (
     UpdateProductCommand,
     UpdateProductCommandHandler,
 )
-from application.errors import ProductAccessDeniedError, ProductNotFoundError
-from application.ports import (
+from core.application.errors import ProductAccessDeniedError, ProductNotFoundError
+from core.application.ports import (
     Actor,
     IdentityUser,
     OwnerSnapshot,
     ProductAuditAction,
     ProductAuditEntry,
 )
-from application.queries import (
+from core.application.queries import (
     GetProductAuditQuery,
     GetProductAuditQueryHandler,
     GetProductQuery,
@@ -33,11 +33,11 @@ from application.queries import (
     ListProductsQuery,
     ListProductsQueryHandler,
 )
-from contracts.product import ProductView
-from domain.entities.product import Product
-from domain.product_image import ProductImage
-from domain.repositories import PageInfo, ProductPage
-from domain.value_objects.product_id import ProductId
+from core.application.views import product_view
+from core.domain.entities.product import Product
+from core.domain.product_image import ProductImage
+from core.domain.repositories import PageInfo, ProductPage
+from core.domain.value_objects.product_id import ProductId
 from tests.unit.fake_catalog_unit_of_work import FakeCatalogUnitOfWork
 
 OWNER_ID = uuid.uuid4()
@@ -198,7 +198,7 @@ async def test_create_product_seeds_owner_before_creating() -> None:
     )
 
     assert result.is_ok
-    assert result.value == ProductView.from_domain(product)
+    assert result.value == product_view(product)
     assert owners.upserts == [OwnerSnapshot(OWNER_ID, "user", True, 0)]
     assert identity.fetches == 1
     assert repo.created == {
@@ -237,7 +237,7 @@ async def test_get_product_returns_ok_result_for_owner() -> None:
     )
 
     assert result.is_ok
-    assert result.value == ProductView.from_domain(product)
+    assert result.value == product_view(product)
 
 
 async def test_update_product_allows_owner_and_keeps_partial_fields() -> None:
@@ -260,7 +260,7 @@ async def test_update_product_allows_owner_and_keeps_partial_fields() -> None:
     )
 
     assert result.is_ok
-    assert result.value == ProductView.from_domain(product)
+    assert result.value == product_view(product)
     assert repo.updated == {
         "name": None,
         "description": None,
@@ -318,14 +318,14 @@ async def test_remaining_handlers_delegate_to_repository_and_audit_port() -> Non
         activate_uow, identity
     ).execute(ActivateProductCommand(product_id=product.id.value, actor=actor))
     assert activate_result.is_ok
-    assert activate_result.value == ProductView.from_domain(product)
+    assert activate_result.value == product_view(product)
 
     deactivate_uow = FakeCatalogUnitOfWork(repo)
     deactivate_result = await DeactivateProductCommandHandler(
         deactivate_uow, identity
     ).execute(DeactivateProductCommand(product_id=product.id.value, actor=actor))
     assert deactivate_result.is_ok
-    assert deactivate_result.value == ProductView.from_domain(product)
+    assert deactivate_result.value == product_view(product)
 
     list_result = await ListProductsQueryHandler(
         repo, FakeImageStorage(), "test-bucket"
@@ -335,7 +335,7 @@ async def test_remaining_handlers_delegate_to_repository_and_audit_port() -> Non
     ).execute(GetProductAuditQuery(product_id=product.id.value, actor=actor))
 
     assert list_result.is_ok
-    assert list_result.value.items == [ProductView.from_domain(product)]
+    assert list_result.value.items == [product_view(product)]
     assert audit.is_ok
     assert audit.value[0].action == "created"
     assert activate_uow.committed is True

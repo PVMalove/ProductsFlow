@@ -3,15 +3,15 @@ import uuid
 import pytest
 from kernel_domain.errors import ErrorList, ErrorType
 
-from domain.entities.product import Product
-from domain.events import (
+from core.domain.entities.product import Product
+from core.domain.events import (
     ProductActivated,
     ProductCreated,
     ProductDeactivated,
     ProductDeleted,
     ProductUpdated,
 )
-from domain.value_objects.product_id import ProductId
+from core.domain.value_objects.product_id import ProductId
 
 
 def test_product_id_new_id_returns_a_uuid() -> None:

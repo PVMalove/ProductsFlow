@@ -7,12 +7,11 @@ from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
-from core.settings import settings
-
 # Импорт нужен только ради стороннего эффекта: `audit.py` тянет за собой
 # `models.py`, регистрируя ProductModel/ProductAuditLog на `Base.metadata`
 # для autogenerate — сам модуль дальше не используется.
 from infrastructure.db import audit as _audit  # noqa: F401
+from infrastructure.settings import settings
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.

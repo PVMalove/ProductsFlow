@@ -6,7 +6,7 @@ worker, латентность OpenSearch и эффективность Redis-к
 
 `catalog-api` отдаёт эти метрики через `GET /metrics` (см. `api/main.py`),
 `catalog-search-worker` — через отдельный `prometheus_client`-HTTP-сервер
-(см. `api/search_worker.py`), т.к. это не FastAPI-процесс."""
+(см. `hosts/search_worker.py`), т.к. это не FastAPI-процесс."""
 
 import asyncio
 import logging

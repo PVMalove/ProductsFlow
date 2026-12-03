@@ -4,7 +4,7 @@ import httpx
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from domain.value_objects.product_id import ProductId
+from core.domain.value_objects.product_id import ProductId
 from infrastructure.db.product_repository import ProductRepository
 from tests.integration.conftest import FakeImageStorage
 

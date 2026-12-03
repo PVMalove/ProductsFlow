@@ -8,7 +8,7 @@ import aioboto3
 from botocore.exceptions import ClientError
 from fastapi import Depends
 
-from core.settings import settings
+from infrastructure.settings import settings
 
 logger = logging.getLogger(__name__)
 

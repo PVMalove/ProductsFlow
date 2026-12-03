@@ -8,24 +8,24 @@ from sqlalchemy import Select, delete, func, select, tuple_
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from application.catalog_list_cursor import encode_catalog_cursor
-from application.ports import (
+from core.application.catalog_list_cursor import encode_catalog_cursor
+from core.application.ports import (
     ProductAuditAction,
     ProductCommandPort,
     ProductQueryPort,
 )
-from domain.entities.product import Product
-from domain.product_image import ProductImage
-from domain.repositories import (
+from core.domain.entities.product import Product
+from core.domain.product_image import ProductImage
+from core.domain.repositories import (
     CatalogListCursor,
     PageInfo,
     ProductListSortOption,
     ProductPage,
 )
-from domain.repositories import (
+from core.domain.repositories import (
     ProductRepository as ProductRepositoryPort,
 )
-from domain.value_objects.product_id import ProductId
+from core.domain.value_objects.product_id import ProductId
 from infrastructure.db.audit import ProductAuditLog
 from infrastructure.db.entity_configurations.models import (
     ProductImageModel,

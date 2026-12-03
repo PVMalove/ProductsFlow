@@ -22,7 +22,7 @@ COPY services/catalog-service/src services/catalog-service/src
 COPY services/catalog-service/assets services/catalog-service/assets
 RUN uv sync --package catalog-service  --no-dev
 
-FROM python:3.14-slim
+FROM python:3.14-slim AS runtime
 WORKDIR /srv
 
 COPY --from=builder /srv/.venv /srv/.venv
@@ -35,8 +35,24 @@ COPY --from=builder /srv/services/catalog-service/src /srv/services/catalog-serv
 ENV PATH="/srv/.venv/bin:$PATH"
 ENV PYTHONPATH="/srv/services/catalog-service/src"
 
-# HTTP entrypoint is provided by the service API package.
+FROM runtime AS migrator
+CMD ["python", "-m", "hosts.migrator", "--migrate-only"]
+
+FROM runtime AS owner_worker
+STOPSIGNAL SIGINT
+CMD ["python", "-m", "hosts.owner_worker"]
+
+FROM runtime AS outbox_worker
+STOPSIGNAL SIGINT
+CMD ["python", "-m", "hosts.outbox_worker"]
+
+FROM runtime AS search_worker
+STOPSIGNAL SIGINT
+CMD ["python", "-m", "hosts.search_worker"]
+
+FROM runtime AS search_reconciler
+CMD ["sh", "-c", "while true; do python -m hosts.search_reindex --reconcile-only; sleep 86400; done"]
+
+FROM runtime AS http_api
 EXPOSE 8000
-CMD ["uvicorn", "api.http.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
-
-
+CMD ["uvicorn", "hosts.http_api.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
