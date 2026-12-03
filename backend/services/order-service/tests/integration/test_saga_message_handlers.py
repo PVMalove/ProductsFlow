@@ -20,20 +20,21 @@ from kernel_platform.security import Actor, ActorRole
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from api.workers.commands.inventory_event_handler import (
-    handle_inventory_event,
-)
-from api.workers.commands.payment_event_handler import (
-    handle_payment_event,
-)
-from api.workers.saga_watchdog import expire_due_orders
-from application.commands.cancel_order import (
+from contracts.order import OrderView
+from core.application.commands.cancel_order import (
     CancelOrderCommand,
     CancelOrderCommandHandler,
 )
-from contracts.order import OrderView
-from domain.entities.cart_line import CartLine
-from domain.entities.order import Order, OrderLine, OrderSagaStep, OrderStatus
+from core.application.views import order_view
+from core.domain.entities.cart_line import CartLine
+from core.domain.entities.order import Order, OrderLine, OrderSagaStep, OrderStatus
+from hosts.saga_worker.commands.inventory_event_handler import (
+    handle_inventory_event,
+)
+from hosts.saga_worker.commands.payment_event_handler import (
+    handle_payment_event,
+)
+from hosts.saga_worker.saga_watchdog import expire_due_orders
 from infrastructure.db.cart_repository import CartRepository
 from infrastructure.db.entity_configurations.models import (
     OrderLineModel,
@@ -605,7 +606,7 @@ async def test_captured_result_completes_order_with_history_and_order_completed(
     order = await _load_order(saga_session_factory, checkout.order_id)
     assert order.status is OrderStatus.COMPLETED
     assert order.saga_step is OrderSagaStep.CAPTURED
-    assert OrderView.from_domain(order).status == "completed"
+    assert order_view(order).status == "completed"
     assert await _journal(saga_session_factory, checkout.order_id) == [
         ("awaiting_reservation", "pending"),
         ("awaiting_authorization", "pending"),
@@ -1123,7 +1124,7 @@ async def test_expiry_awaiting_authorization_expires_and_returns_lines(
     assert order.status is OrderStatus.EXPIRED
     assert order.failure_reason == "RESERVATION_EXPIRED"
     assert order.saga_step is OrderSagaStep.COMPENSATED
-    assert OrderView.from_domain(order).status == "expired"
+    assert order_view(order).status == "expired"
     assert (await _journal(saga_session_factory, checkout.order_id))[-1] == (
         "compensated",
         "expired",

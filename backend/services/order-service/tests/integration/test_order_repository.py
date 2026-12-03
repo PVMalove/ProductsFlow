@@ -12,8 +12,8 @@ from kernel_platform.outbox.models import OutboxMessage
 from sqlalchemy import delete, event, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from domain.entities.idempotency_key import IdempotencyKeyRecord
-from domain.entities.order import (
+from core.domain.entities.idempotency_key import IdempotencyKeyRecord
+from core.domain.entities.order import (
     AuthorizationOutcome,
     Order,
     OrderLine,

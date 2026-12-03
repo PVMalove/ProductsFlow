@@ -19,7 +19,7 @@ from alembic.operations import Operations
 from sqlalchemy import Connection, insert, inspect, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from domain.entities.cart import Cart
+from core.domain.entities.cart import Cart
 from infrastructure.db.cart_repository import CartRepository
 from infrastructure.db.entity_configurations import models as _models
 from infrastructure.db.entity_configurations.models import CartModel

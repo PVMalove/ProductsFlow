@@ -611,18 +611,11 @@ services:
       - backend-network
 
   order-bootstrap:
-    # One-off bootstrap step (ADR 0001, issue #369): alembic upgrade head,
-    # then a DB connectivity check — no seed stage, no worker (REST+DB only
-    # per the architect brief D1; #370+ own Checkout/Order/Saga/RabbitMQ).
+    # One-off Order migrator: schema upgrade followed by a connectivity check.
     build:
       context: .
       dockerfile: services/order-service/Dockerfile
-    command:
-      [
-        "sh",
-        "-c",
-        "alembic -c infrastructure/db/alembic.ini upgrade head && python -m api.bootstrap",
-      ]
+      target: migrator
     environment:
       APP_ENV: ${APP_ENV}
       ORDER_DATABASE_URL: ${ORDER_DATABASE_URL}
@@ -637,6 +630,7 @@ services:
     build:
       context: .
       dockerfile: services/order-service/Dockerfile
+      target: http_api
     environment:
       APP_ENV: ${APP_ENV}
       ORDER_DATABASE_URL: ${ORDER_DATABASE_URL}
@@ -655,7 +649,7 @@ services:
     build:
       context: .
       dockerfile: services/order-service/Dockerfile
-    command: ["python", "-m", "api.workers.worker"]
+      target: saga_worker
     environment:
       APP_ENV: ${APP_ENV}
       ORDER_DATABASE_URL: ${ORDER_DATABASE_URL}
@@ -675,7 +669,7 @@ services:
     build:
       context: .
       dockerfile: services/order-service/Dockerfile
-    command: ["python", "-m", "api.workers.outbox_worker"]
+      target: outbox_worker
     environment:
       APP_ENV: ${APP_ENV}
       ORDER_DATABASE_URL: ${ORDER_DATABASE_URL}

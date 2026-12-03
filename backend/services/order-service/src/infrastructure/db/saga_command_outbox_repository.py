@@ -13,8 +13,8 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from domain.entities.order import OrderLine
-from domain.repositories import (
+from core.domain.entities.order import OrderLine
+from core.domain.repositories import (
     SagaCommandOutboxRepository as SagaCommandOutboxRepositoryPort,
 )
 from infrastructure.db.entity_configurations.models import ReservationOutboxModel

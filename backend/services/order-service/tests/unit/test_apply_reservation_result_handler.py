@@ -7,13 +7,13 @@ issue #375, D6/AC1) — фейковый repo: partial/zero/full confirmed да�
 import uuid
 from datetime import UTC, datetime
 
-from application.commands.apply_reservation_result import (
+from core.application.commands.apply_reservation_result import (
     ApplyReservationResultCommand,
     ApplyReservationResultCommandHandler,
 )
-from domain.entities.cart import Cart
-from domain.entities.order import Order, OrderLine, OrderSagaStep, OrderStatus
-from domain.value_objects.cart_id import CartId
+from core.domain.entities.cart import Cart
+from core.domain.entities.order import Order, OrderLine, OrderSagaStep, OrderStatus
+from core.domain.value_objects.cart_id import CartId
 from tests.clock import fixed_utc_now
 from tests.unit.fake_cart_repository import FakeCartRepository
 from tests.unit.fake_order_repository import FakeOrderRepository

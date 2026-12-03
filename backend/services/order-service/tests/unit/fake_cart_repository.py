@@ -2,7 +2,7 @@
 
 import uuid
 
-from domain.entities.cart import Cart
+from core.domain.entities.cart import Cart
 
 
 class FakeCartRepository:
@@ -15,7 +15,7 @@ class FakeCartRepository:
     async def get_or_create_for_user(self, user_id: uuid.UUID) -> Cart:
         cart = self._by_user_id.get(user_id)
         if cart is None:
-            from domain.value_objects.cart_id import CartId
+            from core.domain.value_objects.cart_id import CartId
 
             cart = Cart.create(CartId.new_id(), user_id=user_id)
             self._by_user_id[user_id] = cart

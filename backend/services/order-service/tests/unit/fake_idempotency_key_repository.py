@@ -2,7 +2,7 @@
 
 import uuid
 
-from domain.entities.idempotency_key import IdempotencyKeyRecord
+from core.domain.entities.idempotency_key import IdempotencyKeyRecord
 
 
 class FakeIdempotencyKeyRepository:

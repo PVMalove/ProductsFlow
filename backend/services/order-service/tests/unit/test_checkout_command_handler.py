@@ -10,12 +10,12 @@ from datetime import UTC, datetime
 import pytest
 from kernel_platform.security import Actor, ActorRole
 
-from application.commands.checkout import CheckoutCommand, CheckoutCommandHandler
-from application.errors import CatalogUnavailableError
-from domain.entities.cart import Cart
-from domain.entities.idempotency_key import IdempotencyKeyRecord
-from domain.entities.order import Order, OrderLine
-from domain.value_objects.cart_id import CartId
+from core.application.commands.checkout import CheckoutCommand, CheckoutCommandHandler
+from core.application.errors import CatalogUnavailableError
+from core.domain.entities.cart import Cart
+from core.domain.entities.idempotency_key import IdempotencyKeyRecord
+from core.domain.entities.order import Order, OrderLine
+from core.domain.value_objects.cart_id import CartId
 from tests.clock import fixed_utc_now
 from tests.unit.fake_cart_repository import FakeCartRepository
 from tests.unit.fake_catalog_client import FakeCatalogClient

@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from domain.entities.order import (
+from core.domain.entities.order import (
     AuthorizationOutcome,
     Order,
     OrderLine,
@@ -19,7 +19,7 @@ from domain.entities.order import (
     ReleaseReason,
     ReservationReleaseOutcome,
 )
-from domain.events.order_domain_event import OrderCompleted
+from core.domain.events.order_domain_event import OrderCompleted
 from tests.clock import fixed_utc_now
 from tests.unit.order_builders import (
     order_awaiting_allocation,

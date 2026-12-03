@@ -3,7 +3,7 @@
 
 import uuid
 
-from domain.entities.order import Order
+from core.domain.entities.order import Order
 
 
 class FakeOrderRepository:

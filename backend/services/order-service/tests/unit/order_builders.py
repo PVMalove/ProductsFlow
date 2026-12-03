@@ -4,7 +4,7 @@
 
 import uuid
 
-from domain.entities.order import AuthorizationOutcome, Order, OrderLine
+from core.domain.entities.order import AuthorizationOutcome, Order, OrderLine
 from tests.clock import fixed_utc_now
 
 

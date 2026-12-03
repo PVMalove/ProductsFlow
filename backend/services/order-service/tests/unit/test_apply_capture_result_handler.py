@@ -5,18 +5,18 @@
 
 import uuid
 
-from application.commands.apply_capture_result import (
+from core.application.commands.apply_capture_result import (
     ApplyCaptureResultCommand,
     ApplyCaptureResultCommandHandler,
 )
-from domain.entities.order import (
+from core.domain.entities.order import (
     AuthorizationOutcome,
     Order,
     OrderLine,
     OrderSagaStep,
     OrderStatus,
 )
-from domain.events.order_domain_event import OrderCompleted
+from core.domain.events.order_domain_event import OrderCompleted
 from tests.clock import fixed_utc_now
 from tests.unit.fake_order_repository import FakeOrderRepository
 

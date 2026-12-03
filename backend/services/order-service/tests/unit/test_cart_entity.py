@@ -6,9 +6,9 @@ Always-Valid Domain: количество проверяется в самом �
 import uuid
 from datetime import UTC, datetime
 
-from domain.entities.cart import Cart
-from domain.entities.order import OrderLine
-from domain.value_objects.cart_id import CartId
+from core.domain.entities.cart import Cart
+from core.domain.entities.order import OrderLine
+from core.domain.value_objects.cart_id import CartId
 
 USER_ID = uuid.uuid4()
 

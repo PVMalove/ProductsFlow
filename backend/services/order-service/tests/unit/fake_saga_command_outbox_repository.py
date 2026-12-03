@@ -5,7 +5,7 @@ intents; issue #377 — void intents)."""
 import uuid
 from dataclasses import dataclass
 
-from domain.entities.order import OrderLine
+from core.domain.entities.order import OrderLine
 
 
 @dataclass(frozen=True)

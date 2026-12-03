@@ -8,12 +8,12 @@ import uuid
 
 import pytest
 
-from api.workers.commands.inventory_event_handler import (
+from core.domain.entities.order import ReleaseReason
+from hosts.saga_worker.commands.inventory_event_handler import (
     parse_allocation_result,
     parse_reservation_release,
     parse_reservation_result,
 )
-from domain.entities.order import ReleaseReason
 
 
 def test_parse_reservation_result_extracts_order_id_and_confirmed_product_ids() -> None:

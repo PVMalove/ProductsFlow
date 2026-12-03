@@ -6,7 +6,7 @@ import uuid
 
 from kernel_platform.security import Actor, ActorRole
 
-from application.commands import AddCartLineCommand, AddCartLineCommandHandler
+from core.application.commands import AddCartLineCommand, AddCartLineCommandHandler
 from tests.unit.fake_cart_repository import FakeCartRepository
 from tests.unit.fake_cart_unit_of_work import FakeCartUnitOfWork
 

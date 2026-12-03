@@ -4,9 +4,9 @@
 import uuid
 from datetime import UTC, datetime
 
-from application.queries import GetCartQuery, GetCartQueryHandler
-from domain.entities.cart import Cart
-from domain.value_objects.cart_id import CartId
+from core.application.queries import GetCartQuery, GetCartQueryHandler
+from core.domain.entities.cart import Cart
+from core.domain.value_objects.cart_id import CartId
 from tests.unit.fake_cart_repository import FakeCartRepository
 
 USER_ID = uuid.uuid4()

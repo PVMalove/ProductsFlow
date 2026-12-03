@@ -9,11 +9,11 @@ import uuid
 
 import pytest
 
-from application.commands.apply_authorization_result import (
+from core.application.commands.apply_authorization_result import (
     ApplyAuthorizationResultCommand,
     ApplyAuthorizationResultCommandHandler,
 )
-from domain.entities.order import (
+from core.domain.entities.order import (
     AuthorizationOutcome,
     Order,
     OrderLine,

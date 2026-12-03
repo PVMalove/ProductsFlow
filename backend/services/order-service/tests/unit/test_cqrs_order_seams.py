@@ -2,7 +2,7 @@
 TDD #4, по образцу payment's test_cqrs_payment_seams.py) — ловит забытую
 регистрацию нового handler'а."""
 
-from application.commands import (
+from core.application.commands import (
     AddCartLineCommand,
     AddCartLineCommandHandler,
     CancelOrderCommand,
@@ -14,7 +14,7 @@ from application.commands import (
     UpdateCartLineQuantityCommand,
     UpdateCartLineQuantityCommandHandler,
 )
-from application.queries import GetCartQuery, GetCartQueryHandler
+from core.application.queries import GetCartQuery, GetCartQueryHandler
 
 
 def test_order_application_exposes_exactly_five_http_command_handlers() -> None:

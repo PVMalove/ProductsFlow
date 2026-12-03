@@ -5,11 +5,11 @@
 
 import uuid
 
-from application.commands.apply_allocation_result import (
+from core.application.commands.apply_allocation_result import (
     ApplyAllocationResultCommand,
     ApplyAllocationResultCommandHandler,
 )
-from domain.entities.order import (
+from core.domain.entities.order import (
     AuthorizationOutcome,
     Order,
     OrderLine,

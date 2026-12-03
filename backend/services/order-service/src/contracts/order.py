@@ -6,8 +6,6 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime
 
-from domain.entities.order import Order, OrderLine
-
 
 @dataclass(frozen=True)
 class OrderLineView:
@@ -15,15 +13,6 @@ class OrderLineView:
     product_id: uuid.UUID
     quantity: int
     unit_price_kopecks: int
-
-    @classmethod
-    def from_domain(cls, line: OrderLine) -> "OrderLineView":
-        return cls(
-            id=line.id,
-            product_id=line.product_id,
-            quantity=line.quantity,
-            unit_price_kopecks=line.unit_price_kopecks,
-        )
 
 
 @dataclass(frozen=True)
@@ -33,13 +22,3 @@ class OrderView:
     failure_reason: str | None
     lines: list[OrderLineView]
     created_at: datetime
-
-    @classmethod
-    def from_domain(cls, order: Order) -> "OrderView":
-        return cls(
-            id=order.id,
-            status=order.status.value,
-            failure_reason=order.failure_reason,
-            lines=[OrderLineView.from_domain(line) for line in order.lines],
-            created_at=order.created_at,
-        )

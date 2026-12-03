@@ -3,13 +3,13 @@
 from kernel_platform.unit_of_work import SqlAlchemyUnitOfWork
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from domain.repositories import (
+from core.domain.repositories import (
     CartRepository,
     IdempotencyKeyRepository,
     OrderRepository,
     SagaCommandOutboxRepository,
 )
-from domain.unit_of_work import (
+from core.domain.unit_of_work import (
     CartUnitOfWork,
     CheckoutUnitOfWork,
     OrderCancellationUnitOfWork,
