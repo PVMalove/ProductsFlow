@@ -9,7 +9,8 @@ from sqlalchemy import Select, select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from domain.entities.ticket import (
+from contracts.ticket_status import TicketStatus
+from core.domain.entities.ticket import (
     InvalidStatusTransitionError,
     Ticket,
     TicketClosedError,
@@ -18,16 +19,15 @@ from domain.entities.ticket import (
     TicketMessageInvalidBodyError,
     TicketMessageNotFoundError,
 )
-from domain.entities.ticket_message import TicketMessage
-from domain.events import (
+from core.domain.entities.ticket_message import TicketMessage
+from core.domain.events import (
     TicketMessageAdded,
     TicketMessageDeleted,
     TicketMessageEdited,
     TicketStatusChanged,
 )
-from domain.repositories import Cursor, MessagePage, PageInfo, TicketPage
-from domain.ticket_status import TicketStatus
-from domain.value_objects.ticket_id import TicketId
+from core.domain.repositories import Cursor, MessagePage, PageInfo, TicketPage
+from core.domain.value_objects.ticket_id import TicketId
 from infrastructure.db.entity_configurations.models import (
     ProcessedMessage,
     TicketMessageModel,
@@ -297,7 +297,7 @@ class TicketRepository:
             rows.reverse()
         if not rows:
             return MessagePage([], PageInfo(None, None, False, False))
-        from application.pagination import encode_cursor
+        from core.application.pagination import encode_cursor
 
         return MessagePage(
             [
@@ -354,7 +354,7 @@ class TicketRepository:
         if not rows:
             return TicketPage([], PageInfo(None, None, False, False))
         items = [await self._to_domain(row) for row in rows]
-        from application.pagination import encode_cursor
+        from core.application.pagination import encode_cursor
 
         return TicketPage(
             items,
@@ -428,7 +428,7 @@ class TicketRepository:
 
 
 def _to_outbox(event: DomainEvent) -> OutboxMessage:
-    from domain.events.ticket_domain_event import TicketCreated
+    from core.domain.events.ticket_domain_event import TicketCreated
 
     if isinstance(event, TicketCreated):
         payload = {

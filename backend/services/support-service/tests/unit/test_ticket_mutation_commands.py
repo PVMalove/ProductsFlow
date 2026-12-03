@@ -3,7 +3,8 @@ import uuid
 import pytest
 from fake_support_unit_of_work import FakeSupportUnitOfWork
 
-from application.commands import (
+from contracts.ticket_status import TicketStatus
+from core.application.commands import (
     AddTicketMessageCommand,
     AddTicketMessageCommandHandler,
     ChangeTicketStatusCommand,
@@ -13,10 +14,9 @@ from application.commands import (
     EditTicketMessageCommand,
     EditTicketMessageCommandHandler,
 )
-from contracts.ticket import TicketView
-from domain.entities.ticket import Ticket, TicketMessageInvalidBodyError
-from domain.ticket_status import TicketStatus
-from domain.value_objects.ticket_id import TicketId
+from core.application.views import ticket_view
+from core.domain.entities.ticket import Ticket, TicketMessageInvalidBodyError
+from core.domain.value_objects.ticket_id import TicketId
 
 
 class FakeMutationRepository:
@@ -82,7 +82,7 @@ async def test_add_message_command_passes_actor_category_to_repository() -> None
     )
 
     assert result.is_ok
-    assert result.value == TicketView.from_domain(ticket)
+    assert result.value == ticket_view(ticket)
     assert repository.message_calls == [(actor_id, True)]
     assert uow.committed
 
@@ -161,7 +161,7 @@ async def test_change_status_command_passes_requested_status_to_repository() -> 
     )
 
     assert result.is_ok
-    assert result.value == TicketView.from_domain(ticket)
+    assert result.value == ticket_view(ticket)
     assert repository.status_calls == [(actor_id, TicketStatus.IN_PROGRESS)]
     assert uow.committed
 
@@ -210,7 +210,7 @@ async def test_edit_message_command_passes_message_and_new_body() -> None:
     )
 
     assert result.is_ok
-    assert result.value == TicketView.from_domain(ticket)
+    assert result.value == ticket_view(ticket)
     assert repository.edit_calls == [(ticket.id, message_id, "Corrected", True)]
     assert uow.committed
 

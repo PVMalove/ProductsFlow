@@ -13,10 +13,10 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from kernel_platform.outbox.models import Base
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
-from api.http.main import app
-from core.settings import settings
-from infrastructure.db.session import get_db_session
+from hosts.http_api.main import app
+from hosts.http_api.session import get_db_session
 from infrastructure.db.user_projection import UserProjectionRow
+from infrastructure.settings import settings
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 

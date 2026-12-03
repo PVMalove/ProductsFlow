@@ -5,14 +5,14 @@ from types import SimpleNamespace
 import pytest
 from fake_support_unit_of_work import FakeSupportUnitOfWork
 
-from api.workers.worker import (
+from core.application.commands import (
+    ProcessUserDeletionCommand,
+    ProcessUserDeletionCommandHandler,
+)
+from hosts.ticket_worker import (
     _message_id,
     _parse_deleted_user_event,
     _parse_user_event_snapshot,
-)
-from application.commands import (
-    ProcessUserDeletionCommand,
-    ProcessUserDeletionCommandHandler,
 )
 
 

@@ -1,8 +1,8 @@
 from kernel_platform.unit_of_work import SqlAlchemyUnitOfWork
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from domain.repositories import TicketRepository
-from domain.unit_of_work import SupportUnitOfWork
+from core.domain.repositories import TicketRepository
+from core.domain.unit_of_work import SupportUnitOfWork
 from infrastructure.db.ticket_repository import SqlTicketRepository
 
 

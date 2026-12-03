@@ -339,12 +339,7 @@ services:
     build:
       context: .
       dockerfile: services/support-service/Dockerfile
-    command:
-      [
-        "sh",
-        "-c",
-        "alembic -c infrastructure/db/alembic.ini upgrade head && python -m api.bootstrap",
-      ]
+      target: migrator
     environment:
       APP_ENV: ${APP_ENV}
       SUPPORT_DATABASE_URL: ${SUPPORT_DATABASE_URL}
@@ -359,6 +354,7 @@ services:
     build:
       context: .
       dockerfile: services/support-service/Dockerfile
+      target: http_api
     environment:
       APP_ENV: ${APP_ENV}
       SUPPORT_DATABASE_URL: ${SUPPORT_DATABASE_URL}
@@ -376,7 +372,7 @@ services:
     build:
       context: .
       dockerfile: services/support-service/Dockerfile
-    command: ["python", "-m", "api.workers.worker"]
+      target: ticket_worker
     environment:
       APP_ENV: ${APP_ENV}
       SUPPORT_DATABASE_URL: ${SUPPORT_DATABASE_URL}
@@ -387,6 +383,8 @@ services:
     depends_on:
       support-bootstrap:
         condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
     networks:
       - backend-network
 

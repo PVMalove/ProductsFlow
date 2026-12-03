@@ -21,7 +21,7 @@ COPY libs/observability/src libs/observability/src
 COPY services/support-service/src services/support-service/src
 RUN uv sync --package support-service  --no-dev
 
-FROM python:3.14-slim
+FROM python:3.14-slim AS runtime
 WORKDIR /srv
 
 COPY --from=builder /srv/.venv /srv/.venv
@@ -31,7 +31,13 @@ COPY --from=builder /srv/services/support-service/src /srv/services/support-serv
 ENV PATH="/srv/.venv/bin:$PATH"
 ENV PYTHONPATH="/srv/services/support-service/src"
 
+FROM runtime AS migrator
+CMD ["python", "-m", "hosts.migrator"]
+
+FROM runtime AS ticket_worker
+STOPSIGNAL SIGINT
+CMD ["python", "-m", "hosts.ticket_worker"]
+
+FROM runtime AS http_api
 EXPOSE 8000
-CMD ["uvicorn", "api.http.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
-
-
+CMD ["uvicorn", "hosts.http_api.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]

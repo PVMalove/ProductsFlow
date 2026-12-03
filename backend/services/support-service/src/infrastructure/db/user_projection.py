@@ -6,7 +6,7 @@ from sqlalchemy.dialects.postgresql import UUID, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
-from application.ports import UserProjectionPort, UserProjectionSnapshot
+from core.application.ports import UserProjectionPort, UserProjectionSnapshot
 
 # Cold-start сентинел (зеркалит catalog's `owner_read_model`, ADR 0011):
 # реальные события несут `outbox_messages.id >= 1` (bigserial), поэтому

@@ -157,12 +157,6 @@ services:
       retries: 30
 
   support-worker:
-    command:
-      [
-        "sh",
-        "-c",
-        "until python -m api.workers.worker; do echo 'support-worker: topology unavailable, retrying in 1s'; sleep 1; done",
-      ]
     environment:
       APP_ENV: e2e
       SUPPORT_DATABASE_URL: postgresql+asyncpg://admin:admin@support-db:5432/support

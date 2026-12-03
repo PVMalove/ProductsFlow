@@ -103,7 +103,7 @@ setup: ## Поднять *-db + MinIO + RabbitMQ + search infrastructure, дож
 	docker compose up -d --wait identity-db catalog-db support-db inventory-db payment-db order-db minio rabbitmq opensearch redis
 	docker compose run --rm --no-deps identity-bootstrap alembic -c infrastructure/db/alembic.ini upgrade head
 	docker compose run --rm --no-deps catalog-migrator
-	docker compose run --rm --no-deps support-bootstrap alembic -c infrastructure/db/alembic.ini upgrade head
+	docker compose run --rm --no-deps support-bootstrap python -m hosts.migrator --migrate-only
 	docker compose run --rm --no-deps inventory-bootstrap alembic -c infrastructure/db/alembic.ini upgrade head
 	docker compose run --rm --no-deps payment-bootstrap alembic -c infrastructure/db/alembic.ini upgrade head
 	docker compose run --rm --no-deps order-bootstrap alembic -c infrastructure/db/alembic.ini upgrade head
@@ -112,7 +112,7 @@ demo: setup ## setup + сид каждого сервиса (супер-адми
 	docker compose up -d --wait --no-deps identity-worker catalog-worker catalog-outbox-worker catalog-search-worker support-worker inventory-worker inventory-outbox-worker payment-worker payment-outbox-worker order-worker order-outbox-worker
 	docker compose run --rm --no-deps identity-bootstrap python -m hosts.migrator --seed-only
 	docker compose run --rm --no-deps catalog-bootstrap
-	docker compose run --rm --no-deps support-bootstrap python -m api.bootstrap
+	docker compose run --rm --no-deps support-bootstrap python -m hosts.migrator --check-only
 
 help: ## Показать список команд с описанием
 	@python -c "import re, sys; print('Доступные команды:'); lines = open(sys.argv[1], encoding='utf-8').readlines(); matches = [re.match(r'^([a-zA-Z0-9_-]+):.*?## (.*)$$', line) for line in lines]; [print(f'  {m.group(1):<16} - {m.group(2)}') for m in matches if m]" $(MAKEFILE_LIST)

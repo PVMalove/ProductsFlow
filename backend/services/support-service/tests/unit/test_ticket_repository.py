@@ -6,15 +6,15 @@ import pytest
 from kernel_platform.outbox.models import OutboxMessage
 from opentelemetry.sdk.trace import TracerProvider
 
-from domain.entities.ticket import (
+from contracts.ticket_status import TicketStatus
+from core.domain.entities.ticket import (
     InvalidStatusTransitionError,
     Ticket,
     TicketClosedError,
     TicketMessageImmutableError,
     TicketMessageInvalidBodyError,
 )
-from domain.ticket_status import TicketStatus
-from domain.value_objects.ticket_id import TicketId
+from core.domain.value_objects.ticket_id import TicketId
 from infrastructure.db.entity_configurations.models import (
     TicketMessageModel,
     TicketModel,

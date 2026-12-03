@@ -3,15 +3,15 @@ import uuid
 import pytest
 from kernel_domain.errors import ErrorList, ErrorType
 
-from domain.entities.ticket import Ticket
-from domain.events.ticket_domain_event import (
+from contracts.ticket_status import TicketStatus
+from core.domain.entities.ticket import Ticket
+from core.domain.events.ticket_domain_event import (
     TicketCreated,
     TicketMessageAdded,
     TicketMessageDeleted,
     TicketMessageEdited,
 )
-from domain.ticket_status import TicketStatus
-from domain.value_objects.ticket_id import TicketId
+from core.domain.value_objects.ticket_id import TicketId
 
 
 def _create(**overrides: object) -> Ticket:
