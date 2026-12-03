@@ -2,7 +2,7 @@ import uuid
 
 import pytest
 
-from domain.value_objects.user_id import UserId
+from core.domain.value_objects.user_id import UserId
 
 
 def test_user_ids_with_the_same_value_are_equal() -> None:

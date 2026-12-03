@@ -1,11 +1,14 @@
-from application.commands.activate_user import (
+from core.application.commands.activate_user import (
     ActivateUserCommand,
     ActivateUserCommandHandler,
 )
-from application.ports import UserReadModel
-from application.queries.get_user import GetUserQuery, GetUserQueryHandler
-from application.register_user import RegisterUserCommand, RegisterUserCommandHandler
-from domain.value_objects.user_id import UserId
+from core.application.ports import UserReadModel
+from core.application.queries.get_user import GetUserQuery, GetUserQueryHandler
+from core.application.register_user import (
+    RegisterUserCommand,
+    RegisterUserCommandHandler,
+)
+from core.domain.value_objects.user_id import UserId
 from tests.unit.fake_identity_unit_of_work import FakeIdentityUnitOfWork
 from tests.unit.fake_password_hasher import FakePasswordHasher
 from tests.unit.fake_user_repository import FakeUserRepository

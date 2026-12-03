@@ -1,8 +1,8 @@
 from kernel_domain.errors import ErrorType
 
-from domain.entities.user import User
-from domain.events import PasswordChanged
-from domain.value_objects.email import Email
+from core.domain.entities.user import User
+from core.domain.events import PasswordChanged
+from core.domain.value_objects.email import Email
 
 
 def _user(*, is_active: bool) -> User:

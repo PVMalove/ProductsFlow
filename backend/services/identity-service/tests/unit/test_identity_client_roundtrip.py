@@ -8,8 +8,8 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from kernel_platform.security.identity_client import IdentityClient
 
-from api.http.main import app as identity_app
-from core.security.tokens import create_access_token
+from hosts.http_api.main import app as identity_app
+from infrastructure.security.tokens import create_access_token
 from tests.unit.counting_transport import CountingTransport, FlakyOnceTransport
 
 _SUBJECT = UUID("00000000-0000-0000-0000-000000000042")

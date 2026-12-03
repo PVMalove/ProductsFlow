@@ -3,8 +3,8 @@ from uuid import UUID
 import jwt
 import pytest
 
-from core.security.tokens import create_access_token
-from core.security.verifier import LocalTokenVerifier
+from infrastructure.security.tokens import create_access_token
+from infrastructure.security.verifier import LocalTokenVerifier
 
 pytestmark = pytest.mark.usefixtures("configured_key_path")
 

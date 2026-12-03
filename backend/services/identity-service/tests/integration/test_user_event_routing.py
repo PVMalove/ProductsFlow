@@ -4,7 +4,7 @@ from aio_pika.abc import AbstractRobustConnection
 from kernel_platform.outbox.settings import EVENTS_EXCHANGE_NAME
 from pamqp.commands import Basic
 
-from api.workers.worker import _declare_user_event_consumer_topology
+from hosts.outbox_worker import _declare_user_event_consumer_topology
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 

@@ -1,8 +1,8 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from api.http.main import app
-from core.settings import settings
+from hosts.http_api.main import app
+from settings import settings
 
 
 def test_app_startup_fails_fast_in_prod_without_a_configured_key(

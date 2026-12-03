@@ -11,14 +11,14 @@ import pytest_asyncio
 from kernel_platform.outbox.models import Base
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
-from api.http.main import app
-from core.settings import settings
-from domain.role import Role
-from domain.value_objects.user_id import UserId
+from core.domain.role import Role
+from core.domain.value_objects.user_id import UserId
+from hosts.http_api.main import app
+from hosts.http_api.session import get_db_session
 from infrastructure.db import audit as _audit  # noqa: F401
-from infrastructure.db.session import get_db_session
 from infrastructure.db.unit_of_work import SqlIdentityUnitOfWork
 from infrastructure.db.user_repository import UserRepository
+from settings import settings
 from tests.unit.keygen import write_rsa_key_file
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")

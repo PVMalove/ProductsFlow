@@ -1,7 +1,10 @@
 from kernel_domain.errors import ErrorType
 
-from application.login import LoginCommand, LoginCommandHandler
-from application.register_user import RegisterUserCommand, RegisterUserCommandHandler
+from core.application.login import LoginCommand, LoginCommandHandler
+from core.application.register_user import (
+    RegisterUserCommand,
+    RegisterUserCommandHandler,
+)
 from tests.unit.fake_identity_unit_of_work import FakeIdentityUnitOfWork
 from tests.unit.fake_password_hasher import FakePasswordHasher
 from tests.unit.fake_user_repository import FakeUserRepository

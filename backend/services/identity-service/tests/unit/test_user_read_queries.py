@@ -2,25 +2,25 @@ from datetime import datetime, timezone
 
 from kernel_platform.pagination import Cursor, PageInfo
 
-from application.ports import (
+from core.application.ports import (
     UserAuditAction,
     UserAuditEntry,
     UserAuditPage,
     UserPage,
     UserReadModel,
 )
-from application.queries.get_global_audit import (
+from core.application.queries.get_global_audit import (
     GetGlobalAuditQuery,
     GetGlobalAuditQueryHandler,
 )
-from application.queries.get_personal_audit import (
+from core.application.queries.get_personal_audit import (
     GetPersonalAuditQuery,
     GetPersonalAuditQueryHandler,
 )
-from application.queries.list_users import ListUsersQuery, ListUsersQueryHandler
-from domain.role import Role
-from domain.value_objects.email import Email
-from domain.value_objects.user_id import UserId
+from core.application.queries.list_users import ListUsersQuery, ListUsersQueryHandler
+from core.domain.role import Role
+from core.domain.value_objects.email import Email
+from core.domain.value_objects.user_id import UserId
 
 _UserAuditEntries = list[UserAuditEntry]
 

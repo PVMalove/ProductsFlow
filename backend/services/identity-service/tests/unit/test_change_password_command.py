@@ -1,12 +1,15 @@
 from kernel_domain.errors import ErrorType
 
-from application.change_password import (
+from core.application.change_password import (
     ChangePasswordCommand,
     ChangePasswordCommandHandler,
 )
-from application.register_user import RegisterUserCommand, RegisterUserCommandHandler
-from domain.entities.user import User
-from domain.events import PasswordChanged
+from core.application.register_user import (
+    RegisterUserCommand,
+    RegisterUserCommandHandler,
+)
+from core.domain.entities.user import User
+from core.domain.events import PasswordChanged
 from tests.unit.fake_identity_unit_of_work import FakeIdentityUnitOfWork
 from tests.unit.fake_password_hasher import FakePasswordHasher
 from tests.unit.fake_user_repository import FakeUserRepository

@@ -6,8 +6,8 @@ from kernel_platform.outbox.models import Base, OutboxMessage
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
-from api.bootstrap import seed_admin_user
-from domain.role import Role
+from core.domain.role import Role
+from hosts.migrator import seed_admin_user
 from infrastructure.db import audit as _audit  # noqa: F401
 from infrastructure.db.entity_configurations.models import UserModel
 

@@ -1,9 +1,9 @@
 import pytest
 
-from domain.entities.user import User
-from domain.events import UserRegistered
-from domain.role import Role
-from domain.value_objects.email import Email
+from core.domain.entities.user import User
+from core.domain.events import UserRegistered
+from core.domain.role import Role
+from core.domain.value_objects.email import Email
 
 
 def _email(value: str) -> Email:

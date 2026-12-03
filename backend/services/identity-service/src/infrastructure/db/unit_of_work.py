@@ -3,8 +3,8 @@
 from kernel_platform.unit_of_work import SqlAlchemyUnitOfWork
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from domain.repositories import UserRepository
-from domain.unit_of_work import IdentityUnitOfWork
+from core.domain.repositories import UserRepository
+from core.domain.unit_of_work import IdentityUnitOfWork
 from infrastructure.db.user_repository import UserRepository as SqlUserRepository
 
 

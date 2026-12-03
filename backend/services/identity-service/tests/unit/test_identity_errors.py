@@ -1,6 +1,6 @@
 from kernel_domain.errors import ErrorType
 
-from domain.errors import IdentityErrors
+from core.domain.errors import IdentityErrors
 
 
 def test_invalid_email_carries_stable_code_and_public_field() -> None:

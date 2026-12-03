@@ -39,7 +39,7 @@ services:
         from pathlib import Path
         from cryptography.hazmat.primitives import serialization
         from cryptography.hazmat.primitives.serialization import load_pem_private_key
-        from core.secrets import generate_private_key_pem
+        from infrastructure.security.keys import generate_private_key_pem
 
         directory = Path("/e2e-keys")
         private_pem = generate_private_key_pem()
