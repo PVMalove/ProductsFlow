@@ -14,17 +14,17 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from domain.entities.reservation import (
+from core.domain.entities.reservation import (
     Reservation,
     ReservationLine,
     ReservationLineStatus,
 )
-from domain.events.reservation_domain_event import (
+from core.domain.events.reservation_domain_event import (
     InventoryAllocated,
     InventoryReleased,
     InventoryReserved,
 )
-from domain.reservation_status import ReservationStatus
+from core.domain.reservation_status import ReservationStatus
 
 NOW = datetime(2026, 9, 12, 12, 0, tzinfo=UTC)
 

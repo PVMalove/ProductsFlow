@@ -7,13 +7,13 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from domain.entities.reservation import (
+from core.domain.entities.reservation import (
     Reservation,
     ReservationLine,
     ReservationLineStatus,
 )
-from domain.repositories import ReservationRepository as ReservationRepositoryPort
-from domain.reservation_status import ReservationStatus
+from core.domain.repositories import ReservationRepository as ReservationRepositoryPort
+from core.domain.reservation_status import ReservationStatus
 from infrastructure.db.entity_configurations.models import (
     ReservationLineModel,
     ReservationModel,

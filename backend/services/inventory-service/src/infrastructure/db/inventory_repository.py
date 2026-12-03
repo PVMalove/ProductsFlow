@@ -6,8 +6,8 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from domain.entities.inventory import Inventory
-from domain.repositories import (
+from core.domain.entities.inventory import Inventory
+from core.domain.repositories import (
     InventoryRepository as InventoryRepositoryPort,
 )
 from infrastructure.db.entity_configurations.models import InventoryModel

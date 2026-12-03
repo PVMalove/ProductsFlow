@@ -4,7 +4,7 @@
 import uuid
 from datetime import datetime
 
-from domain.entities.reservation import Reservation
+from core.domain.entities.reservation import Reservation
 
 
 class FakeReservationRepository:

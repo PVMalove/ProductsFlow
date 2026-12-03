@@ -2,7 +2,7 @@
 
 from kernel_domain.errors import ErrorType
 
-from domain.errors import InventoryErrors
+from core.domain.errors import InventoryErrors
 
 
 def test_negative_stock_adjustment_is_a_stable_conflict_error() -> None:

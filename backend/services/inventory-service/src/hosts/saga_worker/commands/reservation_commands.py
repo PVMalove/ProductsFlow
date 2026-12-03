@@ -15,22 +15,22 @@ from typing import Any
 from kernel_platform.commands import Command, CommandHandler
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from application.commands.allocate_inventory_reservation import (
+from core.application.commands.allocate_inventory_reservation import (
     AllocateInventoryReservationCommand,
     AllocateInventoryReservationCommandHandler,
 )
-from application.commands.release_inventory_reservation import (
+from core.application.commands.release_inventory_reservation import (
     ReleaseInventoryReservationCommand,
     ReleaseInventoryReservationCommandHandler,
 )
-from application.commands.reserve_inventory_lines import (
+from core.application.commands.reserve_inventory_lines import (
     ReservationLineRequest,
     ReserveInventoryLinesCommand,
     ReserveInventoryLinesCommandHandler,
 )
-from core.settings import settings
 from infrastructure.db.inventory_repository import InventoryRepository
 from infrastructure.db.reservation_repository import ReservationRepository
+from settings import settings
 
 logger = logging.getLogger(__name__)
 

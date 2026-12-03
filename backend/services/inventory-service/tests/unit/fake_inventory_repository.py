@@ -8,7 +8,7 @@ import uuid
 
 from kernel_domain.result import Result
 
-from domain.entities.inventory import Inventory
+from core.domain.entities.inventory import Inventory
 
 
 class FakeInventoryRepository:

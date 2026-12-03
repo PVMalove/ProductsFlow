@@ -5,11 +5,11 @@ from kernel_domain.result import Result
 from kernel_platform.http.envelope import ApiResponse
 from kernel_platform.http.match import match_result
 
-from api.http.dependencies import AdjustInventoryStockDI
-from api.http.schemas import InventoryAdjustmentRequest
-from application.commands import AdjustInventoryStockCommand
 from contracts.inventory import InventoryView
-from infrastructure.security.auth import AdminActor
+from core.application.commands import AdjustInventoryStockCommand
+from hosts.http_api.auth import AdminActor
+from hosts.http_api.dependencies import AdjustInventoryStockDI
+from hosts.http_api.schemas import InventoryAdjustmentRequest
 
 router = APIRouter(prefix="/api/v1/inventory", tags=["inventory"])
 

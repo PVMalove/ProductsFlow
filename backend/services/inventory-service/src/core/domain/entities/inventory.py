@@ -5,8 +5,8 @@ from kernel_domain import PRIVATE_MARKER
 from kernel_domain.entity import Entity
 from kernel_domain.result import Result
 
-from domain.errors import InventoryErrors
-from domain.events.inventory_domain_event import InventoryAdjusted
+from core.domain.errors import InventoryErrors
+from core.domain.events.inventory_domain_event import InventoryAdjusted
 
 _MISSING = object()
 

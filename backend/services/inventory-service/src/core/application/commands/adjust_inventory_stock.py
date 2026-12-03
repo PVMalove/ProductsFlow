@@ -9,8 +9,8 @@ from kernel_domain.result import Result
 from kernel_platform.security import Actor
 
 from contracts.inventory import InventoryView
-from domain.errors import InventoryErrors
-from domain.unit_of_work import InventoryUnitOfWork
+from core.domain.errors import InventoryErrors
+from core.domain.unit_of_work import InventoryUnitOfWork
 
 logger = logging.getLogger(__name__)
 
@@ -68,4 +68,6 @@ class AdjustInventoryStockCommandHandler:
             command.delta,
             command.actor.id,
         )
-        return Result[InventoryView].ok(InventoryView.from_domain(result.value))
+        return Result[InventoryView].ok(
+            InventoryView(product_id=result.value.id, quantity=result.value.quantity)
+        )

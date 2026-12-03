@@ -4,7 +4,7 @@ from typing import Protocol
 
 from kernel_platform.unit_of_work import UnitOfWork
 
-from domain.repositories import InventoryRepository
+from core.domain.repositories import InventoryRepository
 
 
 class InventoryUnitOfWork(UnitOfWork, Protocol):
