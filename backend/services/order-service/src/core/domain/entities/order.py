@@ -47,6 +47,7 @@ class OrderSagaStep(Enum):
     # issue #376, D1: резерв переведён в allocation — Saga ждёт результата
     # `payment.capture.v1`.
     AWAITING_CAPTURE = "awaiting_capture"
+    PENDING_RECONCILIATION = "pending_reconciliation"
     # Терминал успешной Saga: capture подтверждён, Order `COMPLETED`. Имя
     # шага нарочно отличается от значения `OrderStatus` (CONTEXT.md).
     CAPTURED = "captured"
@@ -66,6 +67,7 @@ class OrderSagaStep(Enum):
             OrderSagaStep.AWAITING_AUTHORIZATION,
             OrderSagaStep.AWAITING_ALLOCATION,
             OrderSagaStep.AWAITING_CAPTURE,
+            OrderSagaStep.PENDING_RECONCILIATION,
             OrderSagaStep.COMPENSATING,
             OrderSagaStep.RELEASING_LATE_RESERVATION,
         )
@@ -115,6 +117,7 @@ FAILURE_REASON_PAYMENT_TIMED_OUT = "PAYMENT_TIMED_OUT"
 FAILURE_REASON_CANCELLED_BY_CUSTOMER = "CANCELLED_BY_CUSTOMER"
 FAILURE_REASON_RESERVATION_EXPIRED = "RESERVATION_EXPIRED"
 FAILURE_REASON_SAGA_TIMED_OUT = "SAGA_TIMED_OUT"
+FAILURE_REASON_CAPTURE_NOT_COMPLETED = "CAPTURE_NOT_COMPLETED"
 
 # issue #377, D1/R1: «до capture» — до запроса `payment.capture.v1`. В
 # `AWAITING_CAPTURE` capture уже отправлен: void после него — тихий no-op
@@ -327,6 +330,25 @@ class Order(Entity[uuid.UUID]):
         self._saga_step = OrderSagaStep.AWAITING_CAPTURE
         return True
 
+    def start_capture_reconciliation(self) -> bool:
+        """Переводит неизвестное списание в шаг сверки, сохраняя внешний статус."""
+        if self._saga_step is not OrderSagaStep.AWAITING_CAPTURE:
+            return False
+        self._saga_step = OrderSagaStep.PENDING_RECONCILIATION
+        return True
+
+    def confirm_capture_absence(self, *, authorization_id: uuid.UUID) -> bool:
+        """Начинает компенсацию после справочного подтверждения отсутствия списания."""
+        if (
+            self._saga_step is not OrderSagaStep.PENDING_RECONCILIATION
+            or self._payment_authorization_id != authorization_id
+        ):
+            return False
+        self._status = OrderStatus.FAILED
+        self._failure_reason = FAILURE_REASON_CAPTURE_NOT_COMPLETED
+        self._saga_step = OrderSagaStep.COMPENSATING
+        return True
+
     def apply_capture_result(
         self,
         *,
@@ -337,11 +359,14 @@ class Order(Entity[uuid.UUID]):
         """Применяет факт `payment.captured.v1` (issue #376, D1): Order
         `COMPLETED`, Saga в терминальном `CAPTURED`, одно событие
         `OrderCompleted` для transactional outbox. Возвращает `False` без
-        мутации и без события вне `AWAITING_CAPTURE` (повторная доставка,
+        мутации и без события вне ожидания списания или сверки (повторная доставка,
         capture раньше allocation, любой результат после `CAPTURED`) и для
         capture чужой авторизации (`authorization_id` не совпадает с
         сохранённым `payment_authorization_id`)."""
-        if self._saga_step is not OrderSagaStep.AWAITING_CAPTURE:
+        if self._saga_step not in (
+            OrderSagaStep.AWAITING_CAPTURE,
+            OrderSagaStep.PENDING_RECONCILIATION,
+        ):
             return False
         if authorization_id != self._payment_authorization_id:
             return False

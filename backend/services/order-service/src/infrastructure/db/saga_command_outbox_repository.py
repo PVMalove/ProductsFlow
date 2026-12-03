@@ -11,12 +11,11 @@ debt R5 брифа #375); `ReservationOutboxModel`/`ReservationOutboxPublisher`
 import uuid
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.application.ports import CaptureReconciliationOutbox
 from core.domain.entities.order import OrderLine
-from core.domain.repositories import (
-    SagaCommandOutboxRepository as SagaCommandOutboxRepositoryPort,
-)
 from infrastructure.db.entity_configurations.models import ReservationOutboxModel
 
 RESERVE_COMMAND_TYPE = "inventory.reserve.v1"
@@ -24,6 +23,7 @@ AUTHORIZE_COMMAND_TYPE = "payment.authorize.v1"
 RELEASE_COMMAND_TYPE = "inventory.release.v1"
 ALLOCATE_COMMAND_TYPE = "inventory.allocate.v1"
 CAPTURE_COMMAND_TYPE = "payment.capture.v1"
+LOOKUP_CAPTURE_COMMAND_TYPE = "payment.lookup_capture.v1"
 VOID_COMMAND_TYPE = "payment.void.v1"
 # Все типы, которые order-worker публикует — для объявления command-топологии.
 COMMAND_TYPES = (
@@ -32,6 +32,7 @@ COMMAND_TYPES = (
     RELEASE_COMMAND_TYPE,
     ALLOCATE_COMMAND_TYPE,
     CAPTURE_COMMAND_TYPE,
+    LOOKUP_CAPTURE_COMMAND_TYPE,
     VOID_COMMAND_TYPE,
 )
 
@@ -99,6 +100,50 @@ class SagaCommandOutboxRepository:
             payload={"authorization_id": str(authorization_id)},
         )
 
+    async def get_capture_command_id(self, *, order_id: uuid.UUID) -> uuid.UUID | None:
+        identifiers = (
+            await self.session.scalars(
+                select(ReservationOutboxModel.id)
+                .where(
+                    ReservationOutboxModel.order_id == order_id,
+                    ReservationOutboxModel.command_type == CAPTURE_COMMAND_TYPE,
+                )
+                .limit(2)
+            )
+        ).all()
+        return identifiers[0] if len(identifiers) == 1 else None
+
+    async def enqueue_capture_lookup(
+        self, *, order_id: uuid.UUID, capture_command_id: uuid.UUID
+    ) -> None:
+        pending = await self.session.scalar(
+            select(ReservationOutboxModel.id)
+            .where(
+                ReservationOutboxModel.order_id == order_id,
+                ReservationOutboxModel.command_type == LOOKUP_CAPTURE_COMMAND_TYPE,
+                ReservationOutboxModel.published_at.is_(None),
+            )
+            .limit(1)
+        )
+        if pending is None:
+            self._add(
+                order_id=order_id,
+                command_type=LOOKUP_CAPTURE_COMMAND_TYPE,
+                payload={"idempotency_key": str(capture_command_id)},
+            )
+
+    async def is_capture_lookup(
+        self, *, order_id: uuid.UUID, command_id: uuid.UUID
+    ) -> bool:
+        found = await self.session.scalar(
+            select(ReservationOutboxModel.id).where(
+                ReservationOutboxModel.id == command_id,
+                ReservationOutboxModel.order_id == order_id,
+                ReservationOutboxModel.command_type == LOOKUP_CAPTURE_COMMAND_TYPE,
+            )
+        )
+        return found is not None
+
     async def enqueue_void(
         self, *, order_id: uuid.UUID, authorization_id: uuid.UUID
     ) -> None:
@@ -123,6 +168,6 @@ class SagaCommandOutboxRepository:
         )
 
 
-_saga_command_outbox_repository_implementation: type[
-    SagaCommandOutboxRepositoryPort
-] = SagaCommandOutboxRepository
+_saga_command_outbox_repository_implementation: type[CaptureReconciliationOutbox] = (
+    SagaCommandOutboxRepository
+)

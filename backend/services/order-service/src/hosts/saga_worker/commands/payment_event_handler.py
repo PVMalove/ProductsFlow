@@ -1,15 +1,5 @@
 # ruff: noqa: E501
-"""Message-driven адаптер фактов payment-service (issue #375, D7; issue #376,
-D7) — мирует `inventory_event_handler.py`: `processed_messages`-гейт по
-`(source="payment", message_id)` + делегирование бизнес-применения
-`ApplyAuthorizationResultCommandHandler` (результаты `payment.authorize.v1`)
-или `ApplyCaptureResultCommandHandler` (`payment.captured.v1`). Тип события
-выбирает route в одной таблице `_ROUTES` (issue #376, R6). Одна очередь на
-producer сохраняет порядок событий payment при `prefetch_count=1`.
-`payment.capture_unknown.v1` нарочно не привязан: reconciliation — вне
-issue #376 (R3 брифа). `payment.voided.v1` (issue #377, D7) привязан только
-для подтверждения: факт не меняет Order, но без привязки неподтверждённая
-публикация payment-service ретраится бесконечно."""
+"""Маршрутизирует факты Payment, фиксируя inbox и результат одной транзакцией."""
 
 import json
 import logging
@@ -29,6 +19,7 @@ from core.application.commands.apply_capture_result import (
     ApplyCaptureResultCommand,
     ApplyCaptureResultCommandHandler,
 )
+from core.application.commands.reconcile_capture import ReconcileCaptureHandler
 from core.domain.entities.order import AuthorizationOutcome
 from hosts.saga_worker.commands.inbox import (
     PAYMENT_SOURCE,
@@ -39,6 +30,8 @@ from hosts.saga_worker.commands.inbox import (
 from infrastructure.amqp.reply_topology import (
     AUTHORIZATION_TIMED_OUT_EVENT_TYPE,
     AUTHORIZED_EVENT_TYPE,
+    CAPTURE_NOT_FOUND_EVENT_TYPE,
+    CAPTURE_UNKNOWN_EVENT_TYPE,
     CAPTURED_EVENT_TYPE,
     DECLINED_EVENT_TYPE,
     PAYMENT_EVENT_TYPES,
@@ -101,11 +94,7 @@ def parse_authorization_result(
 
 
 def parse_capture_result(body: bytes) -> ApplyCaptureResultCommand:
-    """Парсит payload `payment.captured.v1` (`{authorization_id,
-    correlation_id, causation_id}`, issue #376, D7): `correlation_id` —
-    `str(order_id)`, `causation_id` — id команды `payment.capture.v1` этого
-    Order (оба эхом из команды); `authorization_id` сверяется с авторизацией
-    Order."""
+    """Парсит корреляцию Order, авторизацию и идентификатор команды Payment."""
     payload = _json_object(body)
 
     try:
@@ -155,6 +144,21 @@ def _route_captured(body: bytes) -> ParsedEvent:
     return ParsedEvent(command.order_id, apply)
 
 
+def _route_capture_reconciliation(event_type: str, body: bytes) -> ParsedEvent:
+    command = parse_capture_result(body)
+
+    async def apply(session: AsyncSession) -> None:
+        handler = ReconcileCaptureHandler(
+            OrderRepository(session), SagaCommandOutboxRepository(session)
+        )
+        if event_type == CAPTURE_UNKNOWN_EVENT_TYPE:
+            await handler.apply_unknown(command)
+        else:
+            await handler.apply_not_found(command)
+
+    return ParsedEvent(command.order_id, apply)
+
+
 def _route_voided(body: bytes) -> ParsedEvent:
     order_id = parse_voided_order_id(body)
 
@@ -172,6 +176,12 @@ _ROUTES: dict[str, Callable[[bytes], ParsedEvent]] = {
         for event_type in AUTHORIZATION_OUTCOME_BY_EVENT_TYPE
     },
     CAPTURED_EVENT_TYPE: _route_captured,
+    CAPTURE_UNKNOWN_EVENT_TYPE: partial(
+        _route_capture_reconciliation, CAPTURE_UNKNOWN_EVENT_TYPE
+    ),
+    CAPTURE_NOT_FOUND_EVENT_TYPE: partial(
+        _route_capture_reconciliation, CAPTURE_NOT_FOUND_EVENT_TYPE
+    ),
     VOIDED_EVENT_TYPE: _route_voided,
 }
 

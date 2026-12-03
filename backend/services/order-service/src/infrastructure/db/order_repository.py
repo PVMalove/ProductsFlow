@@ -3,7 +3,7 @@ from collections.abc import Callable, Iterable
 from datetime import datetime, timedelta
 
 from kernel_platform.outbox.drain import drain_events_to_outbox
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.domain.entities.order import (
@@ -81,6 +81,38 @@ class OrderRepository:
         if row is None:
             return None
         return await self._hydrate_locked_order(row)
+
+    async def claim_due_capture(self, *, now: datetime) -> Order | None:
+        """Блокирует заказ с просроченным ожиданием списания или сверки."""
+        row = await self.session.scalar(
+            select(OrderModel)
+            .where(
+                OrderModel.saga_deadline_at <= now,
+                OrderModel.status == OrderStatus.PENDING.value,
+                OrderModel.saga_step.in_(
+                    (
+                        OrderSagaStep.AWAITING_CAPTURE.value,
+                        OrderSagaStep.PENDING_RECONCILIATION.value,
+                    )
+                ),
+            )
+            .order_by(OrderModel.saga_deadline_at, OrderModel.id)
+            .limit(1)
+            .with_for_update(skip_locked=True)
+        )
+        if row is None:
+            return None
+        return await self._hydrate_locked_order(row)
+
+    async def renew_capture_lookup_deadline(self, *, order_id: uuid.UUID) -> None:
+        await self.session.execute(
+            update(OrderModel)
+            .where(
+                OrderModel.id == order_id,
+                OrderModel.saga_step == OrderSagaStep.PENDING_RECONCILIATION.value,
+            )
+            .values(saga_deadline_at=self._clock() + self._step_timeout)
+        )
 
     async def get_locked_by_id(self, order_id: uuid.UUID) -> Order | None:
         row = await self.session.scalar(

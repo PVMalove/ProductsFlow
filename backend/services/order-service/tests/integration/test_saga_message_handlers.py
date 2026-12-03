@@ -34,7 +34,10 @@ from hosts.saga_worker.commands.inventory_event_handler import (
 from hosts.saga_worker.commands.payment_event_handler import (
     handle_payment_event,
 )
-from hosts.saga_worker.saga_watchdog import expire_due_orders
+from hosts.saga_worker.saga_watchdog import (
+    expire_due_orders,
+    request_due_capture_lookups,
+)
 from infrastructure.db.cart_repository import CartRepository
 from infrastructure.db.entity_configurations.models import (
     OrderLineModel,
@@ -1368,3 +1371,131 @@ async def test_watchdog_leaves_an_unconfirmed_capture_pending(
     assert order.saga_step is OrderSagaStep.AWAITING_CAPTURE
     after = await _outbox_rows(saga_session_factory, checkout.order_id)
     assert {row.id for row in after} == {row.id for row in before}
+
+
+async def _deliver_capture_uncertainty(
+    session_factory: async_sessionmaker[AsyncSession],
+    order_id: uuid.UUID,
+    *,
+    event_type: str,
+    authorization_id: uuid.UUID,
+    causation_id: uuid.UUID,
+    message_id: int,
+) -> None:
+    await handle_payment_event(
+        _message(
+            event_type,
+            message_id,
+            {
+                "authorization_id": str(authorization_id),
+                "correlation_id": str(order_id),
+                "causation_id": str(causation_id),
+            },
+        ),
+        session_factory,
+    )
+
+
+async def test_capture_uncertainty_uses_the_original_key_and_completes_after_lookup(
+    saga_session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    authorization_id = uuid.uuid4()
+    checkout = await _allocated_order(saga_session_factory, authorization_id)
+    rows = await _outbox_rows(saga_session_factory, checkout.order_id)
+    capture = _rows_of_type(rows, "payment.capture.v1")[0]
+
+    await _deliver_capture_uncertainty(
+        saga_session_factory,
+        checkout.order_id,
+        event_type="payment.capture_unknown.v1",
+        authorization_id=authorization_id,
+        causation_id=uuid.uuid4(),
+        message_id=2,
+    )
+    order = await _load_order(saga_session_factory, checkout.order_id)
+    assert order.saga_step is OrderSagaStep.AWAITING_CAPTURE
+
+    for message_id in (3, 4):
+        await _deliver_capture_uncertainty(
+            saga_session_factory,
+            checkout.order_id,
+            event_type="payment.capture_unknown.v1",
+            authorization_id=authorization_id,
+            causation_id=capture.id,
+            message_id=message_id,
+        )
+
+    order = await _load_order(saga_session_factory, checkout.order_id)
+    assert order.saga_step is OrderSagaStep.PENDING_RECONCILIATION
+    assert order.status is OrderStatus.PENDING
+    rows = await _outbox_rows(saga_session_factory, checkout.order_id)
+    lookups = _rows_of_type(rows, "payment.lookup_capture.v1")
+    assert [row.payload for row in lookups] == [{"idempotency_key": str(capture.id)}]
+
+    await _deliver_captured(
+        saga_session_factory,
+        checkout.order_id,
+        authorization_id=authorization_id,
+        message_id=5,
+        causation_id=lookups[0].id,
+    )
+    order = await _load_order(saga_session_factory, checkout.order_id)
+    assert order.saga_step is OrderSagaStep.CAPTURED
+    assert order.status is OrderStatus.COMPLETED
+    published = await _event_outbox_rows(saga_session_factory, checkout.order_id)
+    assert [row.event_type for row in published] == ["order.completed.v1"]
+    assert published[0].payload["causation_id"] == str(lookups[0].id)
+
+
+async def test_capture_deadline_retries_lookup_and_accepts_only_correlated_absence(
+    saga_session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    authorization_id = uuid.uuid4()
+    checkout = await _allocated_order(saga_session_factory, authorization_id)
+    due = datetime.now(UTC) + timedelta(minutes=4)
+
+    assert await request_due_capture_lookups(saga_session_factory, now=due) == 1
+    assert await request_due_capture_lookups(saga_session_factory, now=due) == 0
+    assert (
+        await request_due_capture_lookups(
+            saga_session_factory, now=due + timedelta(minutes=4)
+        )
+        == 1
+    )
+
+    rows = await _outbox_rows(saga_session_factory, checkout.order_id)
+    capture = _rows_of_type(rows, "payment.capture.v1")[0]
+    lookups = _rows_of_type(rows, "payment.lookup_capture.v1")
+    assert [row.payload for row in lookups] == [{"idempotency_key": str(capture.id)}]
+
+    await _deliver_capture_uncertainty(
+        saga_session_factory,
+        checkout.order_id,
+        event_type="payment.capture_not_found.v1",
+        authorization_id=authorization_id,
+        causation_id=capture.id,
+        message_id=2,
+    )
+    order = await _load_order(saga_session_factory, checkout.order_id)
+    assert order.status is OrderStatus.PENDING
+
+    for message_id in (3, 4):
+        await _deliver_capture_uncertainty(
+            saga_session_factory,
+            checkout.order_id,
+            event_type="payment.capture_not_found.v1",
+            authorization_id=authorization_id,
+            causation_id=lookups[0].id,
+            message_id=message_id,
+        )
+
+    order = await _load_order(saga_session_factory, checkout.order_id)
+    assert order.status is OrderStatus.FAILED
+    assert order.saga_step is OrderSagaStep.COMPENSATING
+    assert order.failure_reason == "CAPTURE_NOT_COMPLETED"
+    rows = await _outbox_rows(saga_session_factory, checkout.order_id)
+    assert len(_rows_of_type(rows, "payment.capture.v1")) == 1
+    assert len(_rows_of_type(rows, "inventory.release.v1")) == 1
+    assert _payloads(rows, "payment.void.v1") == [
+        {"authorization_id": str(authorization_id)}
+    ]

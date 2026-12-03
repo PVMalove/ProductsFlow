@@ -12,12 +12,16 @@ AUTHORIZED_EVENT_TYPE = "payment.authorized.v1"
 DECLINED_EVENT_TYPE = "payment.authorization_declined.v1"
 AUTHORIZATION_TIMED_OUT_EVENT_TYPE = "payment.authorization_timed_out.v1"
 CAPTURED_EVENT_TYPE = "payment.captured.v1"
+CAPTURE_UNKNOWN_EVENT_TYPE = "payment.capture_unknown.v1"
+CAPTURE_NOT_FOUND_EVENT_TYPE = "payment.capture_not_found.v1"
 VOIDED_EVENT_TYPE = "payment.voided.v1"
 PAYMENT_EVENT_TYPES = (
     AUTHORIZED_EVENT_TYPE,
     DECLINED_EVENT_TYPE,
     AUTHORIZATION_TIMED_OUT_EVENT_TYPE,
     CAPTURED_EVENT_TYPE,
+    CAPTURE_UNKNOWN_EVENT_TYPE,
+    CAPTURE_NOT_FOUND_EVENT_TYPE,
     VOIDED_EVENT_TYPE,
 )
 

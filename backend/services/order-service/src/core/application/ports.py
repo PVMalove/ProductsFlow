@@ -7,6 +7,8 @@ import uuid
 from dataclasses import dataclass
 from typing import Protocol
 
+from core.domain.repositories import SagaCommandOutboxRepository
+
 
 @dataclass(frozen=True)
 class QuoteLine:
@@ -40,3 +42,17 @@ class CatalogQuotePort(Protocol):
     async def get_quote(
         self, product_id: uuid.UUID, quantity: int, *, bearer_token: str
     ) -> QuoteResult: ...
+
+
+class CaptureReconciliationOutbox(SagaCommandOutboxRepository, Protocol):
+    async def get_capture_command_id(
+        self, *, order_id: uuid.UUID
+    ) -> uuid.UUID | None: ...
+
+    async def enqueue_capture_lookup(
+        self, *, order_id: uuid.UUID, capture_command_id: uuid.UUID
+    ) -> None: ...
+
+    async def is_capture_lookup(
+        self, *, order_id: uuid.UUID, command_id: uuid.UUID
+    ) -> bool: ...

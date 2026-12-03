@@ -15,8 +15,7 @@ class OrderCompleted(DomainEvent):
     Payload нарочно минимален и не несёт `user_id` или иных данных
     покупателя (ADR 0016): `correlation_id` — `str(order_id)`, как у всех
     сообщений Saga; `causation_id` — `causation_id` входящего
-    `payment.captured.v1`, т.е. id собственной команды `payment.capture.v1`
-    этого Order (UUID, не BigInt `message_id`)."""
+    `payment.captured.v1`, то есть UUID команды списания или сверки этого Order."""
 
     aggregate_type: str = "Order"
     event_type: str = "order.completed.v1"
