@@ -5,9 +5,9 @@ import logging
 from dataclasses import dataclass
 
 from kernel_domain.result import Result
-from kernel_platform.security import Actor
 
 from contracts.payment import PaymentAuthorizationView
+from core.application.caller import PaymentCaller, owner_id_for
 from core.application.views import payment_authorization_view
 from core.domain.entities.payment_authorization import PaymentAuthorization
 from core.domain.errors import PaymentErrors
@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 class AuthorizePaymentCommand:
     """DTO для авторизации платежа, идемпотентной по `idempotency_key`."""
 
-    actor: Actor
+    actor: PaymentCaller
     idempotency_key: str
     amount: int
     payment_method_token: str
@@ -43,25 +43,13 @@ class AuthorizePaymentCommandHandler:
     async def execute(
         self, command: AuthorizePaymentCommand
     ) -> Result[PaymentAuthorizationView]:
+        owner_id = owner_id_for(command.actor)
         async with self._uow:
-            existing = await self._uow.payments.get_by_idempotency_key(
+            existing = await self._uow.payments.get_by_authorization_key(
                 command.idempotency_key
             )
             if existing is not None:
-                if (
-                    existing.amount != command.amount
-                    or existing.payment_method_token != command.payment_method_token
-                ):
-                    logger.warning(
-                        "Авторизация отклонена: idempotency_key=%s уже использован с другим телом",
-                        command.idempotency_key,
-                    )
-                    return Result[PaymentAuthorizationView].fail(
-                        PaymentErrors.idempotency_conflict()
-                    )
-                return Result[PaymentAuthorizationView].ok(
-                    payment_authorization_view(existing)
-                )
+                return self._reuse_authorization(existing, command)
 
             try:
                 outcome = await self._psp_client.authorize(
@@ -77,15 +65,21 @@ class AuthorizePaymentCommandHandler:
                 command.amount,
                 command.payment_method_token,
                 outcome,
+                owner_id=owner_id,
             )
             if result.is_err:
                 return Result[PaymentAuthorizationView].fail(result.error)
 
             payment = result.value
-            # Race на первом authorize с новым ключом не закрыт (архитектурный
-            # бриф #368, D3 Trade-offs/Risk №3) — намеренно, до интеграции
-            # реального PSP; возврат `add()` здесь не проверяется.
-            await self._uow.payments.add(payment)
+            if not await self._uow.payments.add(payment):
+                existing = await self._uow.payments.get_by_authorization_key(
+                    command.idempotency_key
+                )
+                if existing is None:
+                    return Result[PaymentAuthorizationView].fail(
+                        PaymentErrors.idempotency_conflict()
+                    )
+                return self._reuse_authorization(existing, command)
             await self._uow.commit()
 
         logger.info(
@@ -94,4 +88,18 @@ class AuthorizePaymentCommandHandler:
             payment.status,
             command.actor.id,
         )
+        return Result[PaymentAuthorizationView].ok(payment_authorization_view(payment))
+
+    @staticmethod
+    def _reuse_authorization(
+        payment: PaymentAuthorization, command: AuthorizePaymentCommand
+    ) -> Result[PaymentAuthorizationView]:
+        if (
+            payment.owner_id != owner_id_for(command.actor)
+            or payment.amount != command.amount
+            or payment.payment_method_token != command.payment_method_token
+        ):
+            return Result[PaymentAuthorizationView].fail(
+                PaymentErrors.idempotency_conflict()
+            )
         return Result[PaymentAuthorizationView].ok(payment_authorization_view(payment))

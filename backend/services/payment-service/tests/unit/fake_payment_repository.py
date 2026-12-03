@@ -24,6 +24,41 @@ class FakePaymentAuthorizationRepository:
                 return payment
         return None
 
+    async def get_by_authorization_key(self, key: str) -> PaymentAuthorization | None:
+        return next(
+            (row for row in self._by_id.values() if row.idempotency_key == key), None
+        )
+
+    async def get_owned_by_key(
+        self, key: str, owner_id: uuid.UUID | None
+    ) -> PaymentAuthorization | None:
+        matches = (
+            row
+            for row in self._by_id.values()
+            if row.owner_id == owner_id
+            and key
+            in (
+                row.idempotency_key,
+                row.capture_idempotency_key,
+                row.void_idempotency_key,
+            )
+        )
+        return min(
+            matches, key=lambda row: (row.idempotency_key != key, row.id), default=None
+        )
+
+    async def get_by_capture_key(
+        self, key: str, owner_id: uuid.UUID | None
+    ) -> PaymentAuthorization | None:
+        return next(
+            (
+                row
+                for row in self._by_id.values()
+                if row.capture_idempotency_key == key and row.owner_id == owner_id
+            ),
+            None,
+        )
+
     async def get_by_id(self, id: uuid.UUID) -> PaymentAuthorization | None:
         return self._by_id.get(id)
 

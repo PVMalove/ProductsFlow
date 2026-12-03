@@ -71,5 +71,5 @@ class LookupPaymentRequest(BaseModel):
 
     idempotency_key: str
 
-    def to_query(self) -> LookupPaymentQuery:
-        return LookupPaymentQuery(idempotency_key=self.idempotency_key)
+    def to_query(self, *, actor: Actor) -> LookupPaymentQuery:
+        return LookupPaymentQuery(idempotency_key=self.idempotency_key, actor=actor)

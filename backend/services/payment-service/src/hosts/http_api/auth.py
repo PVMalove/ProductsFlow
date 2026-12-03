@@ -20,11 +20,7 @@ _AUTH_REQUIRED = HTTPException(
 
 @dataclass(frozen=True)
 class AuthContext:
-    """Проверенный вызывающий: `user_id` — из `sub` токена (дешёвая JWKS-
-    верификация, зеркалит catalog/inventory's `AuthContext`, ADR 0011). Любой
-    аутентифицированный пользователь допускается ко всем 4 операциям
-    (архитектурный бриф D6) — роль не проверяется, синхронный
-    `fetch_current_user()` не требуется вовсе."""
+    """Проверенный субъект JWT, используемый для проверки владельца платежа."""
 
     token: str
     user_id: uuid.UUID

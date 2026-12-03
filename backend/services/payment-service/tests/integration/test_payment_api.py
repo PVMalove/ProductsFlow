@@ -214,3 +214,46 @@ async def test_lookup_unknown_key_returns_404(
     )
 
     assert response.status_code == 404
+
+
+async def test_payment_operations_are_scoped_to_the_owner(
+    payment_client: httpx.AsyncClient,
+    identity_client: FakeIdentityClient,
+    psp_client: SpyPspAdapter,
+) -> None:
+    identity_client.register("owner", user_id=uuid.uuid4())
+    identity_client.register("other", user_id=uuid.uuid4())
+    owner = {"Authorization": "Bearer owner"}
+    other = {"Authorization": "Bearer other"}
+    body = {"amount": 1000, "payment_method_token": "success"}
+    root = "/api/v1/payments"
+
+    created = await payment_client.post(
+        f"{root}/authorizations",
+        json=body,
+        headers={**owner, "Idempotency-Key": "scoped-key"},
+    )
+    assert created.status_code == 201
+    payment_id = created.json()["data"]["id"]
+    repeat = await payment_client.post(
+        f"{root}/authorizations",
+        json=body,
+        headers={**other, "Idempotency-Key": "scoped-key"},
+    )
+    assert repeat.status_code == 409
+    foreign_lookup = await payment_client.get(
+        f"{root}/lookup/scoped-key", headers=other
+    )
+    assert foreign_lookup.status_code == 404
+    for operation in ("capture", "void"):
+        denied = await payment_client.post(
+            f"{root}/authorizations/{payment_id}/{operation}",
+            headers={**other, "Idempotency-Key": f"{operation}-key"},
+        )
+        assert denied.status_code == 404
+
+    own_lookup = await payment_client.get(f"{root}/lookup/scoped-key", headers=owner)
+    assert own_lookup.status_code == 200
+    assert own_lookup.json()["data"]["status"] == "authorized"
+    assert len(psp_client.authorize_calls) == 1
+    assert not psp_client.capture_calls

@@ -6,9 +6,9 @@ import logging
 from dataclasses import dataclass
 
 from kernel_domain.result import Result
-from kernel_platform.security import Actor
 
 from contracts.payment import PaymentAuthorizationView
+from core.application.caller import PaymentCaller, owner_id_for
 from core.application.views import payment_authorization_view
 from core.domain.entities.payment_authorization import PaymentAuthorizationStatus
 from core.domain.errors import PaymentErrors
@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class ReconcileCaptureCommand:
-    actor: Actor
+    actor: PaymentCaller
     idempotency_key: str
 
 
@@ -41,8 +41,8 @@ class ReconcileCaptureCommandHandler:
         self, command: ReconcileCaptureCommand
     ) -> Result[PaymentAuthorizationView]:
         async with self._uow:
-            found = await self._uow.payments.get_by_idempotency_key(
-                command.idempotency_key
+            found = await self._uow.payments.get_by_capture_key(
+                command.idempotency_key, owner_id_for(command.actor)
             )
             # Повторное чтение под блокировкой строки: конкурентная сверка той
             # же авторизации ждёт здесь и видит уже окончательный статус.

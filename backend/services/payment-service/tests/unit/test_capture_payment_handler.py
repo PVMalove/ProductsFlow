@@ -21,7 +21,7 @@ ACTOR = Actor(id=uuid.uuid4(), role=ActorRole.USER)
 
 def _authorized() -> PaymentAuthorization:
     return PaymentAuthorization.create(
-        "auth-key-1", 1000, "success", PspAuthorizeOutcome.SUCCESS
+        "auth-key-1", 1000, "success", PspAuthorizeOutcome.SUCCESS, owner_id=ACTOR.id
     ).value
 
 
@@ -111,7 +111,7 @@ async def test_capture_from_non_authorized_state_conflicts_without_calling_psp()
     None
 ):
     payment = PaymentAuthorization.create(
-        "auth-key-1", 1000, "decline", PspAuthorizeOutcome.DECLINE
+        "auth-key-1", 1000, "decline", PspAuthorizeOutcome.DECLINE, owner_id=ACTOR.id
     ).value
     repo = FakePaymentAuthorizationRepository([payment])
     uow = FakePaymentUnitOfWork(repo)

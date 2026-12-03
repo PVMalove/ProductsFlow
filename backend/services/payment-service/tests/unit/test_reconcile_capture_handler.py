@@ -34,7 +34,11 @@ ACTOR = Actor(id=uuid.uuid4(), role=ActorRole.USER)
 
 def _payment_with_capture(outcome: PspCaptureOutcome) -> PaymentAuthorization:
     payment = PaymentAuthorization.create(
-        "auth-key-1", 1000, "unknown_capture", PspAuthorizeOutcome.SUCCESS
+        "auth-key-1",
+        1000,
+        "unknown_capture",
+        PspAuthorizeOutcome.SUCCESS,
+        owner_id=ACTOR.id,
     ).value
     payment.capture("capture-key-1", outcome)
     return payment

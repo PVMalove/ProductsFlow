@@ -67,6 +67,7 @@ class PaymentAuthorization(Entity[uuid.UUID]):
         void_idempotency_key: str | None,
         capture_idempotency_key: str | None,
         created_at: datetime,
+        owner_id: uuid.UUID | None,
     ) -> None:
         super().__init__(marker, id=id)
         self.idempotency_key = idempotency_key
@@ -76,6 +77,7 @@ class PaymentAuthorization(Entity[uuid.UUID]):
         self.void_idempotency_key = void_idempotency_key
         self.capture_idempotency_key = capture_idempotency_key
         self.created_at = created_at
+        self.owner_id = owner_id
 
     @classmethod
     def create(
@@ -84,6 +86,8 @@ class PaymentAuthorization(Entity[uuid.UUID]):
         amount: int,
         payment_method_token: str,
         outcome: PspAuthorizeOutcome,
+        *,
+        owner_id: uuid.UUID | None = None,
     ) -> Result["PaymentAuthorization"]:
         if amount <= 0:
             return Result["PaymentAuthorization"].fail(PaymentErrors.invalid_amount())
@@ -99,6 +103,7 @@ class PaymentAuthorization(Entity[uuid.UUID]):
                 void_idempotency_key=None,
                 capture_idempotency_key=None,
                 created_at=datetime.now(UTC),
+                owner_id=owner_id,
             )
         )
 
@@ -114,6 +119,7 @@ class PaymentAuthorization(Entity[uuid.UUID]):
         void_idempotency_key: str | None,
         capture_idempotency_key: str | None,
         created_at: datetime,
+        owner_id: uuid.UUID | None = None,
     ) -> "PaymentAuthorization":
         return cls(
             PRIVATE_MARKER,
@@ -125,6 +131,7 @@ class PaymentAuthorization(Entity[uuid.UUID]):
             void_idempotency_key=void_idempotency_key,
             capture_idempotency_key=capture_idempotency_key,
             created_at=created_at,
+            owner_id=owner_id,
         )
 
     def void(self, idempotency_key: str) -> Result[None]:

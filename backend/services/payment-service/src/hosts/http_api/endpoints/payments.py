@@ -87,15 +87,13 @@ async def capture_payment(
 )
 async def lookup_payment(
     request: Annotated[LookupPaymentRequest, Depends()],
-    _auth: RequiredAuth,
+    auth: RequiredAuth,
     handler: LookupPaymentDI,
 ) -> ApiResponse[PaymentAuthorizationView]:
-    query: LookupPaymentQuery = request.to_query()
+    query: LookupPaymentQuery = request.to_query(actor=_actor(auth))
     result: Result[PaymentAuthorizationView] = await handler.execute(query)
     return match_result(result)
 
 
 def _actor(auth: RequiredAuth) -> Actor:
-    # payment-service допускает любого аутентифицированного пользователя ко
-    # всем 4 операциям — роль не проверяется (архитектурный бриф D6).
     return Actor(id=auth.user_id, role=ActorRole.USER)
