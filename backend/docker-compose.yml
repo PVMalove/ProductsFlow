@@ -226,6 +226,24 @@ services:
     networks:
       - backend-network
 
+  catalog-sales-worker:
+    restart: unless-stopped
+    build:
+      context: .
+      dockerfile: services/catalog-service/Dockerfile
+      target: sales_worker
+    environment:
+      APP_ENV: ${APP_ENV}
+      CATALOG_DATABASE_URL: ${CATALOG_DATABASE_URL}
+      CATALOG_AMQP_URL: ${CATALOG_AMQP_URL}
+    depends_on:
+      catalog-migrator:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - backend-network
+
   catalog-search-reconciler:
     restart: unless-stopped
     build:

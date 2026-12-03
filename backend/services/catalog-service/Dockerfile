@@ -50,6 +50,10 @@ FROM runtime AS search_worker
 STOPSIGNAL SIGINT
 CMD ["python", "-m", "hosts.search_worker"]
 
+FROM runtime AS sales_worker
+STOPSIGNAL SIGINT
+CMD ["python", "-m", "hosts.sales_worker"]
+
 FROM runtime AS search_reconciler
 CMD ["sh", "-c", "while true; do python -m hosts.search_reindex --reconcile-only; sleep 86400; done"]
 
