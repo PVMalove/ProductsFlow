@@ -9,7 +9,7 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, Mapper, mapped_column
 
-from application.ports import (
+from core.application.ports import (
     ProductAuditAction,
     ProductAuditEntry,
     ProductAuditReader,

@@ -1,8 +1,8 @@
 import uuid
 
-from api.http.schemas import ProductUpdateRequest
-from application.commands import UpdateProductCommand
-from application.ports import Actor
+from core.application.commands import UpdateProductCommand
+from core.application.ports import Actor
+from hosts.http_api.schemas import ProductUpdateRequest
 
 
 def test_product_update_request_to_command_carries_path_id_and_actor() -> None:

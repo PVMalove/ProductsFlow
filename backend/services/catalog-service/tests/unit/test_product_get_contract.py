@@ -1,8 +1,8 @@
 import uuid
 
-from api.http.schemas import ProductGetRequest
-from application.ports import Actor
-from application.queries import GetProductQuery
+from core.application.ports import Actor
+from core.application.queries import GetProductQuery
+from hosts.http_api.schemas import ProductGetRequest
 
 
 def test_product_target_request_to_query_carries_path_id_and_actor() -> None:

@@ -10,7 +10,10 @@ from kernel_platform.consumer import consume
 from kernel_platform.outbox.settings import EVENTS_EXCHANGE_NAME
 from kernel_platform.topology import DLX_EXCHANGE_NAME, RETRY_STAGE_TTL_MS
 
-from api.search_worker import SEARCH_EVENTS_QUEUE_NAME, declare_search_events_queue
+from infrastructure.search.topology import (
+    SEARCH_EVENTS_QUEUE_NAME,
+    declare_search_events_queue,
+)
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 

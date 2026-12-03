@@ -1,6 +1,6 @@
 from kernel_domain.errors import ErrorType
 
-from domain.errors import CatalogErrors
+from core.domain.errors import CatalogErrors
 
 
 def test_invalid_name_carries_stable_code_and_public_field() -> None:

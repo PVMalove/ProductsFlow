@@ -1,10 +1,10 @@
 # Архитектура
 
-`api` владеет HTTP-точками входа, схемами и корнем композиции FastAPI.
-HTTP-обработчики товара (`api/endpoints/products.py`,
-`api/endpoints/product_images.py`) только транслируют запрос и ответ.
-Команды товара лежат по одной на операцию в `src/application/commands/`,
-запросы — по одному на операцию в `src/application/queries/`; у каждой
+`hosts/http_api` содержит HTTP-точки входа, схемы и корень композиции FastAPI.
+HTTP-обработчики товара (`hosts/http_api/endpoints/products.py`,
+`hosts/http_api/endpoints/product_images.py`) только транслируют запрос и ответ.
+Команды товара лежат по одной на операцию в `src/core/application/commands/`,
+запросы — по одному на операцию в `src/core/application/queries/`; у каждой
 операции — неизменяемый DTO и выделенный handler с точкой входа `handle()`.
 Вызывающий код использует публичные фасады пакетов команд и запросов
 напрямую.
@@ -17,14 +17,21 @@ audit-чтений. Command-handler'ы владеют мутациями, query-
 Command-handler'ы загружают агрегат через command-порт `Product`, когда им
 нужно авторизовать или провалидировать мутацию; они не приводят репозиторий к
 query-порту — query-порты зарезервированы за query-handler'ами.
-`ProductVisibilityPolicy` (ADR 0008) остаётся в `domain`. SQLAlchemy-реализации
-собираются только в `api/dependencies.py`, а `api` маппит application-ошибки
+`ProductVisibilityPolicy` (ADR 0008) остаётся в `core/domain`. SQLAlchemy-реализации
+собираются только в `hosts/http_api/dependencies.py`, а HTTP-хост маппит application-ошибки
 на неизменный HTTP-статус и контракт ответа.
+
+## Запуск
+
+`catalog-migrator` применяет Alembic-миграции. Воркеры начинают работу после
+успешной миграции. Затем `catalog-bootstrap` готовит MinIO и при включённом сиде
+дожидается проекции администратора в `OwnerReadModel`. HTTP API запускается после
+bootstrap. Dockerfile задаёт отдельные точки входа для API, мигратора, проекции
+владельца, outbox, поиска и периодической сверки индекса.
 
 ## Фоновые процессы: проекция владельцев, outbox и поиск (ADR 0011)
 
-Тот же `api`-слой владеет `api/worker.py` — вторым процессом образа catalog
-(наравне с identity-worker, ADR 0010). Он объявляет топологию
+`hosts/owner_worker.py` запускает отдельный процесс Catalog (ADR 0010). Он объявляет топологию
 `catalog.user-events` через `kernel-platform`, потребляет четыре
 поддерживаемых события `user.*.v1` (включая разреженные payload'ы текущей
 доменной модели identity) и применяет каждый снепшот владельца через
@@ -33,17 +40,17 @@ inbox/version-guard'ы `owner_read_model` (ADR 0011): не read-then-write —
 промахе) разрешаются атомарным upsert с проверкой версии по
 `last_applied_outbox_id`.
 
-`api/outbox_worker.py` публикует строки Catalog transactional outbox в topic
+`hosts/outbox_worker.py` публикует строки Catalog transactional outbox в topic
 exchange RabbitMQ. Индексируемые мутации `Product` несут полный
 `product.*.v2` snapshot и монотонный `search_revision`, сохранённые в той же
 транзакции, что и модель Товара; удаление несёт только versioned tombstone
-`{product_id, user_id, search_revision}`. `api/search_worker.py` потребляет
+`{product_id, user_id, search_revision}`. `hosts/search_worker.py` потребляет
 снимки и tombstone через quorum-очередь с ограниченной retry-лестницей и DLQ,
 поэтому poison-сообщение не блокирует последующие Товары. OpenSearch применяет
 external versioning: устаревшие snapshots и tombstone подтверждаются как уже
 превзойдённые и не могут изменить более свежий документ.
 
-`api/search_reindex.py` строит новое поколение индекса из PostgreSQL keyset
+`hosts/search_reindex.py` строит новое поколение индекса из PostgreSQL keyset
 snapshot'ов, дважды throttled-reconcile'ит их, а затем атомарно переключает
 публичный alias. Пока идёт bootstrap, worker зеркалирует Product, tombstone и
 Owner visibility updates в старое и новое поколения; это закрывает окно между
@@ -56,7 +63,7 @@ handler зависит только от порта поисковой read-mode
 ## Кэш первой страницы и наблюдаемость поиска (issue #293)
 
 `infrastructure/search/cache.py`'s `CachedProductSearch` — декоратор над
-`ProductSearchPort`, а не отдельная реализация: `api/main.py` оборачивает
+`ProductSearchPort`, а не отдельная реализация: `hosts/http_api/main.py` оборачивает
 `OpenSearchProductSearch` им же, так что `SearchProductsQueryHandler` и HTTP-
 слой вообще не знают о существовании Redis. Кэшируется только страница без
 курсора, ключ — нормализованные `q`/`category`/`min_price`/`max_price`/
@@ -78,7 +85,7 @@ handler зависит только от порта поисковой read-mode
 
 ## Изображения товара (ADR 0002, ADR 0003)
 
-`api/endpoints/product_images.py` устроен так же, как `products.py`: модели
+`hosts/http_api/endpoints/product_images.py` устроен так же, как `products.py`: модели
 запроса `api/schemas.py` (`ProductImageGetRequest`, `ProductImageUploadRequest`,
 `ProductImageDeleteRequest`) владеют всей транспортной валидацией — включая
 проверку content-type и размера в `ProductImageUploadRequest.to_command()`,

@@ -4,9 +4,9 @@ from datetime import datetime
 
 import pytest
 
-from application.ports import SearchSnapshotWithOwner
-from application.search_reindex import ReindexPolicy, SearchReindexJob
-from application.search_snapshot import ProductSearchSnapshot
+from core.application.ports import SearchSnapshotWithOwner
+from core.application.search_reindex import ReindexPolicy, SearchReindexJob
+from core.application.search_snapshot import ProductSearchSnapshot
 
 
 class SnapshotSource:

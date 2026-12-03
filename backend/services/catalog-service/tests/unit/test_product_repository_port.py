@@ -1,4 +1,4 @@
-from domain.repositories import ProductRepository
+from core.domain.repositories import ProductRepository
 from infrastructure.db.product_repository import (
     ProductRepository as ProductRepositoryImplementation,
 )

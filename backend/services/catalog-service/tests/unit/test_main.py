@@ -1,9 +1,9 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from api.http.main import app
-from core.settings import settings
+from hosts.http_api.main import app
 from infrastructure import storage as storage_module
+from infrastructure.settings import settings
 
 
 def test_app_starts_without_invoking_minio_client(

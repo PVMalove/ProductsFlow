@@ -5,14 +5,14 @@ from datetime import UTC, datetime
 
 import pytest
 
-from api.http.schemas import ProductListRequest
-from application.catalog_list_cursor import encode_catalog_cursor
-from application.errors import (
+from core.application.catalog_list_cursor import encode_catalog_cursor
+from core.application.errors import (
     ProductListCursorConflictError,
     ProductListInvalidCursorError,
 )
-from application.queries import ListProductsQuery
-from domain.repositories import CatalogListCursor, ProductListSortOption
+from core.application.queries import ListProductsQuery
+from core.domain.repositories import CatalogListCursor, ProductListSortOption
+from hosts.http_api.schemas import ProductListRequest
 
 
 def test_list_request_to_query_carries_limit_and_no_cursor() -> None:

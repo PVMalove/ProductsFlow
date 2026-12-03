@@ -90,23 +90,27 @@ services:
     networks:
       - backend-network
 
-  catalog-bootstrap:
-    # One-off bootstrap step (ADR 0001, issue #208): alembic upgrade head,
-    # then ensure_minio_bucket, then a bounded wait for catalog-worker to
-    # project identity's admin user into OwnerReadModel before seeding 360
-    # demo products through the real CreateProductCommand/
-    # UpsertProductImageCommand handlers. Deliberately NOT a dependency of
-    # catalog-worker (see below) — catalog-worker is what performs that
-    # projection, and gating it behind this step would deadlock the wait.
+  catalog-migrator:
     build:
       context: .
       dockerfile: services/catalog-service/Dockerfile
-    command:
-      [
-        "sh",
-        "-c",
-        "alembic -c infrastructure/db/alembic.ini upgrade head && python -m api.bootstrap",
-      ]
+      target: migrator
+    environment:
+      APP_ENV: ${APP_ENV}
+      CATALOG_DATABASE_URL: ${CATALOG_DATABASE_URL}
+    depends_on:
+      catalog-db:
+        condition: service_healthy
+    networks:
+      - backend-network
+
+  catalog-bootstrap:
+    # Seed discovers the Identity admin via the owner projection.
+    build:
+      context: .
+      dockerfile: services/catalog-service/Dockerfile
+      target: migrator
+    command: ["python", "-m", "hosts.migrator", "--seed-only"]
     environment:
       APP_ENV: ${APP_ENV}
       CATALOG_DATABASE_URL: ${CATALOG_DATABASE_URL}
@@ -124,8 +128,10 @@ services:
       # (WORKDIR /srv).
       CATALOG_SEED_PLACEHOLDER_IMAGE_PATH: /srv/assets/placeholder.jpg
     depends_on:
-      catalog-db:
-        condition: service_healthy
+      catalog-worker:
+        condition: service_started
+      identity-worker:
+        condition: service_started
       minio:
         condition: service_healthy
     networks:
@@ -136,6 +142,7 @@ services:
     build:
       context: .
       dockerfile: services/catalog-service/Dockerfile
+      target: http_api
     environment:
       APP_ENV: ${APP_ENV}
       CATALOG_DATABASE_URL: ${CATALOG_DATABASE_URL}
@@ -160,29 +167,18 @@ services:
 
   catalog-worker:
     restart: unless-stopped
-    # User-event projection worker (ADR 0010/0011) — тот же образ catalog,
-    # отдельный процесс и CMD, что и catalog-api. Зависит только от
-    # catalog-db (issue #208): поллинг admin-discovery в catalog-bootstrap
-    # полагается именно на ЭТОТ сервис, проецирующий события identity в
-    # OwnerReadModel, поэтому он должен уметь стартовать независимо от
-    # catalog-bootstrap, не будучи заблокированным им. Он может обогнать шаг
-    # "alembic upgrade head" в catalog-bootstrap на холодном старте; retry-
-    # цикл ниже переживает это окно с фиксированным backoff 3с.
     build:
       context: .
       dockerfile: services/catalog-service/Dockerfile
-    command:
-      [
-        "sh",
-        "-c",
-        "for i in 1 2 3 4 5; do python -m api.workers.worker && exit 0; echo \"catalog-worker: attempt $$i failed, retrying in 3s\"; sleep 3; done; exit 1",
-      ]
+      target: owner_worker
     environment:
       APP_ENV: ${APP_ENV}
       CATALOG_DATABASE_URL: ${CATALOG_DATABASE_URL}
       CATALOG_AMQP_URL: ${CATALOG_AMQP_URL}
     depends_on:
-      catalog-db:
+      catalog-migrator:
+        condition: service_completed_successfully
+      rabbitmq:
         condition: service_healthy
     networks:
       - backend-network
@@ -192,14 +188,14 @@ services:
     build:
       context: .
       dockerfile: services/catalog-service/Dockerfile
-    command: ["python", "-m", "api.workers.outbox_worker"]
+      target: outbox_worker
     environment:
       APP_ENV: ${APP_ENV}
       CATALOG_DATABASE_URL: ${CATALOG_DATABASE_URL}
       CATALOG_AMQP_URL: ${CATALOG_AMQP_URL}
     depends_on:
-      catalog-db:
-        condition: service_healthy
+      catalog-migrator:
+        condition: service_completed_successfully
       rabbitmq:
         condition: service_healthy
     networks:
@@ -207,18 +203,10 @@ services:
 
   catalog-search-worker:
     restart: unless-stopped
-    # Owner Search State (issue #288) needs catalog-db; it can still race
-    # "alembic upgrade head" in catalog-bootstrap on a cold start, so retry
-    # with the same fixed backoff as catalog-worker.
     build:
       context: .
       dockerfile: services/catalog-service/Dockerfile
-    command:
-      [
-        "sh",
-        "-c",
-        "for i in 1 2 3 4 5; do python -m api.search_worker && exit 0; echo \"catalog-search-worker: attempt $$i failed, retrying in 3s\"; sleep 3; done; exit 1",
-      ]
+      target: search_worker
     environment:
       APP_ENV: ${APP_ENV}
       CATALOG_DATABASE_URL: ${CATALOG_DATABASE_URL}
@@ -229,8 +217,8 @@ services:
       CATALOG_RABBITMQ_MANAGEMENT_USER: ${CATALOG_RABBITMQ_MANAGEMENT_USER:-guest}
       CATALOG_RABBITMQ_MANAGEMENT_PASSWORD: ${CATALOG_RABBITMQ_MANAGEMENT_PASSWORD:-guest}
     depends_on:
-      catalog-db:
-        condition: service_healthy
+      catalog-migrator:
+        condition: service_completed_successfully
       rabbitmq:
         condition: service_healthy
       opensearch:
@@ -243,20 +231,15 @@ services:
     build:
       context: .
       dockerfile: services/catalog-service/Dockerfile
-    command:
-      [
-        "sh",
-        "-c",
-        "while true; do python -m api.search_reindex --reconcile-only; sleep 86400; done",
-      ]
+      target: search_reconciler
     environment:
       APP_ENV: ${APP_ENV}
       CATALOG_DATABASE_URL: ${CATALOG_DATABASE_URL}
       CATALOG_OPENSEARCH_URL: ${CATALOG_OPENSEARCH_URL:-http://opensearch:9200}
       CATALOG_SEARCH_INDEX_NAME: ${CATALOG_SEARCH_INDEX_NAME:-catalog-products}
     depends_on:
-      catalog-db:
-        condition: service_healthy
+      catalog-migrator:
+        condition: service_completed_successfully
       opensearch:
         condition: service_healthy
     networks:

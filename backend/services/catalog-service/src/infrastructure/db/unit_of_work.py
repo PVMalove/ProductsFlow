@@ -3,8 +3,8 @@
 from kernel_platform.unit_of_work import SqlAlchemyUnitOfWork
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from domain.repositories import ProductRepository
-from domain.unit_of_work import CatalogUnitOfWork
+from core.domain.repositories import ProductRepository
+from core.domain.unit_of_work import CatalogUnitOfWork
 from infrastructure.db.product_repository import (
     ProductRepository as SqlProductRepository,
 )

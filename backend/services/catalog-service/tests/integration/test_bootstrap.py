@@ -6,7 +6,7 @@ import pytest_asyncio
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
-from api.bootstrap import seed_catalog_demo_data
+from hosts.migrator import seed_catalog_demo_data
 from infrastructure.db.entity_configurations.models import (
     ProductImageModel,
     ProductModel,

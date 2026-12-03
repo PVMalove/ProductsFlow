@@ -4,8 +4,6 @@
 import uuid
 from dataclasses import dataclass
 
-from domain.entities.product import Product
-
 
 @dataclass(frozen=True)
 class ProductView:
@@ -21,15 +19,3 @@ class ProductView:
     # search page (infrastructure/search/cache.py) never freezes in a
     # presigned URL that could outlive its expiry.
     image_url: str | None = None
-
-    @classmethod
-    def from_domain(cls, product: Product) -> "ProductView":
-        return cls(
-            id=product.id.value,
-            name=product.name,
-            description=product.description,
-            price=product.price,
-            category=product.category,
-            user_id=product.user_id,
-            is_active=product.is_active,
-        )

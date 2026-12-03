@@ -102,7 +102,7 @@ down_v: ## Остановить все контейнеры и удалить в
 setup: ## Поднять *-db + MinIO + RabbitMQ + search infrastructure, дождаться health, прогнать миграции всех *-bootstrap (без сида, без *-api/*-worker)
 	docker compose up -d --wait identity-db catalog-db support-db inventory-db payment-db order-db minio rabbitmq opensearch redis
 	docker compose run --rm --no-deps identity-bootstrap alembic -c infrastructure/db/alembic.ini upgrade head
-	docker compose run --rm --no-deps catalog-bootstrap alembic -c infrastructure/db/alembic.ini upgrade head
+	docker compose run --rm --no-deps catalog-migrator
 	docker compose run --rm --no-deps support-bootstrap alembic -c infrastructure/db/alembic.ini upgrade head
 	docker compose run --rm --no-deps inventory-bootstrap alembic -c infrastructure/db/alembic.ini upgrade head
 	docker compose run --rm --no-deps payment-bootstrap alembic -c infrastructure/db/alembic.ini upgrade head
@@ -111,7 +111,7 @@ setup: ## Поднять *-db + MinIO + RabbitMQ + search infrastructure, дож
 demo: setup ## setup + сид каждого сервиса (супер-админ, 360 товаров через identity/catalog/search workers, connectivity-check support, остатки через inventory-worker)
 	docker compose up -d --wait --no-deps identity-worker catalog-worker catalog-outbox-worker catalog-search-worker support-worker inventory-worker inventory-outbox-worker payment-worker payment-outbox-worker order-worker order-outbox-worker
 	docker compose run --rm --no-deps identity-bootstrap python -m hosts.migrator --seed-only
-	docker compose run --rm --no-deps catalog-bootstrap python -m api.bootstrap
+	docker compose run --rm --no-deps catalog-bootstrap
 	docker compose run --rm --no-deps support-bootstrap python -m api.bootstrap
 
 help: ## Показать список команд с описанием

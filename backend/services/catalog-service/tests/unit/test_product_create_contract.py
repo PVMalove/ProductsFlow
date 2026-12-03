@@ -1,11 +1,12 @@
 import uuid
 
-from api.http.schemas import ProductCreateRequest
-from application.commands import CreateProductCommand
-from application.ports import Actor
 from contracts.product import ProductView
-from domain.entities.product import Product
-from domain.value_objects.product_id import ProductId
+from core.application.commands import CreateProductCommand
+from core.application.ports import Actor
+from core.application.views import product_view
+from core.domain.entities.product import Product
+from core.domain.value_objects.product_id import ProductId
+from hosts.http_api.schemas import ProductCreateRequest
 
 
 def test_product_create_request_to_command_carries_the_actor_and_body_fields() -> None:
@@ -38,7 +39,7 @@ def test_product_view_from_domain_mirrors_the_product_fields() -> None:
     assert result.is_ok
     product = result.value
 
-    view = ProductView.from_domain(product)
+    view = product_view(product)
 
     assert view == ProductView(
         id=product.id.value,

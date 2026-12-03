@@ -9,8 +9,8 @@ import uuid
 import pytest
 from kernel_platform.pagination import Page, PageInfo
 
-from application.search_cursor import ProductSortOption, SearchCursor
 from contracts.product import ProductView
+from core.application.search_cursor import ProductSortOption, SearchCursor
 from infrastructure.search.cache import CachedProductSearch
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")

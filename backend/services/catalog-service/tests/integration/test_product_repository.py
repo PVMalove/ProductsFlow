@@ -6,9 +6,9 @@ from kernel_platform.outbox.models import OutboxMessage
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from application.catalog_list_cursor import decode_catalog_cursor
-from domain.repositories import ProductListSortOption
-from domain.value_objects.product_id import ProductId
+from core.application.catalog_list_cursor import decode_catalog_cursor
+from core.domain.repositories import ProductListSortOption
+from core.domain.value_objects.product_id import ProductId
 from infrastructure.db.audit import ProductAuditLog
 from infrastructure.db.entity_configurations.models import ProductModel
 from infrastructure.db.owner_read_model import upsert_owner_read_model

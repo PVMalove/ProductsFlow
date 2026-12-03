@@ -3,22 +3,22 @@ from collections.abc import Sequence
 
 import pytest
 
-from application.errors import (
+from core.application.errors import (
     CheckoutQuoteProductHiddenError,
     CheckoutQuoteProductInactiveError,
     CheckoutQuoteProductNotFoundError,
 )
-from application.ports import Actor, OwnerSnapshot
-from application.queries.get_checkout_quote import (
+from core.application.ports import Actor, OwnerSnapshot
+from core.application.queries.get_checkout_quote import (
     GetCheckoutQuoteQuery,
     GetCheckoutQuoteQueryHandler,
 )
-from contracts.checkout_quote import CheckoutQuoteView
-from domain.entities.product import Product
-from domain.errors import CatalogErrors
-from domain.product_image import ProductImage
-from domain.repositories import PageInfo, ProductPage
-from domain.value_objects.product_id import ProductId
+from core.application.views import checkout_quote_view
+from core.domain.entities.product import Product
+from core.domain.errors import CatalogErrors
+from core.domain.product_image import ProductImage
+from core.domain.repositories import PageInfo, ProductPage
+from core.domain.value_objects.product_id import ProductId
 
 OWNER_ID = uuid.uuid4()
 BUYER_ID = uuid.uuid4()
@@ -92,7 +92,7 @@ async def test_returns_quote_for_active_product_with_active_owner() -> None:
     result = await handler.execute(_query(product.id.value, quantity=2))
 
     assert result.is_ok
-    assert result.value == CheckoutQuoteView.from_domain(product, quantity=2)
+    assert result.value == checkout_quote_view(product, quantity=2)
 
 
 async def test_rejects_zero_quantity_with_a_result_failure() -> None:
@@ -199,7 +199,7 @@ async def test_raises_hidden_based_solely_on_eligibility_error_code(
     owners = FakeOwnerReadModel(OwnerSnapshot(OWNER_ID, "user", True, 1))
     handler = GetCheckoutQuoteQueryHandler(repo, owners)
     monkeypatch.setattr(
-        "application.queries.get_checkout_quote.evaluate_checkout_eligibility",
+        "core.application.queries.get_checkout_quote.evaluate_checkout_eligibility",
         lambda product, *, owner_is_active: CatalogErrors.checkout_quote_hidden(),
     )
 
@@ -219,7 +219,7 @@ async def test_raises_inactive_based_solely_on_eligibility_error_code(
     owners = FakeOwnerReadModel(OwnerSnapshot(OWNER_ID, "user", False, 1))
     handler = GetCheckoutQuoteQueryHandler(repo, owners)
     monkeypatch.setattr(
-        "application.queries.get_checkout_quote.evaluate_checkout_eligibility",
+        "core.application.queries.get_checkout_quote.evaluate_checkout_eligibility",
         lambda product, *, owner_is_active: CatalogErrors.checkout_quote_inactive(),
     )
 
