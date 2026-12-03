@@ -1,11 +1,15 @@
 import uuid
+from datetime import UTC, datetime
 
 from kernel_domain.result import Result
 from kernel_platform.outbox.drain import drain_events_to_outbox
+from kernel_platform.outbox.models import OutboxMessage
+from kernel_platform.outbox.trace_context import serialize_trace_context
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from contracts.stock_events import STOCK_UPDATED
 from core.domain.entities.inventory import Inventory
 from core.domain.repositories import (
     InventoryRepository as InventoryRepositoryPort,
@@ -42,20 +46,13 @@ class InventoryRepository:
         )
         if inserted_id is None:
             return False
-        # `create_zero()` не добавляет доменных событий сегодня (Trade-offs
-        # брифа #367) — вызов остаётся здесь ради симметрии с `adjust()` и
-        # на случай, если это когда-нибудь изменится.
-        await drain_events_to_outbox(self.session, inventory)
+        self._stage_stock_snapshot(inventory)
         return True
 
     async def adjust(
         self, product_id: uuid.UUID, delta: int, *, reason: str
     ) -> Result[Inventory] | None:
-        row = await self.session.scalar(
-            select(InventoryModel)
-            .where(InventoryModel.product_id == product_id)
-            .with_for_update()
-        )
+        row = await self._lock(product_id)
         if row is None:
             return None
 
@@ -67,16 +64,13 @@ class InventoryRepository:
         row.quantity = inventory.quantity
         row.pending_audit_reason = reason
         await drain_events_to_outbox(self.session, inventory)
+        self._stage_stock_snapshot(inventory)
         return Result[Inventory].ok(inventory)
 
     async def reserve(
         self, product_id: uuid.UUID, quantity: int
     ) -> Result[Inventory] | None:
-        row = await self.session.scalar(
-            select(InventoryModel)
-            .where(InventoryModel.product_id == product_id)
-            .with_for_update()
-        )
+        row = await self._lock(product_id)
         if row is None:
             return None
 
@@ -86,19 +80,13 @@ class InventoryRepository:
             return Result[Inventory].fail(result.error)
 
         row.reserved = inventory.reserved
-        # `reserve()`/`release()` не публикуют доменных событий (Trade-offs
-        # брифа #370) — нет `drain_events_to_outbox` здесь, зеркалит
-        # `Inventory.reserve()`'s docstring.
+        self._stage_stock_snapshot(inventory)
         return Result[Inventory].ok(inventory)
 
     async def release(
         self, product_id: uuid.UUID, quantity: int
     ) -> Result[Inventory] | None:
-        row = await self.session.scalar(
-            select(InventoryModel)
-            .where(InventoryModel.product_id == product_id)
-            .with_for_update()
-        )
+        row = await self._lock(product_id)
         if row is None:
             return None
 
@@ -108,7 +96,32 @@ class InventoryRepository:
             return Result[Inventory].fail(result.error)
 
         row.reserved = inventory.reserved
+        self._stage_stock_snapshot(inventory)
         return Result[Inventory].ok(inventory)
+
+    async def _lock(self, product_id: uuid.UUID) -> InventoryModel | None:
+        return await self.session.scalar(
+            select(InventoryModel)
+            .where(InventoryModel.product_id == product_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+
+    def _stage_stock_snapshot(self, inventory: Inventory) -> None:
+        self.session.add(
+            OutboxMessage(
+                aggregate_type="Inventory",
+                aggregate_id=inventory.id,
+                event_type=STOCK_UPDATED,
+                payload={
+                    "product_id": str(inventory.id),
+                    "available_stock": inventory.quantity - inventory.reserved,
+                    "reserved_stock": inventory.reserved,
+                },
+                occurred_at=datetime.now(UTC),
+                trace_context=serialize_trace_context(),
+            )
+        )
 
 
 # Статическая структурная проверка: mypy убеждается, что конкретная

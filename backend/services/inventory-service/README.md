@@ -21,3 +21,14 @@ make check pkg=inventory-service
 make architecture-check
 uv run pytest tests/e2e/test_checkout_saga.py
 ```
+
+### Проекция доступности Catalog
+
+Создание остатка, корректировка, резерв и освобождение записывают
+`inventory.stock_updated.v1` в той же транзакции, что и изменение товара.
+Событие несёт `product_id`, `available_stock` и `reserved_stock`. Версия —
+числовой идентификатор outbox, переданный как AMQP `message_id`.
+
+При обновлении миграция формирует снимки имеющихся остатков. Воркер объявляет
+долговечную подписку `catalog.stock-events` перед публикацией, чтобы сохранить
+события до подключения Catalog.
