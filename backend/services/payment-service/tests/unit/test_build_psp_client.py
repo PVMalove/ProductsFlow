@@ -3,9 +3,9 @@ D5) — fail-fast при APP_ENV=prod, MockPspAdapter в остальных ок
 
 import pytest
 
-from core.psp import build_psp_client
-from core.settings import Settings
+from infrastructure.psp.factory import build_psp_client
 from infrastructure.psp.mock_psp_adapter import MockPspAdapter
+from settings import Settings
 
 
 def test_build_psp_client_returns_mock_adapter_outside_prod() -> None:

@@ -14,7 +14,8 @@ from core.settings import settings
 
 logger = logging.getLogger(__name__)
 
-_USER_EVENT_CONSUMERS = ("catalog-service", "support-service")
+# Имена совпадают с service_name в topology соответствующих консьюмеров.
+_USER_EVENT_CONSUMERS = ("catalog", "support-service")
 
 
 async def _declare_user_event_consumer_topology(channel: AbstractChannel) -> None:

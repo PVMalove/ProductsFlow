@@ -16,11 +16,11 @@ from alembic.operations import Operations
 from sqlalchemy import Connection, inspect, text, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
-from domain.entities.payment_authorization import (
+from core.domain.entities.payment_authorization import (
     PaymentAuthorization,
     PaymentAuthorizationStatus,
 )
-from domain.psp_client import PspAuthorizeOutcome, PspCaptureOutcome
+from core.domain.psp_client import PspAuthorizeOutcome, PspCaptureOutcome
 from infrastructure.db.entity_configurations import models as _models
 from infrastructure.db.payment_repository import PaymentAuthorizationRepository
 

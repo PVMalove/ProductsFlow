@@ -4,9 +4,9 @@ import uuid
 
 from kernel_platform.security import Actor, ActorRole
 
-from application.commands import VoidPaymentCommand, VoidPaymentCommandHandler
-from domain.entities.payment_authorization import PaymentAuthorization
-from domain.psp_client import PspAuthorizeOutcome
+from core.application.commands import VoidPaymentCommand, VoidPaymentCommandHandler
+from core.domain.entities.payment_authorization import PaymentAuthorization
+from core.domain.psp_client import PspAuthorizeOutcome
 from tests.unit.fake_payment_repository import FakePaymentAuthorizationRepository
 from tests.unit.fake_payment_unit_of_work import FakePaymentUnitOfWork
 

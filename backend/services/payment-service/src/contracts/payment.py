@@ -4,8 +4,6 @@
 import uuid
 from dataclasses import dataclass
 
-from domain.entities.payment_authorization import PaymentAuthorization
-
 
 @dataclass(frozen=True)
 class PaymentAuthorizationView:
@@ -14,13 +12,3 @@ class PaymentAuthorizationView:
     amount: int
     payment_method_token: str
     status: str
-
-    @classmethod
-    def from_domain(cls, payment: PaymentAuthorization) -> "PaymentAuthorizationView":
-        return cls(
-            id=payment.id,
-            idempotency_key=payment.idempotency_key,
-            amount=payment.amount,
-            payment_method_token=payment.payment_method_token,
-            status=payment.status.value,
-        )

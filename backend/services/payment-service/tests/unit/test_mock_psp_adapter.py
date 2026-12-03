@@ -3,7 +3,7 @@
 
 import pytest
 
-from domain.psp_client import (
+from core.domain.psp_client import (
     PspAuthorizeOutcome,
     PspCaptureLookupOutcome,
     PspCaptureOutcome,

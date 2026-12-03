@@ -3,7 +3,7 @@ handler'ов (issue #368)."""
 
 import uuid
 
-from domain.entities.payment_authorization import PaymentAuthorization
+from core.domain.entities.payment_authorization import PaymentAuthorization
 
 
 class FakePaymentAuthorizationRepository:

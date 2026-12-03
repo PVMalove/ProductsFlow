@@ -6,7 +6,7 @@ test-утилита (ревью явно потребовало это имя, �
 табличная функция без I/O и без рандома, допустимая только при
 `APP_ENV != "prod"` (гейт — `core/psp.py::build_psp_client`, не этот класс)."""
 
-from domain.psp_client import (
+from core.domain.psp_client import (
     PspAuthorizeOutcome,
     PspCaptureLookupOutcome,
     PspCaptureOutcome,

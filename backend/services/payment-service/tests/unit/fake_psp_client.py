@@ -2,7 +2,7 @@
 считает вызовы, чтобы тесты могли утверждать «PSP не переспрашивается» при
 повторном idempotency-ключе."""
 
-from domain.psp_client import (
+from core.domain.psp_client import (
     PspAuthorizeOutcome,
     PspCaptureLookupOutcome,
     PspCaptureOutcome,

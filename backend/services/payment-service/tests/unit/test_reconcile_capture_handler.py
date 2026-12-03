@@ -8,16 +8,19 @@ import uuid
 
 from kernel_platform.security import Actor, ActorRole
 
-from application.commands import CapturePaymentCommand, CapturePaymentCommandHandler
-from application.commands.reconcile_capture import (
+from core.application.commands import (
+    CapturePaymentCommand,
+    CapturePaymentCommandHandler,
+)
+from core.application.commands.reconcile_capture import (
     ReconcileCaptureCommand,
     ReconcileCaptureCommandHandler,
 )
-from domain.entities.payment_authorization import (
+from core.domain.entities.payment_authorization import (
     PaymentAuthorization,
     PaymentAuthorizationStatus,
 )
-from domain.psp_client import (
+from core.domain.psp_client import (
     PspAuthorizeOutcome,
     PspCaptureLookupOutcome,
     PspCaptureOutcome,

@@ -16,6 +16,6 @@ async def test_identity_worker_declares_every_user_event_consumer_before_publish
     await worker._declare_user_event_consumer_topology(channel)  # type: ignore[arg-type]
 
     assert declare_topology.await_args_list == [
-        ((channel,), {"service_name": "catalog-service"}),
+        ((channel,), {"service_name": "catalog"}),
         ((channel,), {"service_name": "support-service"}),
     ]
