@@ -1,4 +1,5 @@
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import cast
 
@@ -154,7 +155,7 @@ class Cart(Entity[CartId]):
         self.lines = remaining
 
     def return_order_lines(
-        self, *, lines: list[OrderLine], reason: str, now: datetime
+        self, *, lines: Sequence[OrderLine], reason: str, now: datetime
     ) -> None:
         """issue #375, D2: компенсация — строки Order возвращаются в корзину
         с причиной результата (ADR 0016:19). Для каждой строки:

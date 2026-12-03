@@ -51,7 +51,17 @@ def test_create_starts_pending_awaiting_reservation() -> None:
     assert order.status is OrderStatus.PENDING
     assert order.saga_step is OrderSagaStep.AWAITING_RESERVATION
     assert order.failure_reason is None
-    assert order.lines == lines
+    assert order.lines == tuple(lines)
+
+
+def test_create_copies_the_initial_lines() -> None:
+    _, lines = _order_with_lines()
+    order = Order.create(uuid.uuid4(), user_id=USER_ID, lines=lines)
+    expected_lines = tuple(lines)
+
+    lines.clear()
+
+    assert order.lines == expected_lines
 
 
 def test_apply_reservation_result_zero_confirmed_marks_order_failed() -> None:
@@ -70,7 +80,7 @@ def test_apply_reservation_result_zero_confirmed_keeps_lines_unchanged() -> None
 
     order.apply_reservation_result(confirmed_product_ids=frozenset())
 
-    assert order.lines == lines
+    assert order.lines == tuple(lines)
 
 
 def test_apply_reservation_result_partial_confirmed_trims_lines() -> None:
@@ -155,7 +165,7 @@ def test_reconstitute_preserves_all_fields() -> None:
     assert order.id == order_id
     assert order.status is OrderStatus.FAILED
     assert order.saga_step is OrderSagaStep.RESERVATION_FAILED
-    assert order.lines == [line]
+    assert order.lines == (line,)
     assert order.failure_reason == "NO_ITEMS_AVAILABLE"
     assert order.created_at == created_at
     assert order.payment_authorization_id is None
@@ -196,7 +206,7 @@ def test_declined_or_timed_out_fails_order_and_starts_compensation(
     outcome: AuthorizationOutcome, failure_reason: str
 ) -> None:
     order = _order_awaiting_authorization()
-    lines_before = list(order.lines)
+    lines_before = order.lines
 
     applied = order.apply_authorization_result(
         outcome=outcome, authorization_id=uuid.uuid4()
@@ -248,7 +258,7 @@ def _order_compensating() -> Order:
 
 def test_complete_compensation_keeps_failed_order_with_its_lines() -> None:
     order = _order_compensating()
-    lines_before = list(order.lines)
+    lines_before = order.lines
 
     completed = order.complete_compensation()
 
@@ -488,7 +498,7 @@ def test_cancel_before_capture_cancels_the_order(
     order_factory: Callable[[], Order], saga_step_after: OrderSagaStep
 ) -> None:
     order = order_factory()
-    lines_before = list(order.lines)
+    lines_before = order.lines
     authorization_before = order.payment_authorization_id
 
     cancelled = order.cancel()
@@ -552,7 +562,7 @@ def test_reservation_result_after_cancel_compensates_the_confirmed_lines() -> No
     assert order.status is OrderStatus.CANCELLED
     assert order.failure_reason == "CANCELLED_BY_CUSTOMER"
     assert order.saga_step is OrderSagaStep.COMPENSATING
-    assert order.lines == [lines[0]]
+    assert order.lines == (lines[0],)
 
 
 def test_empty_reservation_result_after_cancel_completes_compensation() -> None:
@@ -565,12 +575,12 @@ def test_empty_reservation_result_after_cancel_completes_compensation() -> None:
     assert order.status is OrderStatus.CANCELLED
     assert order.failure_reason == "CANCELLED_BY_CUSTOMER"
     assert order.saga_step is OrderSagaStep.COMPENSATED
-    assert order.lines == lines
+    assert order.lines == tuple(lines)
 
 
 def test_reservation_result_after_expiry_is_a_no_op() -> None:
     order = _order_expired_awaiting_reservation()
-    lines_before = list(order.lines)
+    lines_before = order.lines
 
     applied = order.apply_reservation_result(
         confirmed_product_ids=frozenset({lines_before[0].product_id})
@@ -593,7 +603,7 @@ def test_repeated_reservation_result_after_cancel_is_a_no_op() -> None:
 
     assert applied_again is False
     assert order.saga_step is OrderSagaStep.COMPENSATING
-    assert order.lines == [lines[0]]
+    assert order.lines == (lines[0],)
 
 
 def test_compensation_after_cancel_keeps_the_cancelled_order() -> None:
@@ -697,7 +707,7 @@ def test_expire_before_capture_expires_the_order(
     order_factory: Callable[[], Order], saga_step_after: OrderSagaStep
 ) -> None:
     order = order_factory()
-    lines_before = list(order.lines)
+    lines_before = order.lines
     authorization_before = order.payment_authorization_id
 
     expired = order.expire()
@@ -766,7 +776,7 @@ def test_expiry_after_cancel_awaiting_reservation_completes_compensation() -> No
     assert order.status is OrderStatus.CANCELLED
     assert order.failure_reason == "CANCELLED_BY_CUSTOMER"
     assert order.saga_step is OrderSagaStep.COMPENSATED
-    assert order.lines == lines
+    assert order.lines == tuple(lines)
     # Поздний результат резерва уже освобождённого резерва — no-op.
     assert (
         order.apply_reservation_result(
@@ -775,7 +785,7 @@ def test_expiry_after_cancel_awaiting_reservation_completes_compensation() -> No
         is False
     )
     assert order.saga_step is OrderSagaStep.COMPENSATED
-    assert order.lines == lines
+    assert order.lines == tuple(lines)
 
 
 @pytest.mark.parametrize(

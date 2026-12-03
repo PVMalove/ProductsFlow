@@ -112,7 +112,7 @@ _STEPS_BEFORE_CAPTURE = frozenset(
 )
 
 
-@dataclass
+@dataclass(frozen=True)
 class OrderLine:
     """Дочерняя сущность агрегата `Order` — plain `uuid.UUID` id, тот же
     прецедент, что `CartLine`/`ReservationLine`. `unit_price_kopecks` —
@@ -141,12 +141,32 @@ class Order(Entity[uuid.UUID]):
     ) -> None:
         super().__init__(marker, id=id)
         self.user_id = user_id
-        self.status = status
-        self.saga_step = saga_step
-        self.lines = lines
-        self.failure_reason = failure_reason
+        self._status = status
+        self._saga_step = saga_step
+        self._lines = tuple(lines)
+        self._failure_reason = failure_reason
         self.created_at = created_at
-        self.payment_authorization_id = payment_authorization_id
+        self._payment_authorization_id = payment_authorization_id
+
+    @property
+    def status(self) -> OrderStatus:
+        return self._status
+
+    @property
+    def saga_step(self) -> OrderSagaStep:
+        return self._saga_step
+
+    @property
+    def failure_reason(self) -> str | None:
+        return self._failure_reason
+
+    @property
+    def payment_authorization_id(self) -> uuid.UUID | None:
+        return self._payment_authorization_id
+
+    @property
+    def lines(self) -> tuple[OrderLine, ...]:
+        return self._lines
 
     @classmethod
     def create(
@@ -194,7 +214,7 @@ class Order(Entity[uuid.UUID]):
         подтверждённые резервом. После `apply_reservation_result` `lines` уже
         усечены до подтверждённых, поэтому исходный полный итог Cart сюда не
         попадает."""
-        return sum(line.quantity * line.unit_price_kopecks for line in self.lines)
+        return sum(line.quantity * line.unit_price_kopecks for line in self._lines)
 
     def apply_reservation_result(
         self, *, confirmed_product_ids: frozenset[uuid.UUID]
@@ -212,32 +232,31 @@ class Order(Entity[uuid.UUID]):
         до подтверждённых, резерв надо освободить); иначе — `COMPENSATED`
         (резерва нет). Истёкший Order сюда не попадает: `expire` сразу
         `COMPENSATED`, поздний результат отсекает guard выше."""
-        if self.saga_step is not OrderSagaStep.AWAITING_RESERVATION:
+        if self._saga_step is not OrderSagaStep.AWAITING_RESERVATION:
             return False
 
-        if self.status is not OrderStatus.PENDING:
-            if self.status is OrderStatus.CANCELLED and confirmed_product_ids:
-                self.lines = [
-                    line
-                    for line in self.lines
-                    if line.product_id in confirmed_product_ids
-                ]
-                self.saga_step = OrderSagaStep.COMPENSATING
+        if self._status is not OrderStatus.PENDING:
+            if self._status is OrderStatus.CANCELLED and confirmed_product_ids:
+                self._keep_confirmed_lines(confirmed_product_ids)
+                self._saga_step = OrderSagaStep.COMPENSATING
             else:
-                self.saga_step = OrderSagaStep.COMPENSATED
+                self._saga_step = OrderSagaStep.COMPENSATED
             return True
 
         if not confirmed_product_ids:
-            self.status = OrderStatus.FAILED
-            self.saga_step = OrderSagaStep.RESERVATION_FAILED
-            self.failure_reason = "NO_ITEMS_AVAILABLE"
+            self._status = OrderStatus.FAILED
+            self._saga_step = OrderSagaStep.RESERVATION_FAILED
+            self._failure_reason = "NO_ITEMS_AVAILABLE"
             return True
 
-        self.lines = [
-            line for line in self.lines if line.product_id in confirmed_product_ids
-        ]
-        self.saga_step = OrderSagaStep.AWAITING_AUTHORIZATION
+        self._keep_confirmed_lines(confirmed_product_ids)
+        self._saga_step = OrderSagaStep.AWAITING_AUTHORIZATION
         return True
+
+    def _keep_confirmed_lines(self, product_ids: frozenset[uuid.UUID]) -> None:
+        self._lines = tuple(
+            line for line in self._lines if line.product_id in product_ids
+        )
 
     def apply_authorization_result(
         self, *, outcome: AuthorizationOutcome, authorization_id: uuid.UUID
@@ -250,21 +269,21 @@ class Order(Entity[uuid.UUID]):
         (статус остаётся `PENDING`). Отказ/таймаут — компенсируемый
         терминальный результат: внешний статус сразу `FAILED`, Saga переходит
         в `COMPENSATING` (резерв освобождается отдельным шагом)."""
-        if self.saga_step is not OrderSagaStep.AWAITING_AUTHORIZATION:
+        if self._saga_step is not OrderSagaStep.AWAITING_AUTHORIZATION:
             return False
 
         if outcome is AuthorizationOutcome.AUTHORIZED:
-            self.payment_authorization_id = authorization_id
-            self.saga_step = OrderSagaStep.AWAITING_ALLOCATION
+            self._payment_authorization_id = authorization_id
+            self._saga_step = OrderSagaStep.AWAITING_ALLOCATION
             return True
 
-        self.status = OrderStatus.FAILED
-        self.failure_reason = (
+        self._status = OrderStatus.FAILED
+        self._failure_reason = (
             FAILURE_REASON_PAYMENT_DECLINED
             if outcome is AuthorizationOutcome.DECLINED
             else FAILURE_REASON_PAYMENT_TIMED_OUT
         )
-        self.saga_step = OrderSagaStep.COMPENSATING
+        self._saga_step = OrderSagaStep.COMPENSATING
         return True
 
     def apply_allocation_result(self) -> bool:
@@ -273,9 +292,9 @@ class Order(Entity[uuid.UUID]):
         без мутации вне `AWAITING_ALLOCATION` — та же двухслойная
         идемпотентность: повтор с другим `message_id` и результат не в своём
         шаге не продвигают Saga."""
-        if self.saga_step is not OrderSagaStep.AWAITING_ALLOCATION:
+        if self._saga_step is not OrderSagaStep.AWAITING_ALLOCATION:
             return False
-        self.saga_step = OrderSagaStep.AWAITING_CAPTURE
+        self._saga_step = OrderSagaStep.AWAITING_CAPTURE
         return True
 
     def apply_capture_result(
@@ -288,12 +307,12 @@ class Order(Entity[uuid.UUID]):
         capture раньше allocation, любой результат после `CAPTURED`) и для
         capture чужой авторизации (`authorization_id` не совпадает с
         сохранённым `payment_authorization_id`)."""
-        if self.saga_step is not OrderSagaStep.AWAITING_CAPTURE:
+        if self._saga_step is not OrderSagaStep.AWAITING_CAPTURE:
             return False
-        if authorization_id != self.payment_authorization_id:
+        if authorization_id != self._payment_authorization_id:
             return False
-        self.status = OrderStatus.COMPLETED
-        self.saga_step = OrderSagaStep.CAPTURED
+        self._status = OrderStatus.COMPLETED
+        self._saga_step = OrderSagaStep.CAPTURED
         self.add_domain_event(
             OrderCompleted(order_id=self.id, causation_id=causation_id)
         )
@@ -305,9 +324,9 @@ class Order(Entity[uuid.UUID]):
         или release в другом шаге). `lines` не усекаются: Order остаётся в
         истории со своими строками и терминальным статусом (`FAILED` или
         `CANCELLED`, issue #377)."""
-        if self.saga_step is not OrderSagaStep.COMPENSATING:
+        if self._saga_step is not OrderSagaStep.COMPENSATING:
             return False
-        self.saga_step = OrderSagaStep.COMPENSATED
+        self._saga_step = OrderSagaStep.COMPENSATED
         return True
 
     def cancel(self) -> bool:
@@ -321,8 +340,8 @@ class Order(Entity[uuid.UUID]):
             OrderStatus.CANCELLED, FAILURE_REASON_CANCELLED_BY_CUSTOMER
         ):
             return False
-        if self.saga_step is not OrderSagaStep.AWAITING_RESERVATION:
-            self.saga_step = OrderSagaStep.COMPENSATING
+        if self._saga_step is not OrderSagaStep.AWAITING_RESERVATION:
+            self._saga_step = OrderSagaStep.COMPENSATING
         return True
 
     def expire(self) -> bool:
@@ -337,7 +356,7 @@ class Order(Entity[uuid.UUID]):
             OrderStatus.EXPIRED, FAILURE_REASON_RESERVATION_EXPIRED
         ):
             return False
-        self.saga_step = OrderSagaStep.COMPENSATED
+        self._saga_step = OrderSagaStep.COMPENSATED
         return True
 
     def apply_reservation_release(
@@ -355,9 +374,9 @@ class Order(Entity[uuid.UUID]):
         if reason is not ReleaseReason.EXPIRED:
             return ReservationReleaseOutcome.IGNORED
 
-        in_flight = self.saga_step is OrderSagaStep.AWAITING_RESERVATION
-        if self.status is OrderStatus.CANCELLED and in_flight:
-            self.saga_step = OrderSagaStep.COMPENSATED
+        in_flight = self._saga_step is OrderSagaStep.AWAITING_RESERVATION
+        if self._status is OrderStatus.CANCELLED and in_flight:
+            self._saga_step = OrderSagaStep.COMPENSATED
             return ReservationReleaseOutcome.EXPIRED_LINES_LOCKED
         if not self.expire():
             return ReservationReleaseOutcome.IGNORED
@@ -371,11 +390,11 @@ class Order(Entity[uuid.UUID]):
         (`payment.void.v1`). `False` без мутации для любого другого статуса и
         для уже сохранённой авторизации (повторный факт не ставит второй
         void)."""
-        if self.status not in (OrderStatus.CANCELLED, OrderStatus.EXPIRED):
+        if self._status not in (OrderStatus.CANCELLED, OrderStatus.EXPIRED):
             return False
-        if self.payment_authorization_id is not None:
+        if self._payment_authorization_id is not None:
             return False
-        self.payment_authorization_id = authorization_id
+        self._payment_authorization_id = authorization_id
         return True
 
     def _terminate_before_capture(self, status: OrderStatus, reason: str) -> bool:
@@ -384,12 +403,12 @@ class Order(Entity[uuid.UUID]):
         выставляет вызывающий."""
         if not self._is_pending_before_capture():
             return False
-        self.status = status
-        self.failure_reason = reason
+        self._status = status
+        self._failure_reason = reason
         return True
 
     def _is_pending_before_capture(self) -> bool:
         return (
-            self.status is OrderStatus.PENDING
-            and self.saga_step in _STEPS_BEFORE_CAPTURE
+            self._status is OrderStatus.PENDING
+            and self._saga_step in _STEPS_BEFORE_CAPTURE
         )

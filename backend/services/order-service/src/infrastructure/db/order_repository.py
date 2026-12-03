@@ -1,4 +1,5 @@
 import uuid
+from collections.abc import Iterable
 
 from kernel_platform.outbox.drain import drain_events_to_outbox
 from sqlalchemy import select
@@ -24,12 +25,21 @@ class OrderRepository:
         self.session = session
 
     async def get_by_id(self, order_id: uuid.UUID) -> Order | None:
-        row = await self.session.scalar(
-            select(OrderModel).where(OrderModel.id == order_id)
+        # Отдаём статус и строки из одного снимка PostgreSQL. Иначе между
+        # двумя SELECT обработчик резерва может изменить оба поля заказа.
+        result = await self.session.execute(
+            select(OrderModel, OrderLineModel)
+            .outerjoin(OrderLineModel, OrderLineModel.order_id == OrderModel.id)
+            .where(OrderModel.id == order_id)
+            .order_by(OrderLineModel.id.asc())
+            .execution_options(populate_existing=True)
         )
-        if row is None:
+        rows = result.tuples().all()
+        if not rows:
             return None
-        return await self._to_domain(row)
+        return self._to_domain(
+            rows[0][0], (line for _, line in rows if line is not None)
+        )
 
     async def get_locked_by_id(self, order_id: uuid.UUID) -> Order | None:
         row = await self.session.scalar(
@@ -42,7 +52,12 @@ class OrderRepository:
         )
         if row is None:
             return None
-        return await self._to_domain(row)
+        line_rows = await self.session.scalars(
+            select(OrderLineModel)
+            .where(OrderLineModel.order_id == row.id)
+            .order_by(OrderLineModel.id.asc())
+        )
+        return self._to_domain(row, line_rows)
 
     async def save(self, order: Order) -> None:
         existing_row = await self.session.scalar(
@@ -111,16 +126,8 @@ class OrderRepository:
             )
         )
 
-    async def _to_domain(self, row: OrderModel) -> Order:
-        line_rows = list(
-            (
-                await self.session.scalars(
-                    select(OrderLineModel)
-                    .where(OrderLineModel.order_id == row.id)
-                    .order_by(OrderLineModel.id.asc())
-                )
-            ).all()
-        )
+    @staticmethod
+    def _to_domain(row: OrderModel, line_rows: Iterable[OrderLineModel]) -> Order:
         return Order.reconstitute(
             row.id,
             user_id=row.user_id,
