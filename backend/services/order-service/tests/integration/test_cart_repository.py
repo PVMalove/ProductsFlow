@@ -222,6 +222,7 @@ async def test_alembic_upgrade_to_head_matches_orm_metadata_and_downgrade_revert
                 lambda conn: _run(_COMPLETED_ITEMS_REVISION, conn, "upgrade")
             )
             event_payload = await connection.scalar(select(outbox.c.payload))
+            assert event_payload is not None
             assert event_payload["items"] == [
                 {"product_id": str(sold_product), "quantity": 3}
             ]
