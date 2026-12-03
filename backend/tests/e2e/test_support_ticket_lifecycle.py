@@ -3,7 +3,11 @@ import uuid
 import httpx
 import pytest
 
-from tests.e2e.conftest import login_seeded_admin, register_and_login
+from tests.e2e.conftest import (
+    login_seeded_admin,
+    register_and_login,
+    wait_for_support_user,
+)
 
 
 @pytest.mark.asyncio
@@ -19,6 +23,8 @@ async def test_ticket_lifecycle_authorization_and_moderation_through_gateway(
     )
     owner_headers = {"Authorization": f"Bearer {owner_token}"}
     stranger_headers = {"Authorization": f"Bearer {stranger_token}"}
+    await wait_for_support_user(gateway_client, headers=owner_headers)
+    await wait_for_support_user(gateway_client, headers=stranger_headers)
 
     created = await gateway_client.post(
         "/api/v1/tickets",

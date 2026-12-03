@@ -6,6 +6,7 @@ import pytest
 from tests.e2e.conftest import (
     login_seeded_admin,
     register_and_login,
+    wait_for_support_user,
     wait_for_ticket_closed,
 )
 
@@ -19,6 +20,7 @@ async def test_self_delete_anonymizes_and_closes_the_users_ticket(
         gateway_client, email=f"e2e-deleted-user-{suffix}@example.test"
     )
     user_headers = {"Authorization": f"Bearer {user_token}"}
+    await wait_for_support_user(gateway_client, headers=user_headers)
 
     created = await gateway_client.post(
         "/api/v1/tickets",

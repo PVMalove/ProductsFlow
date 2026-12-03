@@ -94,6 +94,20 @@ async def _wait_for_response(
         delay = min(_MAX_RETRY_DELAY_SECONDS, delay * 2)
 
 
+async def wait_for_support_user(
+    client: httpx.AsyncClient, *, headers: dict[str, str]
+) -> None:
+    """Ждёт, пока Support применит событие о пользователе из Identity."""
+    await _wait_for_response(
+        client,
+        method="GET",
+        url="/api/v1/tickets",
+        expected_status=200,
+        retry_statuses=(401,),
+        headers=headers,
+    )
+
+
 async def wait_for_ticket_closed(
     client: httpx.AsyncClient, *, url: str, headers: dict[str, str]
 ) -> dict[str, object]:
@@ -174,13 +188,8 @@ async def gateway_client() -> AsyncIterator[httpx.AsyncClient]:
                 expected_status=200,
             )
             admin_token = await login_seeded_admin(client)
-            await _wait_for_response(
-                client,
-                method="GET",
-                url="/api/v1/tickets",
-                expected_status=200,
-                retry_statuses=(401,),
-                headers={"Authorization": f"Bearer {admin_token}"},
+            await wait_for_support_user(
+                client, headers={"Authorization": f"Bearer {admin_token}"}
             )
             yield client
     finally:
