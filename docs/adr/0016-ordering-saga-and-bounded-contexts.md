@@ -12,6 +12,13 @@ Checkout атомарно фиксирует versioned `Checkout Selection`; и�
 
 RabbitMQ разделён на durable topic exchanges: `productsflow.commands` содержит адресные versioned-команды Saga (`inventory.*.v1`, `payment.*.v1`) с одной очередью-владельцем, `productsflow.events` — versioned факты. Watchdog даёт до трёх минут на ответ каждого шага и запускает компенсацию по дедлайну. Для transient-ошибок применяется retry-лестница 5с → 30с → 2мин, после которой сообщение попадает в per-service DLQ с метрикой/alert и допускает ручной replay после устранения причины. После терминального результата `order-service` публикует `order.completed.v1`, `order.failed.v1`, `order.cancelled.v1` либо `order.expired.v1` с данными, разрешёнными политикой анонимизации.
 
+Order разворачивает отдельные процессы API, миграций, обработки результатов саги
+и публикации outbox. `order-worker` применяет входящие факты с inbox в одной
+транзакции. `order-outbox-worker` публикует зафиксированные команды и доменные
+события. Перед публикацией команд он объявляет durable очереди ответов, чтобы
+ответы сохранились и при остановленном `order-worker`. Оба процесса можно
+перезапускать независимо.
+
 Покупатель управляет только своей Cart, запускает checkout, читает/листает только собственные Order и отменяет только `PENDING`; admin имеет read-only поиск и просмотр. `order-service` сохраняет неизменяемую техническую историю переходов Saga и попыток команд с correlation/causation/trace IDs, но раскрывает покупателю только статус и допустимые причины. При `user.deleted.v1` `customer_id` в Order становится `NULL`, записывается `anonymized_at`; имя, email, адрес и иной PII не хранятся, а внешние события не содержат идентификатора пользователя. Адреса, контакты и доставка принадлежат будущему fulfillment-контексту, не `order-service`.
 
 Test PSP детерминированно принимает тестовые payment method/token сценарии `success`, `decline`, `timeout`, `unknown_capture` только в demo/test-конфигурации и сохраняет операцию по idempotency key для проверки reconciliation. Inventory подписывается на жизненный цикл Product и создаёт для нового товара нулевой Available Stock; admin изменяет остаток только отдельными аудитируемыми командами/API, а demo явно сидирует данные. Catalog не владеет количеством. В v1 один `Inventory Pool` на продукт. `Checkout Quote` возвращает `discount_amount = 0`, а Catalog остаётся источником unit price; поля скидки сохранены в коммерческом снимке для будущей pricing-модели.

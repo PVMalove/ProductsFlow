@@ -9,12 +9,12 @@ import uuid
 import pytest
 
 from api.workers.commands.payment_event_handler import (
-    PAYMENT_EVENT_TYPES,
     parse_authorization_result,
     parse_capture_result,
     parse_voided_order_id,
 )
 from domain.entities.order import AuthorizationOutcome
+from infrastructure.amqp.reply_topology import PAYMENT_EVENT_TYPES
 
 
 def _body(*, order_id: uuid.UUID, authorization_id: uuid.UUID) -> bytes:

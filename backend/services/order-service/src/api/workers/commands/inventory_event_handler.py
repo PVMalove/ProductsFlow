@@ -38,6 +38,12 @@ from application.commands.apply_reservation_result import (
     ApplyReservationResultCommandHandler,
 )
 from domain.entities.order import ReleaseReason
+from infrastructure.amqp.reply_topology import (
+    ALLOCATED_EVENT_TYPE,
+    INVENTORY_EVENT_TYPES,
+    RELEASED_EVENT_TYPE,
+    RESERVED_EVENT_TYPE,
+)
 from infrastructure.db.cart_repository import CartRepository
 from infrastructure.db.order_repository import OrderRepository
 from infrastructure.db.saga_command_outbox_repository import (
@@ -45,11 +51,6 @@ from infrastructure.db.saga_command_outbox_repository import (
 )
 
 logger = logging.getLogger(__name__)
-
-RESERVED_EVENT_TYPE = "inventory.reserved.v1"
-RELEASED_EVENT_TYPE = "inventory.released.v1"
-ALLOCATED_EVENT_TYPE = "inventory.allocated.v1"
-QUEUE_NAME = "order.inventory-events"
 
 
 def _event_type(message: AbstractIncomingMessage) -> str:
@@ -161,14 +162,11 @@ def _route_allocated(body: bytes, _payment_method_token: str) -> ParsedEvent:
     return ParsedEvent(command.order_id, apply)
 
 
-# Единственная точка диспетчеризации фактов inventory по типу события (issue
-# #376, R6): новый факт — одна запись здесь, привязка очереди выводится из неё.
 _ROUTES: dict[str, Callable[[bytes, str], ParsedEvent]] = {
     RESERVED_EVENT_TYPE: _route_reserved,
     RELEASED_EVENT_TYPE: _route_released,
     ALLOCATED_EVENT_TYPE: _route_allocated,
 }
-INVENTORY_EVENT_TYPES = tuple(_ROUTES)
 
 
 async def handle_inventory_event(

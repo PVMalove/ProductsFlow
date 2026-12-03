@@ -37,6 +37,14 @@ from application.commands.apply_capture_result import (
 )
 from core.clock import utc_now
 from domain.entities.order import AuthorizationOutcome
+from infrastructure.amqp.reply_topology import (
+    AUTHORIZATION_TIMED_OUT_EVENT_TYPE,
+    AUTHORIZED_EVENT_TYPE,
+    CAPTURED_EVENT_TYPE,
+    DECLINED_EVENT_TYPE,
+    PAYMENT_EVENT_TYPES,
+    VOIDED_EVENT_TYPE,
+)
 from infrastructure.db.order_repository import OrderRepository
 from infrastructure.db.saga_command_outbox_repository import (
     SagaCommandOutboxRepository,
@@ -44,14 +52,11 @@ from infrastructure.db.saga_command_outbox_repository import (
 
 logger = logging.getLogger(__name__)
 
-QUEUE_NAME = "order.payment-events"
 AUTHORIZATION_OUTCOME_BY_EVENT_TYPE: dict[str, AuthorizationOutcome] = {
-    "payment.authorized.v1": AuthorizationOutcome.AUTHORIZED,
-    "payment.authorization_declined.v1": AuthorizationOutcome.DECLINED,
-    "payment.authorization_timed_out.v1": AuthorizationOutcome.TIMED_OUT,
+    AUTHORIZED_EVENT_TYPE: AuthorizationOutcome.AUTHORIZED,
+    DECLINED_EVENT_TYPE: AuthorizationOutcome.DECLINED,
+    AUTHORIZATION_TIMED_OUT_EVENT_TYPE: AuthorizationOutcome.TIMED_OUT,
 }
-CAPTURED_EVENT_TYPE = "payment.captured.v1"
-VOIDED_EVENT_TYPE = "payment.voided.v1"
 
 
 def _event_type(message: AbstractIncomingMessage) -> str:
@@ -161,8 +166,6 @@ def _route_voided(body: bytes) -> ParsedEvent:
     return ParsedEvent(order_id, apply)
 
 
-# Единственная точка диспетчеризации фактов payment по типу события (issue
-# #376, R6): новый факт — одна запись здесь, привязка очереди выводится из неё.
 _ROUTES: dict[str, Callable[[bytes], ParsedEvent]] = {
     **{
         event_type: partial(_route_authorization_result, event_type)
@@ -171,8 +174,6 @@ _ROUTES: dict[str, Callable[[bytes], ParsedEvent]] = {
     CAPTURED_EVENT_TYPE: _route_captured,
     VOIDED_EVENT_TYPE: _route_voided,
 }
-# Все факты payment, которые order-worker привязывает к своей очереди.
-PAYMENT_EVENT_TYPES = tuple(_ROUTES)
 
 
 async def handle_payment_event(

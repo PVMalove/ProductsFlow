@@ -650,9 +650,7 @@ services:
 
   order-worker:
     restart: unless-stopped
-    # inventory.reserved.v1 event-consumer + reservation_outbox drain/publish
-    # loop for inventory.reserve.v1 (issue #372, D6/D7/D8) — order-service's
-    # first AMQP-connected process (mirrors inventory-worker's wiring).
+    stop_signal: SIGINT
     build:
       context: .
       dockerfile: services/order-service/Dockerfile
@@ -664,6 +662,27 @@ services:
     depends_on:
       order-bootstrap:
         condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - backend-network
+
+  order-outbox-worker:
+    restart: unless-stopped
+    stop_signal: SIGINT
+    build:
+      context: .
+      dockerfile: services/order-service/Dockerfile
+    command: ["python", "-m", "api.workers.outbox_worker"]
+    environment:
+      APP_ENV: ${APP_ENV}
+      ORDER_DATABASE_URL: ${ORDER_DATABASE_URL}
+      ORDER_AMQP_URL: ${ORDER_AMQP_URL}
+    depends_on:
+      order-bootstrap:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
     networks:
       - backend-network
 
