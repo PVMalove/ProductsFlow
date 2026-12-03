@@ -113,7 +113,6 @@ demo: setup ## setup + сид каждого сервиса (супер-адми
 	docker compose run --rm --no-deps identity-bootstrap python -m api.bootstrap
 	docker compose run --rm --no-deps catalog-bootstrap python -m api.bootstrap
 	docker compose run --rm --no-deps support-bootstrap python -m api.bootstrap
-	docker compose run --rm --no-deps inventory-bootstrap python -m api.bootstrap
 
 help: ## Показать список команд с описанием
 	@python -c "import re, sys; print('Доступные команды:'); lines = open(sys.argv[1], encoding='utf-8').readlines(); matches = [re.match(r'^([a-zA-Z0-9_-]+):.*?## (.*)$$', line) for line in lines]; [print(f'  {m.group(1):<16} - {m.group(2)}') for m in matches if m]" $(MAKEFILE_LIST)

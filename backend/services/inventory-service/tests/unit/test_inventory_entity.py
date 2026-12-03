@@ -4,8 +4,8 @@ API-границе (issue #367, риск 3)."""
 
 import uuid
 
-from domain.entities.inventory import Inventory
-from domain.events.inventory_domain_event import InventoryAdjusted
+from core.domain.entities.inventory import Inventory
+from core.domain.events.inventory_domain_event import InventoryAdjusted
 
 
 def test_create_zero_starts_at_zero_quantity_with_product_id_as_identity() -> None:

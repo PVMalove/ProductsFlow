@@ -7,14 +7,14 @@ try_create conflicts AFTER partitioning (Risk 6) is compensated."""
 import uuid
 from datetime import UTC, datetime
 
-from application.commands.reserve_inventory_lines import (
+from core.application.commands.reserve_inventory_lines import (
     ReservationLineRequest,
     ReserveInventoryLinesCommand,
     ReserveInventoryLinesCommandHandler,
 )
-from domain.entities.inventory import Inventory
-from domain.entities.reservation import ReservationLineStatus
-from domain.reservation_status import ReservationStatus
+from core.domain.entities.inventory import Inventory
+from core.domain.entities.reservation import ReservationLineStatus
+from core.domain.reservation_status import ReservationStatus
 from tests.unit.fake_inventory_repository import FakeInventoryRepository
 from tests.unit.fake_reservation_repository import FakeReservationRepository
 

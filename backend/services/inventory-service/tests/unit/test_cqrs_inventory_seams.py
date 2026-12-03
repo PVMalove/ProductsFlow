@@ -3,7 +3,7 @@ catalog's test_cqrs_catalog_seams.py) — ловит забытую регист
 handler'а. Inventory не несёт query-side use case'ов в #367 (нет публичного
 read-эндпоинта, см. архитектурный бриф — «Selected option — API»)."""
 
-from application.commands import (
+from core.application.commands import (
     AdjustInventoryStockCommand,
     AdjustInventoryStockCommandHandler,
 )

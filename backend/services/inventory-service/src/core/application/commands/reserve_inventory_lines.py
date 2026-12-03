@@ -10,12 +10,12 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime
 
-from domain.entities.reservation import (
+from core.domain.entities.reservation import (
     Reservation,
     ReservationLine,
     ReservationLineStatus,
 )
-from domain.repositories import InventoryRepository, ReservationRepository
+from core.domain.repositories import InventoryRepository, ReservationRepository
 
 
 @dataclass(frozen=True)

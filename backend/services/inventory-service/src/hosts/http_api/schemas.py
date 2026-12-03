@@ -3,7 +3,7 @@ import uuid
 from kernel_platform.security import Actor
 from pydantic import BaseModel
 
-from application.commands import AdjustInventoryStockCommand
+from core.application.commands import AdjustInventoryStockCommand
 
 
 class InventoryAdjustmentRequest(BaseModel):

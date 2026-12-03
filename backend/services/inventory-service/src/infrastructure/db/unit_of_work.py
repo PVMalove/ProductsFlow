@@ -3,8 +3,8 @@
 from kernel_platform.unit_of_work import SqlAlchemyUnitOfWork
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from domain.repositories import InventoryRepository
-from domain.unit_of_work import InventoryUnitOfWork
+from core.domain.repositories import InventoryRepository
+from core.domain.unit_of_work import InventoryUnitOfWork
 from infrastructure.db.inventory_repository import (
     InventoryRepository as SqlInventoryRepository,
 )

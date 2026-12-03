@@ -10,8 +10,8 @@ import uuid
 from dataclasses import dataclass
 from typing import Literal
 
-from domain.entities.reservation import ReservationLineStatus
-from domain.repositories import InventoryRepository, ReservationRepository
+from core.domain.entities.reservation import ReservationLineStatus
+from core.domain.repositories import InventoryRepository, ReservationRepository
 
 ReleaseReason = Literal["manual", "expired"]
 

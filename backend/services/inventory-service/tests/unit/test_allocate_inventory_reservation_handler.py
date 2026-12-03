@@ -11,16 +11,16 @@
 import uuid
 from datetime import UTC, datetime
 
-from application.commands.allocate_inventory_reservation import (
+from core.application.commands.allocate_inventory_reservation import (
     AllocateInventoryReservationCommand,
     AllocateInventoryReservationCommandHandler,
 )
-from domain.entities.reservation import (
+from core.domain.entities.reservation import (
     Reservation,
     ReservationLine,
     ReservationLineStatus,
 )
-from domain.reservation_status import ReservationStatus
+from core.domain.reservation_status import ReservationStatus
 from tests.unit.fake_reservation_repository import FakeReservationRepository
 
 NOW = datetime(2026, 9, 12, 12, 0, tzinfo=UTC)

@@ -14,11 +14,11 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
-from application.commands.allocate_inventory_reservation import (
+from core.application.commands.allocate_inventory_reservation import (
     AllocateInventoryReservationCommand,
     AllocateInventoryReservationCommandHandler,
 )
-from application.commands.release_inventory_reservation import (
+from core.application.commands.release_inventory_reservation import (
     ReleaseInventoryReservationCommand,
     ReleaseInventoryReservationCommandHandler,
 )

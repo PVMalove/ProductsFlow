@@ -2,9 +2,9 @@ from typing import Annotated
 
 from fastapi import Depends
 
-from application.commands import AdjustInventoryStockCommandHandler
-from domain.unit_of_work import InventoryUnitOfWork
-from infrastructure.db.session import DbSessionDI
+from core.application.commands import AdjustInventoryStockCommandHandler
+from core.domain.unit_of_work import InventoryUnitOfWork
+from hosts.http_api.session import DbSessionDI
 from infrastructure.db.unit_of_work import SqlInventoryUnitOfWork
 
 

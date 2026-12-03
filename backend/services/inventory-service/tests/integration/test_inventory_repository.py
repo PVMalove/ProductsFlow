@@ -15,12 +15,12 @@ from alembic.operations import Operations
 from sqlalchemy import Connection, inspect, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
-from domain.entities.reservation import (
+from core.domain.entities.reservation import (
     Reservation,
     ReservationLine,
     ReservationLineStatus,
 )
-from domain.reservation_status import ReservationStatus
+from core.domain.reservation_status import ReservationStatus
 from infrastructure.db import audit as _audit  # noqa: F401
 from infrastructure.db.entity_configurations import models as _models
 from infrastructure.db.inventory_repository import InventoryRepository

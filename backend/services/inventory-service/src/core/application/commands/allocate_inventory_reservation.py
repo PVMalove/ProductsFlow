@@ -10,7 +10,7 @@ message-driven use case, тот же приём, что `release_inventory_reser
 import uuid
 from dataclasses import dataclass
 
-from domain.repositories import ReservationRepository
+from core.domain.repositories import ReservationRepository
 
 
 @dataclass(frozen=True)

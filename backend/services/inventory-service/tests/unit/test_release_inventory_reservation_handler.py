@@ -6,17 +6,17 @@ legitimate redelivery must not go to the DLQ)."""
 import uuid
 from datetime import UTC, datetime
 
-from application.commands.release_inventory_reservation import (
+from core.application.commands.release_inventory_reservation import (
     ReleaseInventoryReservationCommand,
     ReleaseInventoryReservationCommandHandler,
 )
-from domain.entities.inventory import Inventory
-from domain.entities.reservation import (
+from core.domain.entities.inventory import Inventory
+from core.domain.entities.reservation import (
     Reservation,
     ReservationLine,
     ReservationLineStatus,
 )
-from domain.reservation_status import ReservationStatus
+from core.domain.reservation_status import ReservationStatus
 from tests.unit.fake_inventory_repository import FakeInventoryRepository
 from tests.unit.fake_reservation_repository import FakeReservationRepository
 

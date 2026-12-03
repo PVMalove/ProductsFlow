@@ -429,20 +429,11 @@ services:
       - backend-network
 
   inventory-bootstrap:
-    # One-off bootstrap step (ADR 0001, issue #367): alembic upgrade head,
-    # then a DB connectivity check — inventory has no seed stage of its own;
-    # demo data appears organically once inventory-worker projects the
-    # already-seeded catalog's product.created.v2 events (see inventory-worker
-    # in `make demo`, Makefile).
+    # Applies Inventory migrations and checks connectivity before starting hosts.
     build:
       context: .
       dockerfile: services/inventory-service/Dockerfile
-    command:
-      [
-        "sh",
-        "-c",
-        "alembic -c infrastructure/db/alembic.ini upgrade head && python -m api.bootstrap",
-      ]
+      target: migrator
     environment:
       APP_ENV: ${APP_ENV}
       INVENTORY_DATABASE_URL: ${INVENTORY_DATABASE_URL}
@@ -457,6 +448,7 @@ services:
     build:
       context: .
       dockerfile: services/inventory-service/Dockerfile
+      target: http_api
     environment:
       APP_ENV: ${APP_ENV}
       INVENTORY_DATABASE_URL: ${INVENTORY_DATABASE_URL}
@@ -469,6 +461,7 @@ services:
 
   inventory-worker:
     restart: unless-stopped
+    stop_signal: SIGINT
     # Product-lifecycle consumer (ADR 0016, issue #367) — idempotently
     # creates a zero-stock Inventory row per product.created.v2. Depends on
     # inventory-bootstrap (not just inventory-db): unlike catalog-worker,
@@ -476,7 +469,7 @@ services:
     build:
       context: .
       dockerfile: services/inventory-service/Dockerfile
-    command: ["python", "-m", "api.workers.worker"]
+      target: saga_worker
     environment:
       APP_ENV: ${APP_ENV}
       INVENTORY_DATABASE_URL: ${INVENTORY_DATABASE_URL}
@@ -484,22 +477,25 @@ services:
     depends_on:
       inventory-bootstrap:
         condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
     networks:
       - backend-network
 
   inventory-outbox-worker:
     restart: unless-stopped
+    stop_signal: SIGINT
     build:
       context: .
       dockerfile: services/inventory-service/Dockerfile
-    command: ["python", "-m", "api.workers.outbox_worker"]
+      target: outbox_worker
     environment:
       APP_ENV: ${APP_ENV}
       INVENTORY_DATABASE_URL: ${INVENTORY_DATABASE_URL}
       INVENTORY_AMQP_URL: ${INVENTORY_AMQP_URL}
     depends_on:
-      inventory-db:
-        condition: service_healthy
+      inventory-bootstrap:
+        condition: service_completed_successfully
       rabbitmq:
         condition: service_healthy
     networks:

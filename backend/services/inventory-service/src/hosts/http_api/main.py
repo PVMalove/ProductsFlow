@@ -15,10 +15,10 @@ from observability.tracing import (
     instrument_sqlalchemy,
 )
 
-from api.http.endpoints.inventory import router as inventory_router
-from application.errors import ApplicationError
-from core.settings import settings
-from infrastructure.db.session import build_sessionmaker
+from core.application.errors import ApplicationError
+from hosts.http_api.endpoints.inventory import router as inventory_router
+from hosts.http_api.session import build_sessionmaker
+from settings import settings
 
 configure_logging(settings.app_env, "inventory-service")
 

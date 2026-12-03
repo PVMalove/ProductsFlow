@@ -9,13 +9,13 @@ from kernel_domain import PRIVATE_MARKER
 from kernel_domain.entity import Entity
 from kernel_domain.result import Result
 
-from domain.errors import InventoryErrors
-from domain.events.reservation_domain_event import (
+from core.domain.errors import InventoryErrors
+from core.domain.events.reservation_domain_event import (
     InventoryAllocated,
     InventoryReleased,
     InventoryReserved,
 )
-from domain.reservation_status import ReservationStatus
+from core.domain.reservation_status import ReservationStatus
 
 _LIVE_RESERVATION_STATUSES = frozenset(
     {ReservationStatus.ACTIVE, ReservationStatus.ALLOCATED}

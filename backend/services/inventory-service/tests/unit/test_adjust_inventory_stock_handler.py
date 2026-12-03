@@ -7,12 +7,12 @@ import uuid
 from kernel_domain.result import Result
 from kernel_platform.security import Actor, ActorRole
 
-from application.commands import (
+from contracts.inventory import InventoryView
+from core.application.commands import (
     AdjustInventoryStockCommand,
     AdjustInventoryStockCommandHandler,
 )
-from contracts.inventory import InventoryView
-from domain.entities.inventory import Inventory
+from core.domain.entities.inventory import Inventory
 from tests.unit.fake_inventory_unit_of_work import FakeInventoryUnitOfWork
 
 PRODUCT_ID = uuid.uuid4()

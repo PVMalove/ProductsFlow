@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from application.commands.release_inventory_reservation import (
+from core.application.commands.release_inventory_reservation import (
     ReleaseInventoryReservationCommand,
     ReleaseInventoryReservationCommandHandler,
 )

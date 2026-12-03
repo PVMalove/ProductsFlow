@@ -4,8 +4,8 @@ from typing import Protocol, runtime_checkable
 
 from kernel_domain.result import Result
 
-from domain.entities.inventory import Inventory
-from domain.entities.reservation import Reservation
+from core.domain.entities.inventory import Inventory
+from core.domain.entities.reservation import Reservation
 
 
 @runtime_checkable
