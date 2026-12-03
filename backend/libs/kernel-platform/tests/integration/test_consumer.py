@@ -18,9 +18,6 @@ from kernel_platform.outbox.settings import EVENTS_EXCHANGE_NAME
 from kernel_platform.outbox.trace_context import serialize_trace_context
 from kernel_platform.topology import declare_topology
 
-# amqp_connection/channel/events_exchange_exists (conftest.py) —
-# module/session-scoped, привязаны к session-scoped event loop; см.
-# test_topology.py.
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
 SERVICE_NAME = "kernel-consumer-test"
