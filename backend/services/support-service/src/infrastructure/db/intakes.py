@@ -2,7 +2,7 @@ import asyncio
 import hashlib
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from uuid import UUID, uuid4
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
@@ -27,6 +27,7 @@ class Claim:
     lease: UUID
     is_voice: bool
     body: str | None
+    telegram_file_id: str | None
     attempts: int
 
 
@@ -78,6 +79,28 @@ async def accept(
     return row
 
 
+async def accept_telegram_voice(
+    session: AsyncSession, *, user_id: UUID, update_id: int, file_id: str
+) -> None:
+    key = uuid5(NAMESPACE_URL, f"productsflow:telegram-voice:{update_id}")
+    await session.execute(
+        insert(IntakeRow)
+        .values(
+            id=uuid4(),
+            user_id=user_id,
+            request_key=key,
+            fingerprint=hashlib.sha256(file_id.encode()).hexdigest(),
+            subject="Голосовое обращение из Telegram",
+            is_voice=True,
+            status="queued",
+            telegram_file_id=file_id,
+        )
+        .on_conflict_do_nothing(
+            index_elements=[IntakeRow.user_id, IntakeRow.request_key]
+        )
+    )
+
+
 async def claim(sessions: async_sessionmaker[AsyncSession]) -> Claim | None:
     async with sessions.begin() as session:
         row = await session.scalar(
@@ -97,7 +120,9 @@ async def claim(sessions: async_sessionmaker[AsyncSession]) -> Claim | None:
         row.status = "processing"
         row.attempts += 1
         row.next_attempt_at = _now() + timedelta(seconds=180)
-        return Claim(row.id, lease, row.is_voice, row.body, row.attempts)
+        return Claim(
+            row.id, lease, row.is_voice, row.body, row.telegram_file_id, row.attempts
+        )
 
 
 async def finish(
@@ -142,7 +167,8 @@ async def finish(
                 row.ticket_id = ticket.value.id.value
                 row.status = "created"
         row.body = None
-        row.cleanup_pending = row.is_voice
+        row.cleanup_pending = row.is_voice and row.telegram_file_id is None
+        row.telegram_file_id = None
         row.next_attempt_at = _now()
         return row.ticket_id is not None
 

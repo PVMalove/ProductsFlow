@@ -14,6 +14,7 @@ from infrastructure.db.entity_configurations.models import (
     TelegramLinkRow,
     TelegramUpdateRow,
 )
+from infrastructure.db.intakes import accept_telegram_voice
 from infrastructure.db.ticket_repository import TicketRepository
 from infrastructure.db.user_projection import UserProjectionRow
 
@@ -37,14 +38,22 @@ async def issue_grant(session: AsyncSession, user_id: UUID) -> str:
 
 
 async def accept_update(
-    session: AsyncSession, update_id: int, chat_id: int, body: str
+    session: AsyncSession,
+    update_id: int,
+    chat_id: int,
+    *,
+    body: str | None = None,
+    voice_file_id: str | None = None,
 ) -> None:
-    command, _, code = body.partition(" ")
-    if command == "/start":
-        body = f"/start {_digest(code.strip())}"
+    if body is not None:
+        command, _, code = body.partition(" ")
+        if command == "/start":
+            body = f"/start {_digest(code.strip())}"
     await session.execute(
         insert(TelegramUpdateRow)
-        .values(update_id=update_id, chat_id=chat_id, body=body)
+        .values(
+            update_id=update_id, chat_id=chat_id, body=body, voice_file_id=voice_file_id
+        )
         .on_conflict_do_nothing(index_elements=[TelegramUpdateRow.update_id])
     )
 
@@ -93,16 +102,11 @@ async def _apply(session: AsyncSession, chat: int, body: str) -> bool:
         return False
     if command.startswith("/"):
         return False
-    link = await session.scalar(
-        select(TelegramLinkRow).where(
-            TelegramLinkRow.chat_id == chat,
-            TelegramLinkRow.expires_at > func.now(),
-        )
-    )
-    if link is None or not await _active(session, link.user_id):
+    user_id = await _bound_user(session, chat)
+    if user_id is None:
         return False
     ticket = Ticket.create(
-        author_id=link.user_id,
+        author_id=user_id,
         subject="Обращение из Telegram",
         first_message=body,
     )
@@ -110,6 +114,18 @@ async def _apply(session: AsyncSession, chat: int, body: str) -> bool:
         return False
     await TicketRepository(session).create(ticket.value)
     return True
+
+
+async def _bound_user(session: AsyncSession, chat: int) -> UUID | None:
+    link = await session.scalar(
+        select(TelegramLinkRow).where(
+            TelegramLinkRow.chat_id == chat,
+            TelegramLinkRow.expires_at > func.now(),
+        )
+    )
+    if link is None or not await _active(session, link.user_id):
+        return None
+    return link.user_id
 
 
 async def process_update(
@@ -136,6 +152,16 @@ async def process_update(
         changed = bool(
             update.body and await _apply(session, update.chat_id, update.body)
         )
+        if update.voice_file_id is not None:
+            user_id = await _bound_user(session, update.chat_id)
+            if user_id is not None:
+                await accept_telegram_voice(
+                    session,
+                    user_id=user_id,
+                    update_id=update.update_id,
+                    file_id=update.voice_file_id,
+                )
+        update.voice_file_id = None
         update.body = None
         update.processed_at = datetime.now(UTC)
         return True, changed

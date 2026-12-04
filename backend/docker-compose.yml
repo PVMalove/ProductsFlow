@@ -541,9 +541,11 @@ services:
       SUPPORT_DATABASE_URL: ${SUPPORT_DATABASE_URL}
       SUPPORT_REDIS_URL: ${SUPPORT_REDIS_URL:-}
       SUPPORT_BOARD_CHANNEL: ${SUPPORT_BOARD_CHANNEL:-productsflow:support:board}
+      SUPPORT_TELEGRAM_BOT_TOKEN_FILE: ${SUPPORT_TELEGRAM_BOT_TOKEN_FILE:-}
       SUPPORT_WHISPER_URL: ${SUPPORT_WHISPER_URL:-http://support-whisper:8090}
     volumes:
       - ${SUPPORT_AUDIO_S3_SECRET_DIR:-./secrets/support-audio}:/run/support-audio:ro
+      - ${SUPPORT_TELEGRAM_SECRET_DIR:-./secrets/support-telegram}:/run/support-telegram:ro
     depends_on:
       support-bootstrap:
         condition: service_completed_successfully

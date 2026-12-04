@@ -100,6 +100,7 @@ class TicketRepository:
                 subject="Удалено",
                 body=None,
                 status="failed",
+                telegram_file_id=None,
                 failure_code="author_inactive",
                 cleanup_pending=True,
                 next_attempt_at=func.now(),

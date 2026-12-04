@@ -1,17 +1,21 @@
 import hmac
 import json
+import re
+from typing import TypeGuard
 
 from fastapi import APIRouter, Request, Response
 from kernel_platform.http.errors import ApiError
 
 from hosts.http_api.auth import RequiredActor
 from hosts.http_api.session import DbSessionDI
+from infrastructure.audio.storage import MAX_AUDIO_BYTES
 from infrastructure.db.telegram import accept_update, issue_grant
 
 router = APIRouter(prefix="/api/v1/support/telegram")
 _MAX_BODY = 64 * 1024
 _SECRET_HEADER = "x-telegram-bot-api-secret-token"
 _MAX_ID = 2**63 - 1
+_FILE_ID = re.compile(r"[A-Za-z0-9_-]{1,256}")
 
 
 def _secret(request: Request) -> str:
@@ -25,7 +29,7 @@ def _secret(request: Request) -> str:
     return secret
 
 
-def _valid_id(value: object) -> bool:
+def _valid_id(value: object) -> TypeGuard[int]:
     return type(value) is int and 0 < value <= _MAX_ID
 
 
@@ -86,20 +90,46 @@ async def telegram_webhook(
     update_id = update["update_id"]
     message = update.get("message")
     if isinstance(message, dict):
-        chat, sender, body = (
-            message.get("chat"),
-            message.get("from"),
-            message.get("text"),
-        )
+        chat, sender = message.get("chat"), message.get("from")
         if (
             isinstance(chat, dict)
             and chat.get("type") == "private"
             and _valid_id(chat.get("id"))
             and isinstance(sender, dict)
             and sender.get("id") == chat["id"]
-            and isinstance(body, str)
-            and 0 < len(body.strip()) <= 10_000
         ):
-            await accept_update(session, update_id, chat["id"], body.strip())
-            await session.commit()
+            body = message.get("text")
+            if (
+                isinstance(body, str)
+                and "\x00" not in body
+                and 0 < len(body.strip()) <= 10_000
+            ):
+                await accept_update(session, update_id, chat["id"], body=body.strip())
+                await session.commit()
+            else:
+                file_id = _voice_id(message.get("voice"))
+                if file_id is not None:
+                    await accept_update(
+                        session, update_id, chat["id"], voice_file_id=file_id
+                    )
+                    await session.commit()
     return {"status": "accepted", "update_id": update_id}
+
+
+def _voice_id(value: object) -> str | None:
+    if not isinstance(value, dict):
+        return None
+    duration, size, file_id = (
+        value.get("duration"),
+        value.get("file_size"),
+        value.get("file_id"),
+    )
+    if (
+        not _valid_id(duration)
+        or duration > 120
+        or (size is not None and (not _valid_id(size) or size > MAX_AUDIO_BYTES))
+        or not isinstance(file_id, str)
+        or not _FILE_ID.fullmatch(file_id)
+    ):
+        return None
+    return file_id

@@ -528,7 +528,16 @@ async def test_telegram_webhook_persists_authenticated_private_text_once(
                 )
                 assert grant is not None and grant.code_hash != code
 
-        for _ in range(4):
+            voice = update(4, "unused")
+            del voice["message"]["text"]
+            voice["message"]["voice"] = {"file_id": "voice_ref_1", "duration": 3}
+            for _ in range(2):
+                queued = await client.post(
+                    path + "/webhook", json=voice, headers=headers
+                )
+                assert queued.status_code == 200
+
+        for _ in range(5):
             processed, _ = await process_update(sessions)
             assert processed
         assert await process_update(sessions) == (False, False)
@@ -544,6 +553,14 @@ async def test_telegram_webhook_persists_authenticated_private_text_once(
             link = await session.get(TelegramLinkRow, chat)
             assert link is not None and link.user_id == user_id
             assert await session.get(TelegramLinkRow, chat + 1) is None
+            voice_intake = await session.scalar(
+                select(IntakeRow).where(IntakeRow.user_id == user_id)
+            )
+            assert (
+                voice_intake is not None
+                and voice_intake.telegram_file_id == "voice_ref_1"
+            )
+            assert voice_intake.status == "queued"
             stored = await session.get(TelegramUpdateRow, first + 1)
             assert (
                 stored is not None
@@ -552,9 +569,10 @@ async def test_telegram_webhook_persists_authenticated_private_text_once(
             )
     finally:
         async with sessions.begin() as session:
+            await session.execute(delete(IntakeRow).where(IntakeRow.user_id == user_id))
             await session.execute(
                 delete(TelegramUpdateRow).where(
-                    TelegramUpdateRow.update_id.between(first, first + 3)
+                    TelegramUpdateRow.update_id.between(first, first + 4)
                 )
             )
             await session.execute(

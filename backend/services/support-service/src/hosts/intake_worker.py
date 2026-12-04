@@ -1,6 +1,7 @@
 import asyncio
 import logging
 from contextlib import AsyncExitStack
+from pathlib import Path
 from time import monotonic
 
 import httpx
@@ -10,6 +11,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from infrastructure.audio.storage import AudioStorageError, configured_audio_storage
+from infrastructure.audio.telegram import TelegramAudio, TelegramAudioError
 from infrastructure.audio.transcription import TranscriptionUnavailable, Whisper
 from infrastructure.board_signals import BoardSignals
 from infrastructure.db.engine import build_engine
@@ -37,6 +39,17 @@ async def main() -> None:
             httpx.AsyncClient(base_url=settings.support_whisper_url, timeout=140)
         )
         whisper = Whisper(http)
+        telegram = None
+        if settings.support_telegram_bot_token_file:
+            # Telegram authenticates using a token in the URL.
+            logging.getLogger("httpx").setLevel(logging.WARNING)
+            telegram_http = await resources.enter_async_context(
+                httpx.AsyncClient(timeout=15)
+            )
+            telegram = TelegramAudio(
+                telegram_http,
+                Path(settings.support_telegram_bot_token_file).read_text().strip(),
+            )
         next_expiry = 0.0
         while True:
             try:
@@ -60,13 +73,24 @@ async def main() -> None:
                     retry = True
                 elif work.is_voice:
                     try:
-                        if storage is None or not settings.support_whisper_url:
+                        if not settings.support_whisper_url:
                             raise TranscriptionUnavailable
                         async with asyncio.timeout(150):
-                            transcript = await whisper.transcribe(
-                                await storage.get(work.intake_id)
-                            )
-                    except AudioStorageError, TranscriptionUnavailable, TimeoutError:
+                            if work.telegram_file_id:
+                                if telegram is None:
+                                    raise TelegramAudioError
+                                audio = await telegram.get(work.telegram_file_id)
+                            elif storage is not None:
+                                audio = await storage.get(work.intake_id)
+                            else:
+                                raise AudioStorageError
+                            transcript = await whisper.transcribe(audio)
+                    except (
+                        AudioStorageError,
+                        TelegramAudioError,
+                        TranscriptionUnavailable,
+                        TimeoutError,
+                    ):
                         retry = True
                 if (
                     await finish(sessions, work, transcript, retry=retry)

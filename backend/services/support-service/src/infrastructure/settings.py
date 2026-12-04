@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     support_audio_s3_secret_file: str = ""
     support_whisper_url: str = ""
     support_telegram_webhook_secret_file: str = ""
+    support_telegram_bot_token_file: str = ""
     support_board_channel: str = "productsflow:support:board"
     support_read_database_url: str = ""
     support_amqp_url: str = "amqp://guest:guest@localhost:5672/"

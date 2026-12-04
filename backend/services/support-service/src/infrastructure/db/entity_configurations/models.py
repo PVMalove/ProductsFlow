@@ -121,6 +121,7 @@ class TelegramUpdateRow(Base):
         BigInteger, primary_key=True, autoincrement=False
     )
     chat_id: Mapped[int] = mapped_column(BigInteger)
+    voice_file_id: Mapped[str | None] = mapped_column(String(256))
     body: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
@@ -148,6 +149,7 @@ class IntakeRow(Base):
     subject: Mapped[str] = mapped_column(String(200))
     body: Mapped[str | None] = mapped_column(Text)
     is_voice: Mapped[bool] = mapped_column(Boolean)
+    telegram_file_id: Mapped[str | None] = mapped_column(String(256))
     status: Mapped[str] = mapped_column(String(20))
     ticket_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     failure_code: Mapped[str | None] = mapped_column(String(40))
