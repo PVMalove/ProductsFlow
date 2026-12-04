@@ -51,6 +51,7 @@ services:
       target: http_api
     environment:
       APP_ENV: ${APP_ENV}
+      IDENTITY_OWNER_BARRIER_KEY_FILE: ${IDENTITY_OWNER_BARRIER_KEY_FILE:-}
       IDENTITY_DATABASE_URL: ${IDENTITY_DATABASE_URL}
       IDENTITY_JWT_PRIVATE_KEY_PATH: ${IDENTITY_JWT_PRIVATE_KEY_PATH}
       IDENTITY_ACCESS_TOKEN_TTL_HOURS: ${IDENTITY_ACCESS_TOKEN_TTL_HOURS}
@@ -115,8 +116,11 @@ services:
       target: outbox_worker
     environment:
       APP_ENV: ${APP_ENV}
+      IDENTITY_OWNER_BARRIER_KEY_FILE: ${IDENTITY_OWNER_BARRIER_KEY_FILE:-}
       IDENTITY_DATABASE_URL: ${IDENTITY_DATABASE_URL}
       IDENTITY_AMQP_URL: ${IDENTITY_AMQP_URL}
+    volumes:
+      - ${IDENTITY_OWNER_BARRIER_KEY_DIR:-./secrets/owner-barrier}:/run/owner-barrier:ro
     depends_on:
       identity-bootstrap:
         condition: service_completed_successfully

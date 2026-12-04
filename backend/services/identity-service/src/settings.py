@@ -5,6 +5,7 @@ class Settings(BaseSettings):
     app_env: str = "dev"
     identity_jwt_private_key_path: str = ""
     identity_access_token_ttl_hours: int = 1
+    identity_owner_barrier_key_file: str = ""
     identity_keycloak_admin_client: str = ""
     identity_keycloak_admin_secret_file: str = ""
     identity_profile_grpc_bind: str = "[::]:8081"

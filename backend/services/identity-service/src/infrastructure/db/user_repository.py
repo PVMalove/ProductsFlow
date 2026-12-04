@@ -13,6 +13,7 @@ from core.domain.value_objects.user_id import UserId
 # Импорт модуля-слушателя намеренный: он регистрирует ORM-события User при
 # каждом использовании репозитория, в том числе из application-кода.
 from infrastructure.db import audit as _audit  # noqa: F401
+from infrastructure.db.deactivation import supersede_pending
 from infrastructure.db.entity_configurations.models import UserModel
 from infrastructure.db.keycloak_links import enqueue_keycloak_sync
 
@@ -58,7 +59,9 @@ class UserRepository:
         return _to_domain(row) if row is not None else None
 
     async def get_by_id(self, user_id: UserId) -> User | None:
-        row = await self.session.get(UserModel, user_id.value)
+        row = await self.session.get(
+            UserModel, user_id.value, with_for_update=True, populate_existing=True
+        )
         return _to_domain(row) if row is not None else None
 
     async def add(self, user: User) -> None:
@@ -82,6 +85,8 @@ class UserRepository:
             await enqueue_keycloak_sync(
                 self.session, row.id, enabled=user.is_active and not user.is_deleted
             )
+            if user.is_active or user.is_deleted:
+                await supersede_pending(self.session, row.id)
         await drain_events_to_outbox(self.session, user)
 
 

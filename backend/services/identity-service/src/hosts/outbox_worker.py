@@ -2,14 +2,23 @@ import asyncio
 import logging
 
 import aio_pika
-from aio_pika.abc import AbstractChannel
+from aio_pika.abc import AbstractChannel, AbstractIncomingMessage
+from kernel_platform.consumer import consume
 from kernel_platform.outbox.listener import OutboxListener, to_asyncpg_dsn
 from kernel_platform.outbox.publisher import OutboxPublisher
 from kernel_platform.outbox.settings import EVENTS_EXCHANGE_NAME
+from kernel_platform.owner_barrier import (
+    CONFIRMATION_EVENT,
+    CONFIRMATION_QUEUE,
+    REQUEST_EVENT,
+    REQUEST_QUEUE,
+    OwnerBarrierProof,
+)
 from kernel_platform.topology import declare_topology
 from observability.tracing import configure_tracing
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from hosts.workers.catalog_barrier import apply_catalog_confirmation
 from infrastructure.db.engine import build_engine
 from settings import settings
 
@@ -42,6 +51,16 @@ async def main() -> None:
     engine = build_engine(settings.identity_database_url)
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
 
+    proof = (
+        OwnerBarrierProof.from_file(settings.identity_owner_barrier_key_file)
+        if settings.identity_owner_barrier_key_file
+        else None
+    )
+    if proof is not None:
+
+        async def acknowledge(message: AbstractIncomingMessage) -> None:
+            await apply_catalog_confirmation(session_factory, proof, message)
+
     try:
         async with await aio_pika.connect_robust(
             settings.identity_amqp_url
@@ -51,6 +70,21 @@ async def main() -> None:
                 EVENTS_EXCHANGE_NAME, aio_pika.ExchangeType.TOPIC, durable=True
             )
             await _declare_user_event_consumer_topology(channel)
+            if proof is not None:
+                await declare_topology(
+                    channel,
+                    service_name="catalog-owner-barrier",
+                    queue_name=REQUEST_QUEUE,
+                    routing_keys=(REQUEST_EVENT,),
+                )
+                consumer_channel = await connection.channel()
+                confirmations = await declare_topology(
+                    consumer_channel,
+                    service_name="identity-owner-barrier",
+                    queue_name=CONFIRMATION_QUEUE,
+                    routing_keys=(CONFIRMATION_EVENT,),
+                )
+                await consume(confirmations, acknowledge, prefetch_count=1)
             publisher = OutboxPublisher(session_factory, exchange)
 
             listener_dsn = to_asyncpg_dsn(settings.identity_database_url)
