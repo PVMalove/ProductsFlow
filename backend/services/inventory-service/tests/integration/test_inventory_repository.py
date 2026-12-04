@@ -40,6 +40,9 @@ _RESERVATION_REVISION = run_path(
 _STOCK_REVISION = run_path(
     str(_VERSIONS_DIR / "596a5b9185b8_inventory_stock_snapshots.py")
 )
+_WAKEUP_REVISION = run_path(
+    str(_VERSIONS_DIR / "7a512e2e37b9_inventory_outbox_wakeup.py")
+)
 _TABLES = ("inventory", "inventory_audit_log", "outbox_messages", "processed_messages")
 _RESERVATION_TABLES = ("reservation_lines", "reservations", "inbox_messages")
 
@@ -132,9 +135,15 @@ async def test_alembic_upgrade_to_head_matches_orm_metadata_and_downgrade_revert
                 for fk in reservation_lines_fks
             )
 
+            await connection.run_sync(
+                lambda conn: _run(_WAKEUP_REVISION, conn, "upgrade")
+            )
             diffs = await connection.run_sync(_diff_against_orm_metadata)
             assert diffs == []
 
+            await connection.run_sync(
+                lambda conn: _run(_WAKEUP_REVISION, conn, "downgrade")
+            )
             await connection.run_sync(
                 lambda conn: _run(_RESERVATION_REVISION, conn, "downgrade")
             )
