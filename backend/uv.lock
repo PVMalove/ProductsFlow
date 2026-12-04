@@ -2310,9 +2310,11 @@ name = "support-service"
 version = "0.1.0"
 source = { virtual = "services/support-service" }
 dependencies = [
+    { name = "aioboto3" },
     { name = "alembic" },
     { name = "cryptography" },
     { name = "fastapi" },
+    { name = "httpx" },
     { name = "kernel-domain" },
     { name = "kernel-platform" },
     { name = "observability" },
@@ -2337,9 +2339,11 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "aioboto3", specifier = ">=15.5.0" },
     { name = "alembic", specifier = ">=1.19.1" },
     { name = "cryptography", specifier = ">=50.0.0" },
     { name = "fastapi", specifier = ">=0.141.1" },
+    { name = "httpx", specifier = ">=0.28.1" },
     { name = "kernel-domain", editable = "libs/kernel-domain" },
     { name = "kernel-platform", editable = "libs/kernel-platform" },
     { name = "observability", editable = "libs/observability" },

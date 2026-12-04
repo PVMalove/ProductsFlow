@@ -27,14 +27,18 @@ from websockets.typing import Origin
 
 from hosts.http_api.main import app
 from hosts.http_api.session import get_db_session
+from infrastructure.audio.storage import AudioStorage
+from infrastructure.audio.transcription import Whisper
 from infrastructure.db.engine import build_engine
 from infrastructure.db.entity_configurations.models import (
+    IntakeRow,
     TelegramGrantRow,
     TelegramLinkRow,
     TelegramUpdateRow,
     TicketMessageModel,
     TicketModel,
 )
+from infrastructure.db.intakes import claim, clean_audio, finish
 from infrastructure.db.telegram import process_update
 from infrastructure.db.user_projection import UserProjectionRow
 from infrastructure.settings import settings
@@ -564,4 +568,120 @@ async def test_telegram_webhook_persists_authenticated_private_text_once(
             )
             await session.execute(
                 delete(UserProjectionRow).where(UserProjectionRow.user_id == user_id)
+            )
+
+
+async def test_voice_intake_is_idempotent_and_cleans_audio_after_ticket_commit(
+    db_engine: AsyncEngine,
+    support_private_key: bytes,
+    _api_schema: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    owner, other = uuid4(), uuid4()
+    sessions = async_sessionmaker(db_engine, expire_on_commit=False)
+    stored: dict[UUID, bytes] = {}
+    uploads = 0
+
+    class Audio(AudioStorage):
+        def __init__(self) -> None:
+            pass
+
+        async def put(self, intake_id: UUID, content: bytes) -> None:
+            nonlocal uploads
+            uploads += 1
+            stored[intake_id] = content
+
+        async def get(self, intake_id: UUID) -> bytes:
+            return stored[intake_id]
+
+        async def delete(self, intake_id: UUID) -> None:
+            del stored[intake_id]
+
+    storage = Audio()
+    monkeypatch.setattr(app.state, "sessionmaker", sessions, raising=False)
+    monkeypatch.setattr(app.state, "audio_storage", storage, raising=False)
+    monkeypatch.setattr(settings, "support_intakes_enabled", True)
+    async with sessions.begin() as session:
+        session.add_all(
+            [
+                UserProjectionRow(
+                    user_id=actor,
+                    role="user",
+                    is_active=True,
+                    deleted=False,
+                    last_applied_outbox_id=1,
+                )
+                for actor in (owner, other)
+            ]
+        )
+
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://support"
+        ) as client:
+            path = "/api/v1/support/intakes/voice"
+            headers = {
+                "Authorization": f"Bearer {_token(support_private_key, owner)}",
+                "X-Support-Subject": "Keyboard%20issue",
+                "Idempotency-Key": str(uuid4()),
+            }
+            content = b"OggS test audio"
+            response = await client.post(path, headers=headers, content=content)
+            assert response.status_code == 202
+            intake_id = UUID(response.json()["id"])
+            assert response.json()["status"] == "queued"
+            assert response.headers["location"].endswith(str(intake_id))
+            replay = await client.post(path, headers=headers, content=content)
+            assert replay.status_code == 202 and replay.json()["id"] == str(intake_id)
+            assert uploads == 1
+            conflict = await client.post(path, headers=headers, content=b"other audio")
+            assert conflict.status_code == 409
+
+            status_url = response.headers["location"]
+            foreign = await client.get(
+                status_url,
+                headers={
+                    "Authorization": f"Bearer {_token(support_private_key, other)}"
+                },
+            )
+            assert foreign.status_code == 404
+
+            work = await claim(sessions)
+            assert work is not None and work.intake_id == intake_id and work.is_voice
+            assert await claim(sessions) is None
+
+            def transcriber(request: httpx.Request) -> httpx.Response:
+                assert request.url.path == "/transcribe"
+                assert request.content == content
+                return httpx.Response(200, json={"text": "The keyboard is broken."})
+
+            async with httpx.AsyncClient(
+                base_url="http://whisper", transport=httpx.MockTransport(transcriber)
+            ) as http:
+                transcript = await Whisper(http).transcribe(
+                    await storage.get(work.intake_id)
+                )
+            assert await finish(sessions, work, transcript, retry=False)
+            assert not await finish(sessions, work, transcript, retry=False)
+            await clean_audio(sessions, storage)
+            assert stored == {}
+            complete = await client.get(status_url, headers=headers)
+            assert (
+                complete.status_code == 200 and complete.json()["status"] == "created"
+            )
+            message_view = await client.get(
+                f"/api/v1/tickets/{complete.json()['ticket_id']}", headers=headers
+            )
+            assert message_view.status_code == 200
+            assert "The keyboard is broken." in message_view.text
+    finally:
+        async with sessions.begin() as session:
+            await session.execute(delete(IntakeRow).where(IntakeRow.user_id == owner))
+            await session.execute(
+                delete(TicketModel).where(TicketModel.author_id == owner)
+            )
+            await session.execute(
+                delete(UserProjectionRow).where(
+                    UserProjectionRow.user_id.in_((owner, other))
+                )
             )

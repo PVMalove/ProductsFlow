@@ -19,8 +19,10 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from core.application.errors import ApplicationError
 from hosts.http_api.endpoints.board import router as board_router
+from hosts.http_api.endpoints.intakes import router as intake_router
 from hosts.http_api.endpoints.telegram import router as telegram_router
 from hosts.http_api.endpoints.tickets import router as tickets_router
+from infrastructure.audio.storage import configured_audio_storage
 from infrastructure.board_signals import BoardSignals
 from infrastructure.db.engine import build_engine
 from infrastructure.settings import settings
@@ -32,6 +34,8 @@ configure_logging(settings.app_env, "support-service")
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     async with AsyncExitStack() as resources:
         app.state.read_sessionmaker = None
+        app.state.audio_storage = configured_audio_storage()
+        app.state.intake_redis = None
         app.state.board_signals = None
         app.state.telegram_secret = ""
         if settings.support_telegram_webhook_secret_file:
@@ -62,6 +66,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if settings.support_redis_url:
             redis = Redis.from_url(settings.support_redis_url, socket_connect_timeout=3)
             resources.push_async_callback(redis.aclose)
+            app.state.intake_redis = redis
             signals = BoardSignals(redis, settings.support_board_channel)
             app.state.board_signals = signals
             listener = asyncio.create_task(signals.listen())
@@ -88,3 +93,4 @@ instrument_httpx()
 app.include_router(tickets_router)
 app.include_router(board_router)
 app.include_router(telegram_router)
+app.include_router(intake_router)

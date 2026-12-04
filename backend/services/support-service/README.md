@@ -71,3 +71,9 @@ Redis Pub/Sub распределяет сигнал между репликам�
 Профиль `support-telegram` запускает отдельный воркер. В API задайте `SUPPORT_TELEGRAM_WEBHOOK_SECRET_FILE` с путём к файлу под `/run/support-telegram`. Зарегистрированный webhook принимает обновления по `POST /api/v1/support/telegram/webhook`.
 
 Пользователь получает одноразовый код через `POST /api/v1/support/telegram/grants` и отправляет `/start <код>` боту в личном чате. После привязки новые тексты становятся обращениями. Код действует 15 минут, привязка 30 дней. Повторы одного `update_id` обрабатываются один раз. После обработки текст удаляется из inbox. При удалении пользователя привязка и активный код отзываются.
+
+## Текстовые и голосовые обращения
+
+Профиль `support-voice` запускает worker приёма и отдельный Whisper-процесс. Включите API через `SUPPORT_INTAKES_ENABLED`. Для аудио задайте адрес S3 в `SUPPORT_AUDIO_S3_ENDPOINT`, приватный бакет в `SUPPORT_AUDIO_S3_BUCKET` и файлы доступа в `SUPPORT_AUDIO_S3_ACCESS_FILE` и `SUPPORT_AUDIO_S3_SECRET_FILE`. Файлы монтируются из `SUPPORT_AUDIO_S3_SECRET_DIR` в `/run/support-audio`. Подготовьте модель с именем из `SUPPORT_WHISPER_MODEL` в `SUPPORT_WHISPER_MODEL_DIR`.
+
+Веб-клиент отправляет `POST /api/v1/support/intakes/text` или `POST /api/v1/support/intakes/voice` с UUID в `Idempotency-Key`. Голосовой маршрут принимает до 8 МБ аудио и заголовок `X-Support-Subject`. Ответ `202` указывает URI статуса в `Location`. Воркер читает очередь PostgreSQL и использует Redis Stream для пробуждения. Аудио удаляется после обработки, повтор запроса сохраняет тот же ID обращения.

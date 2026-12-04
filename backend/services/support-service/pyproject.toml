@@ -4,12 +4,14 @@ version = "0.1.0"
 description = "support-service (TD-01, Фаза 5) — пустой каркас, наполняется начиная с Фазы 5."
 requires-python = ">=3.14"
 dependencies = [
+    "aioboto3>=15.5.0",
     "alembic>=1.19.1",
     "fastapi>=0.141.1",
     "cryptography>=50.0.0",
     "kernel-domain",
     "kernel-platform",
     "observability",
+    "httpx>=0.28.1",
     "pydantic-settings>=2.0.0",
     "redis>=5.2.0",
     "websockets>=15.0",
@@ -39,19 +41,25 @@ dev = [
 # Общий [tool.ruff]/[tool.mypy]-конфиг живёт в корневом backend/pyproject.toml
 # (ADR 0020) — этот пакет наследует его через extend, а не дублирует.
 [tool.ruff]
+extend-exclude = ["whisper/"]
 extend = "../../pyproject.toml"
 
 [tool.mypy]
 mypy_path = ["src"]
-exclude = ["^whitelist\\.py$", "^\\.venv/"]
+exclude = ["^whisper/", "^whitelist\\.py$", "^\\.venv/"]
 
 # Секция обязательна: без неё pytest не считает этот pyproject.toml
 # конфиг-файлом и продолжает подниматься вверх по дереву каталогов в поисках
 # другого. Нет async-тестов — asyncio_mode здесь не нужен.
 [tool.pytest.ini_options]
+norecursedirs = [".*", "whisper"]
 asyncio_mode = "auto"
 pythonpath = ["src"]
 
 [tool.vulture]
 exclude = [".venv/"]
 min_confidence = 80
+
+[[tool.mypy.overrides]]
+module = ["aioboto3.*", "botocore.*"]
+ignore_missing_imports = true

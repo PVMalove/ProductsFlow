@@ -1,5 +1,12 @@
 name: product_flow-backend
 
+x-support-audio-environment: &support-audio-environment
+  SUPPORT_AUDIO_S3_ENDPOINT: ${SUPPORT_AUDIO_S3_ENDPOINT:-}
+  SUPPORT_AUDIO_S3_BUCKET: ${SUPPORT_AUDIO_S3_BUCKET:-support-voice}
+  SUPPORT_AUDIO_S3_ACCESS_FILE: ${SUPPORT_AUDIO_S3_ACCESS_FILE:-}
+  SUPPORT_AUDIO_S3_SECRET_FILE: ${SUPPORT_AUDIO_S3_SECRET_FILE:-}
+  SUPPORT_INTAKE_STREAM: ${SUPPORT_INTAKE_STREAM:-productsflow:support:voice}
+
 services:
   identity-db:
     image: postgres:18.0
@@ -459,6 +466,8 @@ services:
       dockerfile: services/support-service/Dockerfile
       target: http_api
     environment:
+      <<: *support-audio-environment
+      SUPPORT_INTAKES_ENABLED: ${SUPPORT_INTAKES_ENABLED:-false}
       APP_ENV: ${APP_ENV}
       SUPPORT_DATABASE_URL: ${SUPPORT_DATABASE_URL}
       SUPPORT_REDIS_URL: ${SUPPORT_REDIS_URL:-}
@@ -469,6 +478,7 @@ services:
       SUPPORT_JWT_PUBLIC_KEY_PATH: secrets/identity_jwt_public_key.pem
     volumes:
       - ./secrets:/srv/secrets:ro
+      - ${SUPPORT_AUDIO_S3_SECRET_DIR:-./secrets/support-audio}:/run/support-audio:ro
       - ${SUPPORT_TELEGRAM_SECRET_DIR:-./secrets/support-telegram}:/run/support-telegram:ro
     depends_on:
       support-bootstrap:
@@ -515,6 +525,40 @@ services:
     depends_on:
       support-bootstrap:
         condition: service_completed_successfully
+    networks:
+      - backend-network
+
+  support-intake-worker:
+    profiles: [support-voice]
+    restart: unless-stopped
+    build:
+      context: .
+      dockerfile: services/support-service/Dockerfile
+      target: intake_worker
+    environment:
+      <<: *support-audio-environment
+      APP_ENV: ${APP_ENV}
+      SUPPORT_DATABASE_URL: ${SUPPORT_DATABASE_URL}
+      SUPPORT_REDIS_URL: ${SUPPORT_REDIS_URL:-}
+      SUPPORT_BOARD_CHANNEL: ${SUPPORT_BOARD_CHANNEL:-productsflow:support:board}
+      SUPPORT_WHISPER_URL: ${SUPPORT_WHISPER_URL:-http://support-whisper:8090}
+    volumes:
+      - ${SUPPORT_AUDIO_S3_SECRET_DIR:-./secrets/support-audio}:/run/support-audio:ro
+    depends_on:
+      support-bootstrap:
+        condition: service_completed_successfully
+    networks:
+      - backend-network
+
+  support-whisper:
+    profiles: [support-voice]
+    restart: unless-stopped
+    build:
+      context: ./services/support-service/whisper
+    environment:
+      WHISPER_MODEL: ${SUPPORT_WHISPER_MODEL:-small}
+    volumes:
+      - ${SUPPORT_WHISPER_MODEL_DIR:-./models/whisper}:/models:ro
     networks:
       - backend-network
 
