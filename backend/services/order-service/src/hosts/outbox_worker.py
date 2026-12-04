@@ -5,6 +5,7 @@ import logging
 
 import aio_pika
 from aio_pika import ExchangeType
+from kernel_platform.outbox.listener import OutboxListener, to_asyncpg_dsn
 from kernel_platform.outbox.publisher import OutboxPublisher
 from kernel_platform.outbox.settings import EVENTS_EXCHANGE_NAME
 from kernel_platform.topology import COMMANDS_EXCHANGE_NAME, declare_command_topology
@@ -19,17 +20,22 @@ from infrastructure.db.saga_command_outbox_repository import COMMAND_TYPES
 from settings import settings
 
 logger = logging.getLogger(__name__)
+COMMAND_WAKEUP_CHANNEL = "reservation_outbox_inserted"
 
 
 async def _drain_loop(
-    publisher: ReservationOutboxPublisher | OutboxPublisher, name: str
+    publisher: ReservationOutboxPublisher | OutboxPublisher,
+    listener: OutboxListener,
+    name: str,
 ) -> None:
     while True:
         try:
             await publisher.run_once()
         except Exception:
             logger.exception("Order outbox drain failed for %s", name)
-        await asyncio.sleep(settings.order_outbox_poll_interval_seconds)
+            await asyncio.sleep(settings.order_outbox_poll_interval_seconds)
+        else:
+            await listener.wait_for_wakeup(settings.order_outbox_poll_interval_seconds)
 
 
 async def main() -> None:
@@ -57,9 +63,20 @@ async def main() -> None:
             command_publisher = ReservationOutboxPublisher(session_factory, commands)
             event_publisher = OutboxPublisher(session_factory, events)
             logger.info("Order outbox publishers started")
-            async with asyncio.TaskGroup() as tasks:
-                tasks.create_task(_drain_loop(command_publisher, "reservation_outbox"))
-                tasks.create_task(_drain_loop(event_publisher, "outbox_messages"))
+            dsn = to_asyncpg_dsn(settings.order_database_url)
+            async with (
+                OutboxListener(dsn, channel=COMMAND_WAKEUP_CHANNEL) as command_listener,
+                OutboxListener(dsn) as event_listener,
+                asyncio.TaskGroup() as tasks,
+            ):
+                tasks.create_task(
+                    _drain_loop(
+                        command_publisher, command_listener, "reservation_outbox"
+                    )
+                )
+                tasks.create_task(
+                    _drain_loop(event_publisher, event_listener, "outbox_messages")
+                )
     finally:
         await engine.dispose()
 
