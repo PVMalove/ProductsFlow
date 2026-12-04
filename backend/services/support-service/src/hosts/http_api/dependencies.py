@@ -15,7 +15,7 @@ from core.application.queries import (
     ListTicketsQueryHandler,
 )
 from core.domain.unit_of_work import SupportUnitOfWork
-from hosts.http_api.session import DbSessionDI
+from hosts.http_api.session import DbSessionDI, TicketListSessionDI
 from infrastructure.db.ticket_repository import TicketRepository
 from infrastructure.db.unit_of_work import SqlSupportUnitOfWork
 
@@ -89,12 +89,12 @@ GetTicketDetailDI = Annotated[
 ]
 
 
-def get_list_tickets_handler(session: DbSessionDI) -> ListTicketsQueryHandler:
+def get_list_tickets_handler(session: TicketListSessionDI) -> ListTicketsQueryHandler:
     return ListTicketsQueryHandler(TicketRepository(session))
 
 
 def get_list_admin_tickets_handler(
-    session: DbSessionDI,
+    session: TicketListSessionDI,
 ) -> ListAdminTicketsQueryHandler:
     return ListAdminTicketsQueryHandler(TicketRepository(session))
 

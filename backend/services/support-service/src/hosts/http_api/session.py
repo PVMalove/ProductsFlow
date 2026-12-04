@@ -12,3 +12,19 @@ async def get_db_session(request: Request) -> AsyncIterator[AsyncSession]:
 
 
 DbSessionDI = Annotated[AsyncSession, Depends(get_db_session)]
+
+
+async def get_ticket_list_session(
+    request: Request, primary: DbSessionDI
+) -> AsyncIterator[AsyncSession]:
+    factory: async_sessionmaker[AsyncSession] | None = getattr(
+        request.app.state, "read_sessionmaker", None
+    )
+    if factory is None:
+        yield primary
+    else:
+        async with factory() as session:
+            yield session
+
+
+TicketListSessionDI = Annotated[AsyncSession, Depends(get_ticket_list_session)]

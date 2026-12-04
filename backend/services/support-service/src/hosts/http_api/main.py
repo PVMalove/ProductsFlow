@@ -25,6 +25,7 @@ configure_logging(settings.app_env, "support-service")
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     async with AsyncExitStack() as resources:
+        app.state.read_sessionmaker = None
         if settings.support_database_url:
             engine = build_engine(settings.support_database_url)
             resources.push_async_callback(engine.dispose)
@@ -34,6 +35,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 app, session_factory, service_name="support-service"
             )
             instrument_sqlalchemy(app, session_factory)
+            read_url = settings.support_read_database_url.strip()
+            if read_url and read_url != settings.support_database_url.strip():
+                read_engine = build_engine(read_url, read_only=True)
+                resources.push_async_callback(read_engine.dispose)
+                app.state.read_sessionmaker = async_sessionmaker(
+                    read_engine, expire_on_commit=False
+                )
         yield
 
 
