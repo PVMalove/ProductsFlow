@@ -5,6 +5,7 @@
 ## Структура
 
 - [`user.py`](user.py). Поля UserView и аудита согласно сценариям Identity.
+- [`keycloak_reconciliation.py`](keycloak_reconciliation.py). Результат пакетной постановки и статус исторической сверки.
 
 ## Границы
 

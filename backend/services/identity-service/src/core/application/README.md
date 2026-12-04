@@ -9,6 +9,7 @@
 - [`commands/deactivate_user.py`](commands/deactivate_user.py). Деактивация с проверкой вызывающего.
 - [`commands/delete_account.py`](commands/delete_account.py). Удаление аккаунта.
 - [`queries/get_current_user.py`](queries/get_current_user.py). Данные текущего аккаунта.
+- [`commands/enqueue_historical_reconciliations.py`](commands/enqueue_historical_reconciliations.py). Ограничивает размер пакета и выполняет запись в рамках Unit of Work.
 
 ## Границы
 

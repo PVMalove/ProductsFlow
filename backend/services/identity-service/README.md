@@ -87,7 +87,7 @@ Swagger сервиса будет доступен по адресу: [http://lo
 
 Для Web realm включает отдельный конфиденциальный клиент `productsflow-web` с Authorization Code и PKCE S256. Замените адрес `storefront.example.test` на точный HTTPS-адрес витрины в redirect URI, Web Origins и post-logout URI. Сгенерированный секрет клиента передаётся Storefront отдельно от секрета клиента обмена.
 
-Профиль Compose `identity-keycloak` запускает отдельный worker Admin REST. Укажите идентификатор сервисного клиента в `IDENTITY_KEYCLOAK_ADMIN_CLIENT` и путь к его секрету в `IDENTITY_KEYCLOAK_ADMIN_SECRET_FILE`. Secret монтируется из `IDENTITY_KEYCLOAK_ADMIN_SECRET_DIR` в `/run/identity-keycloak`. Сервисному аккаунту нужны права чтения и изменения пользователей, завершения их сессий и чтения клиентских согласий.
+Профиль Compose `identity-keycloak` запускает отдельный worker Admin REST. Укажите идентификатор сервисного клиента в `IDENTITY_KEYCLOAK_ADMIN_CLIENT` и путь к его секрету в `IDENTITY_KEYCLOAK_ADMIN_SECRET_FILE`. Secret монтируется из `IDENTITY_KEYCLOAK_ADMIN_SECRET_DIR` в `/run/identity-keycloak`. Шаблон realm добавляет клиент `identity-revocation` и scope `kc-admin-api`. Назначьте его сервисной учётной записи роль `realm-management/manage-users`. Шаблон включает эту роль в область доступа клиента. На существующем realm подключите тот же scope с mapper `oidc-admin-api-audience-mapper`.
 
 Изменение активности привязанной учётной записи создаёт задачу PostgreSQL в той же транзакции. Воркер сверяет субъект и защищённый `pf_user_id`, отключает профиль, отзывает online и offline-сессии, затем фиксирует результат. При реактивации ожидающий отзыв выполняется до включения профиля. Пока синхронизация ожидает повтора, Storefront получает неактивный статус.
 
@@ -105,3 +105,13 @@ Swagger сервиса будет доступен по адресу: [http://lo
 `PATCH /api/v2/users/{user_id}/deactivate` возвращает статус 202 и ссылку на административную операцию. Identity локально отключает аккаунт и публикует запрос Catalog в той же транзакции. Операция завершается после фиксации барьера записи Catalog и отзыва сессий Keycloak, если аккаунт связан с Keycloak. Активация прерывает ожидающую операцию.
 
 Для включения задайте `IDENTITY_OWNER_BARRIER_KEY_FILE` в конфигурации HTTP и outbox-воркера. Воркер загружает ключ из тома `IDENTITY_OWNER_BARRIER_KEY_DIR` под `/run/owner-barrier`. Тот же 32-байтный ключ в Base64 должен быть доступен воркеру Catalog. Запускайте обновлённые воркеры до включения v2.
+
+## Сверка исторических деактиваций Keycloak
+
+Сверка подбирает связанные неактивные и удалённые аккаунты настроенного realm. Она использует существующий воркер Keycloak и сохраняет запрос оператора в аудите.
+
+1. Настройте `IDENTITY_PROFILE_KEYCLOAK_ISSUER` и `IDENTITY_KEYCLOAK_ADMIN_CLIENT` для Identity API и воркера. Запустите профиль Compose `identity-keycloak` с уже настроенным `IDENTITY_KEYCLOAK_ADMIN_SECRET_FILE`.
+2. С токеном активного администратора вызовите `POST /api/v2/keycloak/reconciliations/historical-deactivations?limit=100`. Запрос принимает от 1 до 500 аккаунтов и возвращает `202`, число новых сверок и их идентификаторы. Повторяйте запрос для следующих пакетов до нулевого результата.
+3. Отслеживайте каждый идентификатор через `GET /api/v2/keycloak/reconciliations/{operation_id}`. Возможные статусы — `pending`, `retrying`, `revoked` и `superseded`. Повтор после временной ошибки планирует воркер. Активация отменяет историческую сверку и передаёт требование отзыва обычной задаче жизненного цикла.
+
+Сверка учитывает уже поставленные и выполненные отзывы. При равной готовности к запуску обычные задачи жизненного цикла имеют приоритет над историческими. Фоновый воркер перед изменением проверяет защищённый атрибут `pf_user_id` в Keycloak.

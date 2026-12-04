@@ -13,12 +13,14 @@ from core.application.commands.deactivate_user import DeactivateUserCommand
 from core.application.queries import GetCurrentUserQuery
 from core.domain.value_objects.user_id import UserId
 from hosts.http_api.dependencies import DeactivateUserDI, GetCurrentUserDI
+from hosts.http_api.endpoints.keycloak_reconciliations import router as keycloak_router
 from hosts.http_api.security import AdminActor, RequiredActor
 from hosts.http_api.session import DbSessionDI
 from infrastructure.db.entity_configurations.models import DeactivationOperationModel
 from settings import settings
 
 router = APIRouter(prefix="/api/v2", route_class=ProblemRoute)
+router.include_router(keycloak_router)
 schema = APIRouter()
 
 _PROBLEM = {

@@ -34,12 +34,16 @@ async def bind_profile(
 
 
 async def enqueue_keycloak_sync(
-    session: AsyncSession, user_id: UUID, *, enabled: bool
-) -> None:
+    session: AsyncSession,
+    user_id: UUID,
+    *,
+    enabled: bool,
+    only_if_historical: bool = False,
+) -> bool:
     link = await session.get(KeycloakProfileLinkModel, user_id)
     if link is None:
-        return
-    await session.execute(
+        return False
+    queued = await session.scalar(
         insert(KeycloakSyncJobModel)
         .values(user_id=user_id, desired_enabled=enabled, revoke_pending=not enabled)
         .on_conflict_do_update(
@@ -52,5 +56,13 @@ async def enqueue_keycloak_sync(
                 "completed_at": None,
                 "last_failure": None,
             },
+            where=(
+                KeycloakSyncJobModel.completed_at.is_not(None)
+                & KeycloakSyncJobModel.desired_enabled.is_(True)
+                if only_if_historical
+                else None
+            ),
         )
+        .returning(KeycloakSyncJobModel.user_id)
     )
+    return queued is not None
