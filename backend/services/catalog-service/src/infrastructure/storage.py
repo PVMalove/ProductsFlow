@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import inspect
 import logging
 from collections.abc import AsyncGenerator
@@ -78,15 +80,30 @@ class S3Storage:
     ) -> str:
         """Строит ограниченную по времени ссылку на чтение, не делая bucket
         публичным."""
+        async with self.image_url_signer() as signer:
+            return await signer.build_presigned_url(bucket_name, key, expires_in)
+
+    @asynccontextmanager
+    async def image_url_signer(self) -> AsyncGenerator[S3ImageUrlSigner, None]:
         async with self.client(endpoint_url=self._public_endpoint_url) as client:
-            url = client.generate_presigned_url(
-                "get_object",
-                Params={"Bucket": bucket_name, "Key": key},
-                ExpiresIn=expires_in,
-            )
-            if inspect.isawaitable(url):
-                url = await url
-            return str(url)
+            yield S3ImageUrlSigner(client)
+
+
+class S3ImageUrlSigner:
+    def __init__(self, client: Any) -> None:
+        self._client = client
+
+    async def build_presigned_url(
+        self, bucket_name: str, key: str, expires_in: int = 3600
+    ) -> str:
+        url = self._client.generate_presigned_url(
+            "get_object",
+            Params={"Bucket": bucket_name, "Key": key},
+            ExpiresIn=expires_in,
+        )
+        if inspect.isawaitable(url):
+            url = await url
+        return str(url)
 
 
 def get_storage() -> S3Storage:

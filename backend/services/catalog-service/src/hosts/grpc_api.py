@@ -3,6 +3,7 @@
 import asyncio
 import uuid
 from collections.abc import Iterable
+from contextlib import AsyncExitStack
 from pathlib import Path
 from typing import NoReturn, Protocol
 
@@ -147,9 +148,10 @@ async def main() -> None:
     engine = build_engine(settings.catalog_database_url)
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     try:
-        async with httpx.AsyncClient(
-            base_url=settings.catalog_identity_base_url
-        ) as http:
+        async with AsyncExitStack() as resources:
+            http = await resources.enter_async_context(
+                httpx.AsyncClient(base_url=settings.catalog_identity_base_url)
+            )
             identity = IdentityClient(http)
             await identity.preload()
             server = grpc.aio.server(
@@ -162,28 +164,29 @@ async def main() -> None:
                 base_url=settings.catalog_opensearch_url,
                 index_name=settings.catalog_search_index_name,
             )
+            resources.push_async_callback(search.close)
+            token_file = settings.catalog_grpc_read_token_file
+            token = Path(token_file).read_text().strip() if token_file else ""
+            if token:
+                signer = await resources.enter_async_context(
+                    get_storage().image_url_signer()
+                )
+                catalog_read_pb2_grpc.add_CatalogReadServiceServicer_to_server(
+                    CatalogReadService(
+                        sessions,
+                        signer,
+                        settings.minio_bucket_name_product,
+                        search,
+                        token,
+                    ),
+                    server,
+                )
+            bind_server(server)
+            await server.start()
             try:
-                token_file = settings.catalog_grpc_read_token_file
-                token = Path(token_file).read_text().strip() if token_file else ""
-                if token:
-                    catalog_read_pb2_grpc.add_CatalogReadServiceServicer_to_server(
-                        CatalogReadService(
-                            sessions,
-                            get_storage(),
-                            settings.minio_bucket_name_product,
-                            search,
-                            token,
-                        ),
-                        server,
-                    )
-                bind_server(server)
-                await server.start()
-                try:
-                    await server.wait_for_termination()
-                finally:
-                    await server.stop(grace=5)
+                await server.wait_for_termination()
             finally:
-                await search.close()
+                await server.stop(grace=5)
     finally:
         await engine.dispose()
 
