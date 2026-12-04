@@ -80,3 +80,5 @@ Swagger сервиса будет доступен по адресу: [http://lo
 ## REST v2
 
 `GET /api/v2/users/me` возвращает представление текущего пользователя в корне JSON. Ошибки маршрута используют `application/problem+json`. Для запроса профиля действует существующая аутентификация Identity. OpenAPI опубликован по `/api/v2/identity/openapi.json`.
+
+Для нового realm доступен шаблон [productsflow-realm.json](keycloak/productsflow-realm.json) с клиентами iOS, BFF и Identity Profile. Keycloak генерирует секрет BFF при импорте. Передайте сгенерированный секрет Storefront через файл. Шаблон требует HTTPS, включает PKCE S256 для iOS и разрешает редактировать `pf_user_id` только администратору Keycloak. Для уже существующего realm примените соответствующие настройки клиентов и scope при миграции конфигурации.
