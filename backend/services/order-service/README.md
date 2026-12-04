@@ -45,3 +45,9 @@ PostgreSQL уведомляет издателей команд и событи�
 Получите `cart_version` через `GET /api/v2/cart` и сумму через `GET /api/v2/orders/checkout-quote?cart_version=UUID`. Передайте версию, ожидаемую сумму и метод оплаты в `POST /api/v2/orders` с заголовком `Idempotency-Key` формата UUID. Первый запрос возвращает `201` и `Location`, точный повтор возвращает сохранённый заказ с `200`. После сбоя ответа `GET /api/v2/orders/checkout-result` с тем же ключом возвращает текущий статус заказа владельцу.
 
 В этом пилоте `POST` доступен в локальном и тестовом окружении. Он передаёт выбранный сценарий оплаты тестовому PSP. OpenAPI доступен по `/api/v2/order/openapi.json`.
+
+## Пилот Kafka для завершённых заказов
+
+`ORDER_KAFKA_BOOTSTRAP_SERVERS` включает публикацию события `order.completed.v1` в Kafka-топик `productsflow.order.events.v1` перед доставкой в RabbitMQ. Order фиксирует доставку outbox после подтверждения обоих брокеров. Повтор использует тот же идентификатор события и ключ партиции заказа. Команды саги отправляются через RabbitMQ отдельным циклом.
+
+Для TLS с частным центром сертификации укажите `ORDER_KAFKA_CA_FILE` под `/run/order-kafka-ca`. Для изолированной локальной проверки разрешён `ORDER_KAFKA_ALLOW_PLAINTEXT=true`.

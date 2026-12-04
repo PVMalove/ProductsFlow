@@ -25,6 +25,10 @@ class Settings(BaseSettings):
     # для demo/test, не секрет. Checkout API не несёт способа оплаты, поэтому
     # сценарий задаётся на deployment, а не на Order (R2 брифа).
     order_payment_method_token: str = "success"
+    order_kafka_bootstrap_servers: str = ""
+    order_kafka_ca_file: str = ""
+    order_kafka_allow_plaintext: bool = False
+    order_kafka_events_topic: str = "productsflow.order.events.v1"
 
     db_pool_size: int = 20
     db_max_overflow: int = 10

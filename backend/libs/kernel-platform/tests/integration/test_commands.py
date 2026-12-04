@@ -131,6 +131,11 @@ async def test_command_consumer_continues_the_publisher_w3c_trace(
                 timeout_seconds=5.0,
             )
         await asyncio.wait_for(handled.wait(), timeout=5)
+        async with asyncio.timeout(5):
+            while all(
+                span.name != "consume_message" for span in exporter.get_finished_spans()
+            ):
+                await asyncio.sleep(0.01)
     finally:
         await queue.cancel(consumer_tag)
 

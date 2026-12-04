@@ -1,7 +1,7 @@
 # ruff: noqa: E501
 import json
 import logging
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -123,6 +123,8 @@ class OutboxPublisher:
         *,
         batch_size: int = DEFAULT_BATCH_SIZE,
         publish_timeout_seconds: float = DEFAULT_PUBLISH_TIMEOUT_SECONDS,
+        additional_delivery: Callable[[OutboxMessage, float], Awaitable[None]]
+        | None = None,
     ) -> None:
         """Инициализирует паблишер аутбокса.
 
@@ -130,11 +132,13 @@ class OutboxPublisher:
             session_factory: Фабрика асинхронных сессий алхимии.
             exchange (AbstractExchange): Куда кидаем события.
             batch_size (int): Размер пачки при фетче из базы.
-            publish_timeout_seconds (float): Таймаут на ack от брокера."""
+            publish_timeout_seconds (float): Таймаут на ack от брокера.
+            additional_delivery: Дополнительная доставка с подтверждением перед AMQP."""
         self._session_factory = session_factory
         self._exchange = exchange
         self._batch_size = batch_size
         self._publish_timeout_seconds = publish_timeout_seconds
+        self._additional_delivery = additional_delivery
 
     async def run_once(self) -> None:
         """Прокручивает один цикл транзакционного аутбокса.
@@ -184,6 +188,8 @@ class OutboxPublisher:
         Args:
             row (OutboxMessage): Строка аутбокса."""
         try:
+            if self._additional_delivery is not None:
+                await self._additional_delivery(row, self._publish_timeout_seconds)
             confirmation = await publish_message(
                 self._exchange,
                 row,

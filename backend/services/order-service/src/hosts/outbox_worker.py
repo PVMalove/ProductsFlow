@@ -5,13 +5,15 @@ import logging
 
 import aio_pika
 from aio_pika import ExchangeType
+from aio_pika.abc import AbstractExchange
+from kernel_platform.outbox.kafka import OrderKafkaDelivery, kafka_broker, open_producer
 from kernel_platform.outbox.listener import OutboxListener, to_asyncpg_dsn
 from kernel_platform.outbox.publisher import OutboxPublisher
 from kernel_platform.outbox.settings import EVENTS_EXCHANGE_NAME
 from kernel_platform.topology import COMMANDS_EXCHANGE_NAME, declare_command_topology
 from observability.formatters import configure_logging
 from observability.tracing import configure_tracing
-from sqlalchemy.ext.asyncio import async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from infrastructure.amqp.reply_topology import declare_order_reply_queues
 from infrastructure.amqp.reservation_outbox_publisher import ReservationOutboxPublisher
@@ -38,6 +40,38 @@ async def _drain_loop(
             await listener.wait_for_wakeup(settings.order_outbox_poll_interval_seconds)
 
 
+async def _drain_events(
+    sessions: async_sessionmaker[AsyncSession],
+    exchange: AbstractExchange,
+    listener: OutboxListener,
+) -> None:
+    if not settings.order_kafka_bootstrap_servers:
+        await _drain_loop(
+            OutboxPublisher(sessions, exchange), listener, "outbox_messages"
+        )
+        return
+
+    broker = kafka_broker(
+        settings.order_kafka_bootstrap_servers,
+        settings.order_kafka_ca_file,
+        production=settings.app_env.lower() in {"prod", "production"},
+        allow_plaintext=settings.order_kafka_allow_plaintext,
+    )
+    while True:
+        try:
+            async with open_producer(broker) as producer:
+                delivery = OrderKafkaDelivery(
+                    producer, settings.order_kafka_events_topic
+                )
+                publisher = OutboxPublisher(
+                    sessions, exchange, additional_delivery=delivery
+                )
+                await _drain_loop(publisher, listener, "outbox_messages")
+        except ConnectionError, TimeoutError:
+            logger.warning("Order Kafka event producer unavailable", exc_info=True)
+            await asyncio.sleep(settings.order_outbox_poll_interval_seconds)
+
+
 async def main() -> None:
     configure_logging(settings.app_env, "order-outbox-worker")
     configure_tracing("order-outbox-worker")
@@ -61,7 +95,6 @@ async def main() -> None:
             )
 
             command_publisher = ReservationOutboxPublisher(session_factory, commands)
-            event_publisher = OutboxPublisher(session_factory, events)
             logger.info("Order outbox publishers started")
             dsn = to_asyncpg_dsn(settings.order_database_url)
             async with (
@@ -75,7 +108,7 @@ async def main() -> None:
                     )
                 )
                 tasks.create_task(
-                    _drain_loop(event_publisher, event_listener, "outbox_messages")
+                    _drain_events(session_factory, events, event_listener)
                 )
     finally:
         await engine.dispose()
