@@ -68,6 +68,38 @@
           }
         }
       ]
+    },
+    {
+      "name": "order-access",
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "name": "order-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "order-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "name": "checkout-quote",
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "name": "catalog-checkout",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "catalog-checkout",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
     }
   ],
   "clients": [
@@ -84,7 +116,8 @@
         "productsflow-subject"
       ],
       "optionalClientScopes": [
-        "identity-profile"
+        "identity-profile",
+        "order-access"
       ],
       "publicClient": false,
       "clientAuthenticatorType": "client-secret",
@@ -118,6 +151,45 @@
     },
     {
       "clientId": "identity-profile",
+      "protocol": "openid-connect",
+      "enabled": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false,
+      "defaultClientScopes": [
+        "productsflow-subject"
+      ],
+      "optionalClientScopes": [],
+      "publicClient": false,
+      "bearerOnly": true
+    },
+    {
+      "clientId": "order-api",
+      "protocol": "openid-connect",
+      "enabled": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false,
+      "defaultClientScopes": [
+        "productsflow-subject"
+      ],
+      "optionalClientScopes": [
+        "checkout-quote"
+      ],
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "attributes": {
+        "standard.token.exchange.enabled": "true",
+        "standard.token.exchange.enableRefreshRequestedTokenType": "no",
+        "access.token.lifespan": "20"
+      }
+    },
+    {
+      "clientId": "catalog-checkout",
       "protocol": "openid-connect",
       "enabled": true,
       "standardFlowEnabled": false,
