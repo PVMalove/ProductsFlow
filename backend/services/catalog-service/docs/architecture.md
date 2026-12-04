@@ -134,3 +134,25 @@ handler зависит только от порта поисковой read-mode
 доступное и зарезервированное количество по товару. Запись обновляется только
 событием с большим числовым `message_id` Inventory, поэтому повторная и
 запоздалая доставка не возвращают старый остаток.
+
+## Внутренние котировки gRPC
+
+Профиль Compose `grpc` запускает `catalog-grpc` на внутреннем порту 8081.
+Сервис поддерживает одиночный запрос и до ста уникальных позиций в пакете.
+Он проверяет JWT покупателя через JWKS Identity и читает цены и активность
+владельцев одним SQL-запросом. Ответ сохраняет порядок запроса. Если хотя бы
+одна позиция недоступна, весь запрос котировки завершается отказом.
+
+В `APP_ENV=prod` задайте `CATALOG_GRPC_TLS_CERT_PATH` и
+`CATALOG_GRPC_TLS_KEY_PATH` внутри тома `/run/catalog-grpc-tls`.
+Контракт совместим с `productsflow.catalog.v1.CatalogQuoteService` из C#.
+После правки протокола сгенерируйте Python-модули из каталога backend.
+
+```bash
+uv run --with grpcio-tools==1.86.0 python -m grpc_tools.protoc \
+  -I libs/kernel-platform/src \
+  --python_out=libs/kernel-platform/src \
+  --pyi_out=libs/kernel-platform/src \
+  --grpc_python_out=libs/kernel-platform/src \
+  libs/kernel-platform/src/kernel_platform/grpc_contracts/catalog_quote.proto
+```
