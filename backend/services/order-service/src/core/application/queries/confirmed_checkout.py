@@ -3,10 +3,10 @@ from uuid import UUID
 from kernel_domain.result import Result
 
 from contracts.order import OrderView
-from core.application.commands.checkout import quote_lines
-from core.application.commands.confirmed_checkout import (
+from core.application.checkout_quote import (
     MAX_TOTAL_MINOR,
     cart_error,
+    quote_lines,
     total_minor,
 )
 from core.application.ports import CatalogQuotePort
