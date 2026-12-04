@@ -4,6 +4,7 @@ from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.openapi.utils import get_openapi
 from kernel_platform.http.exception_handlers import register_error_handlers
 from observability.db_metrics import instrument_sqlalchemy_sessionmaker
 from observability.formatters import configure_logging
@@ -20,8 +21,10 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from core.application.errors import ApplicationError
 from hosts.http_api.endpoints.board import router as board_router
 from hosts.http_api.endpoints.intakes import router as intake_router
+from hosts.http_api.endpoints.intakes import router_v2 as intake_v2_router
 from hosts.http_api.endpoints.telegram import router as telegram_router
 from hosts.http_api.endpoints.tickets import router as tickets_router
+from hosts.http_api.endpoints.tickets_v2 import router as tickets_v2_router
 from infrastructure.audio.storage import configured_audio_storage
 from infrastructure.board_signals import BoardSignals
 from infrastructure.db.engine import build_engine
@@ -94,3 +97,16 @@ app.include_router(tickets_router)
 app.include_router(board_router)
 app.include_router(telegram_router)
 app.include_router(intake_router)
+
+
+app.include_router(tickets_v2_router, include_in_schema=False)
+app.include_router(intake_v2_router, include_in_schema=False)
+
+
+@app.get("/api/v2/support/openapi.json", include_in_schema=False)
+async def openapi_v2() -> dict:
+    return get_openapi(
+        title="ProductsFlow Support API",
+        version="2",
+        routes=[*tickets_v2_router.routes, *intake_v2_router.routes],
+    )

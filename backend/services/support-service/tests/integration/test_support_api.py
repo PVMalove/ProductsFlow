@@ -703,3 +703,56 @@ async def test_voice_intake_is_idempotent_and_cleans_audio_after_ticket_commit(
                     UserProjectionRow.user_id.in_((owner, other))
                 )
             )
+
+
+async def test_v2_ticket_and_intake_resources(
+    support_api_client: httpx.AsyncClient,
+    support_private_key: bytes,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user_id = uuid4()
+    db_session.add(
+        UserProjectionRow(
+            user_id=user_id,
+            role="user",
+            is_active=True,
+            deleted=False,
+            last_applied_outbox_id=1,
+        )
+    )
+    await db_session.commit()
+    monkeypatch.setattr(settings, "support_intakes_enabled", True)
+    headers = {"Authorization": f"Bearer {_token(support_private_key, user_id)}"}
+    client = support_api_client
+    root = "/api/v2/tickets"
+    created = await client.post(
+        root, headers=headers, json={"subject": "Help", "first_message": "Need help"}
+    )
+    assert created.status_code == 201, created.text
+    assert created.headers["location"] == f"{root}/{created.json()['id']}"
+    assert created.headers["cache-control"] == "no-store"
+    collection = await client.get(root, headers=headers)
+    assert collection.status_code == 200, collection.text
+    assert collection.json()["items"][0]["id"] == created.json()["id"]
+    forbidden = await client.get(f"{root}/admin", headers=headers)
+    assert forbidden.status_code == 403
+    assert forbidden.headers["content-type"] == "application/problem+json"
+
+    intake = await client.post(
+        "/api/v2/support/intakes/text",
+        headers={**headers, "Idempotency-Key": str(uuid4())},
+        json={"subject": "Help", "body": "Need help"},
+    )
+    assert intake.status_code == 202, intake.text
+    assert (
+        intake.headers["location"] == f"/api/v2/support/intakes/{intake.json()['id']}"
+    )
+    status = await client.get(intake.headers["location"], headers=headers)
+    assert status.status_code == 200
+    assert status.json()["status"] == "queued"
+
+    schema = await client.get("/api/v2/support/openapi.json")
+    assert schema.status_code == 200
+    assert root in schema.json()["paths"]
+    assert all(path.startswith("/api/v2/") for path in schema.json()["paths"])

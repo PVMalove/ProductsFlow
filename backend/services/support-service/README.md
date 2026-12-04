@@ -79,3 +79,7 @@ Redis Pub/Sub распределяет сигнал между репликам�
 Профиль `support-voice` запускает worker приёма и отдельный Whisper-процесс. Включите API через `SUPPORT_INTAKES_ENABLED`. Для аудио задайте адрес S3 в `SUPPORT_AUDIO_S3_ENDPOINT`, приватный бакет в `SUPPORT_AUDIO_S3_BUCKET` и файлы доступа в `SUPPORT_AUDIO_S3_ACCESS_FILE` и `SUPPORT_AUDIO_S3_SECRET_FILE`. Файлы монтируются из `SUPPORT_AUDIO_S3_SECRET_DIR` в `/run/support-audio`. Подготовьте модель с именем из `SUPPORT_WHISPER_MODEL` в `SUPPORT_WHISPER_MODEL_DIR`.
 
 Веб-клиент отправляет `POST /api/v1/support/intakes/text` или `POST /api/v1/support/intakes/voice` с UUID в `Idempotency-Key`. Голосовой маршрут принимает до 8 МБ аудио и заголовок `X-Support-Subject`. Ответ `202` указывает URI статуса в `Location`. Воркер читает очередь PostgreSQL и использует Redis Stream для пробуждения. Аудио удаляется после обработки, повтор запроса сохраняет тот же ID обращения.
+
+## REST v2
+
+`/api/v2/tickets` публикует обращения, историю переписки, сообщения и изменения статуса. `/api/v2/support/intakes` публикует текстовые и голосовые обращения и ресурс их состояния. Ответы с данными обращений помечены `Cache-Control: no-store`, ошибки описаны в формате Problem Details. Отдельная схема доступна по `/api/v2/support/openapi.json`.

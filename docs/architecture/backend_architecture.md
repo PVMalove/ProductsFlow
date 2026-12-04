@@ -6,7 +6,7 @@
 
 Основные ссылки: топология и границы контекстов — [ADR 0001](../adr/0001-platform-topology-and-bounded-contexts.md); внутренняя структура сервиса, CQRS, Unit of Work — [ADR 0006](../adr/0006-service-internal-architecture-baseline.md); доменные модели сервисов — [ADR 0007](../adr/0007-identity-service-domain-model.md)–[0009](../adr/0009-support-service-domain-model.md); событийная интеграция — [ADR 0010](../adr/0010-identity-service-event-integration.md)–[0012](../adr/0012-support-service-event-integration.md); BFF-конверт и обработка ошибок — [ADR 0002](../adr/0002-bff-response-envelope.md)/[0003](../adr/0003-centralized-error-handling.md); безопасность — [ADR 0005](../adr/0005-security-auth-actor-contract.md).
 
-Архитектура базируется на принципах предметно-ориентированного проектирования (DDD), событийно-ориентированного взаимодействия (EDA) и гексагональной архитектуры (Ports & Adapters). Референсная модель структуры сервиса — [FastAPI Microservice Template](https://github.com/onlythompson/fastapi-microservice-template): мы берём её разделение на слои и направление зависимостей внутрь, но не копируем автоматически её необязательные технологии (Kafka, Redis, gRPC, GraphQL) — в проекте их нет. Схемы оптимизированы для тёмной темы.
+Сервисы используют DDD, событийную интеграцию и Ports & Adapters. Межсервисные команды и события основной саги передаются через RabbitMQ. Storefront использует gRPC для Catalog, Identity и Order. Redis хранит Web-сессии и служит для доставки сигналов Support. Kafka используется для пилотной доставки событий завершения заказов.
 
 ---
 
@@ -45,9 +45,13 @@ backend/
 │   └── test-support/             # Dev-only: testcontainers-фикстуры, FakeUnitOfWork
 │
 └── services/                    # Независимые микросервисы, каждый — свой pyproject.toml, свой Dockerfile
-    ├── identity-service/         # Аутентификация, User, единственный producer событий
-    ├── catalog-service/          # Товары, картинки, OwnerReadModel
-    └── support-service/          # Тикеты, user_projection
+    ├── identity-service/         # Аккаунты, JWT, Keycloak Profile и жизненный цикл сессий
+    ├── catalog-service/          # Товары, изображения, поиск и проекции
+    ├── inventory-service/        # Остатки, резервы и распределение
+    ├── payment-service/          # Авторизация, списание, отмена и сверка платежа
+    ├── order-service/            # Корзина, заказ и оркестрация checkout
+    ├── storefront-service/       # Web/iOS BFF, Web-сессии и адаптеры gRPC
+    └── support-service/          # Обращения, панель операторов и приём голосовых сообщений
 ```
 
 `backend/infra/` содержит только статические конфиги для Compose-сервисов (`gateway/nginx.conf`, `monitoring/*`) — сами compose-файлы лежат в корне `backend/`. Nginx для E2E — отдельно, в `backend/tests/e2e/`.
@@ -59,31 +63,33 @@ backend/
 ```text
 backend/services/<service>/
   src/
-    domain/           # entities/, value_objects/, events/, repositories.py, unit_of_work.py
-    application/      # commands/, queries/, ports/
-    infrastructure/   # db/, security/ — реализации портов
-    api/              # FastAPI-роутеры, HTTP-схемы, composition root
-    contracts/        # framework-independent View (frozen dataclasses) для BFF-ответов
-    core/             # кросс-срезная политика сервиса
-    common/           # локальные утилиты
+    core/
+      domain/         # Сущности, значения, события и порты
+      application/    # Команды, запросы и прикладные порты
+    infrastructure/   # PostgreSQL, брокеры и клиентские адаптеры
+    hosts/            # FastAPI, gRPC и отдельные воркеры
+    contracts/        # Модели данных на границе сервиса
   tests/
-    unit/  integration/  e2e/  performance/
-  k8s/  docs/  ci/  scripts/
 ```
 
-`api/` — текущее и фактическое имя presentation-слоя во всех трёх сервисах; переименование в `presentation/` целится как будущий шаг, но не выполнено ни в одном сервисе — не путать целевое имя с фактическим.
+Storefront использует прикладное ядро без собственной доменной БД. Web-сессии хранятся в Redis. У каждого доменного сервиса собственная БД.
 
 ---
 
 ## 3. Макро-архитектура (межсервисное взаимодействие)
 
-Сервисы **не имеют общих баз данных** и не импортируют код друг друга. Клиент обращается к сервисам только через единый Nginx Gateway (см. глоссарий); синхронные межсервисные вызовы сведены к двум узким точкам в catalog ([ADR 0011](../adr/0011-catalog-service-event-integration.md)).
+Клиентский трафик принимает Nginx. Web и iOS получают данные витрины через Storefront. Checkout проходит через Order, который запрашивает коммерческий снимок у Catalog и вызывает Inventory и Payment сообщениями с корреляцией. Внутренние gRPC-хосты запускаются отдельными процессами. Support читает локальную проекцию пользователей из событий Identity.
 
-![Макро-архитектура: клиент → Gateway → три изолированных сервиса, каждый со своей БД и общим RabbitMQ, catalog дополнительно синхронно ходит в identity; все три сервиса используют Shared Kernel (kernel-domain, kernel-platform, observability); MinIO переиспользуется opt-in LGTM Monitoring оверлеем](diagrams/macro-architecture.png)
+### Проверка при развёртывании
 
-[Открыть интерактивную схему](diagrams/macro-architecture.html) (pan/zoom, переключение темы, трассировка связей — открывать локально в браузере, GitHub не рендерит HTML из репозитория).
+1. Примените миграции Identity, Order и Support. Дождитесь завершения bootstrap. Обновите базовые HTTP-сервисы и воркеры до включения клиентских маршрутов.
+2. Запустите профили `grpc`, `identity-profile`, `order-customer` и `storefront` с TLS и заранее подготовленным realm Keycloak. Включите `identity-keycloak` одновременно с настройкой клиента для Admin API. Проверьте вход и выход Web, профиль iOS, отказ для отключённого аккаунта и повтор checkout по одному ключу.
+3. Включите Kafka сначала для публикации Order, сохраняя RabbitMQ. Сверьте подтверждённые события и отставание потребителя, затем подключите Kafka-потребитель к sales-проекции Catalog. Catalog продолжает потреблять RabbitMQ и обрабатывает повтор по идентификатору заказа. Чтобы отключить пилот, снимите конфигурацию Kafka у обоих воркеров и проверьте очередь RabbitMQ.
+4. Включайте реплики Support и Inventory отдельно через `SUPPORT_READ_DATABASE_URL` и `INVENTORY_READ_DATABASE_URL`. Проверьте чтение после обновления и отставание. При откате очистите соответствующий URL и перезапустите HTTP-процесс.
+5. Для приёма обращений запустите `support-telegram` и `support-voice` с секретами, приватным хранилищем и локальной моделью Whisper. Проверьте повторную доставку webhook, создание одного тикета и очистку исходного аудио.
+6. На тестовом стеке из `backend/` выполните `uv run --package catalog-service pytest tests/e2e -q` и `uv run --package catalog-service python loadtests/storefront_public.py --base-url http://127.0.0.1:8088`. Порог p95/p99 для каталога 100/200 мс, для поиска 150/300 мс при 30 запросах в секунду. Для отката клиентского трафика снимите новые маршруты на входе и дождитесь завершения активных checkout. Не удаляйте таблицы состояний, ключи повтора и записи outbox.
 
-`support-service` не изображён со стрелкой к identity: он не делает синхронных HTTP-вызовов к identity вовсе (deny-by-default, [ADR 0012](../adr/0012-support-service-event-integration.md)) — единственный канал его зависимости от identity — доставка событий через RabbitMQ.
+Платёжный адаптер тестового стенда имитирует внешний PSP. `payment-api` отклоняет запуск с этим адаптером в `APP_ENV=prod`.
 
 ---
 
