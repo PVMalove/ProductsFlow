@@ -200,6 +200,7 @@ services:
       target: http_api
     environment:
       APP_ENV: ${APP_ENV}
+      CATALOG_OWNER_BARRIER_KEY_FILE: ${CATALOG_OWNER_BARRIER_KEY_FILE:-}
       CATALOG_DATABASE_URL: ${CATALOG_DATABASE_URL}
       CATALOG_IDENTITY_BASE_URL: ${CATALOG_IDENTITY_BASE_URL}
       CATALOG_OPENSEARCH_URL: ${CATALOG_OPENSEARCH_URL:-http://opensearch:9200}
@@ -210,6 +211,8 @@ services:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minio-admin}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minio-secret-key}
       MINIO_BUCKET_NAME_PRODUCT: ${MINIO_BUCKET_NAME_PRODUCT:-product-chunks}
+    volumes:
+      - ${CATALOG_OWNER_BARRIER_KEY_DIR:-./secrets/owner-barrier}:/run/owner-barrier:ro
     depends_on:
       catalog-bootstrap:
         condition: service_completed_successfully

@@ -8,11 +8,20 @@ import pytest_asyncio
 from aio_pika import ExchangeType
 from aio_pika.abc import AbstractChannel
 from kernel_platform.consumer import consume
+from kernel_platform.outbox.models import OutboxMessage
 from kernel_platform.outbox.settings import EVENTS_EXCHANGE_NAME
+from kernel_platform.owner_barrier import (
+    CONFIRMATION_EVENT,
+    REQUEST_EVENT,
+    REQUEST_QUEUE,
+    OwnerBarrier,
+    OwnerBarrierProof,
+)
 from kernel_platform.topology import declare_topology
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from hosts.owner_barrier_worker import commit_owner_barrier
 from hosts.owner_worker import build_user_event_handler
 from infrastructure.db.owner_read_model import OwnerReadModelRow
 from infrastructure.db.processed_messages import ProcessedMessage
@@ -185,3 +194,64 @@ async def test_worker_hides_deleted_owner_and_ignores_older_activation(
         assert owner.is_active is False
     finally:
         await queue.cancel(consumer_tag)
+
+
+async def test_owner_barrier_signs_only_committed_inactive_states(
+    channel: AbstractChannel,
+    worker_session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    queue = await declare_topology(
+        channel,
+        service_name="catalog-owner-barrier",
+        queue_name=REQUEST_QUEUE,
+        routing_keys=(REQUEST_EVENT,),
+    )
+    await queue.purge()
+    exchange = await channel.get_exchange(EVENTS_EXCHANGE_NAME)
+    proof = OwnerBarrierProof(b"a" * 32)
+    blocked = uuid.uuid4()
+    reactivated = uuid.uuid4()
+    operation_id = uuid.uuid4()
+    async with worker_session_factory.begin() as session:
+        session.add(
+            OwnerReadModelRow(
+                user_id=reactivated,
+                role="user",
+                is_active=True,
+                last_applied_outbox_id=500,
+            )
+        )
+
+    for owner in (blocked, blocked, reactivated):
+        version = 401 if owner == blocked else 402
+        await exchange.publish(
+            aio_pika.Message(
+                body=json.dumps(
+                    {"user_id": str(owner), "operation_id": str(operation_id)}
+                ).encode(),
+                message_id=str(version),
+                type=REQUEST_EVENT,
+            ),
+            routing_key=REQUEST_EVENT,
+        )
+        message = await queue.get(timeout=3)
+        assert message is not None
+        async with message.process():
+            await commit_owner_barrier(worker_session_factory, proof, message)
+
+    async with worker_session_factory() as session:
+        row = await session.get(OwnerReadModelRow, blocked)
+        assert row is not None and not row.is_active
+        active = await session.get(OwnerReadModelRow, reactivated)
+        assert active is not None and active.is_active
+        confirmations = (
+            await session.scalars(
+                select(OutboxMessage).where(
+                    OutboxMessage.event_type == CONFIRMATION_EVENT,
+                    OutboxMessage.aggregate_id.in_((blocked, reactivated)),
+                )
+            )
+        ).all()
+    assert len(confirmations) == 1
+    payload = confirmations[0].payload
+    assert proof.verify(OwnerBarrier(blocked, operation_id, 401), payload["proof"])

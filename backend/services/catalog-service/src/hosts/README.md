@@ -8,6 +8,7 @@
 - [`grpc_api.py`](grpc_api.py). Авторизованный коммерческий снимок для Order.
 - [`grpc_read.py`](grpc_read.py). Чтение публичной витрины.
 - [`owner_worker.py`](owner_worker.py). Локальная проекция аккаунтов Identity.
+- [`owner_barrier_worker.py`](owner_barrier_worker.py). Транзакционный барьер записи и подписанное подтверждение Identity.
 - [`search_worker.py`](search_worker.py). Индексация OpenSearch.
 - [`search_reindex.py`](search_reindex.py). Переиндексация поиска.
 - [`read_model_worker.py`](read_model_worker.py). Проекции количества и продаж.
