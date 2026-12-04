@@ -16,6 +16,10 @@ services:
       MINIO_PUBLIC_ENDPOINT: http://gateway
     restart: unless-stopped
 
+  catalog-grpc:
+    environment:
+      APP_ENV: prod
+
   support-api:
     environment:
       APP_ENV: prod
