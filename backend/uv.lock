@@ -2260,6 +2260,7 @@ version = "0.1.0"
 source = { virtual = "services/storefront-service" }
 dependencies = [
     { name = "fastapi" },
+    { name = "googleapis-common-protos" },
     { name = "httpx" },
     { name = "kernel-platform", extra = ["grpc"] },
     { name = "observability" },
@@ -2280,6 +2281,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "fastapi", specifier = ">=0.141.1" },
+    { name = "googleapis-common-protos" },
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "kernel-platform", extras = ["grpc"], editable = "libs/kernel-platform" },
     { name = "observability", editable = "libs/observability" },

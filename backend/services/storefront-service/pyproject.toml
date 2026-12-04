@@ -5,6 +5,7 @@ description = "Storefront BFF for Web and iOS"
 requires-python = ">=3.14"
 dependencies = [
     "fastapi>=0.141.1",
+    "googleapis-common-protos",
     "httpx>=0.28.1",
     "kernel-platform[grpc]",
     "observability",
@@ -27,7 +28,7 @@ extend = "../../pyproject.toml"
 mypy_path = ["src"]
 
 [[tool.mypy.overrides]]
-module = ["grpc.*", "google.protobuf.*"]
+module = ["grpc.*", "google.protobuf.*", "google.rpc.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

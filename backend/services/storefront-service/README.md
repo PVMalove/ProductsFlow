@@ -19,3 +19,9 @@ FastAPI BFF для публичной витрины Web и iOS. Оба кана
 Чтобы включить маршрут, запустите профиль Compose `identity-profile` и задайте `STOREFRONT_KEYCLOAK_ISSUER`, `STOREFRONT_KEYCLOAK_JWKS_URL` и `STOREFRONT_KEYCLOAK_SECRET_FILE`. Секрет конфиденциального клиента `productsflow-bff` монтируется из `STOREFRONT_KEYCLOAK_SECRET_DIR` в `/run/storefront-keycloak`. При частном центре сертификации для Identity задайте `STOREFRONT_PROFILE_CA_FILE` внутри `/run/identity-profile-ca`.
 
 В realm задайте клиенту `productsflow-bff` отдельный короткий срок жизни access token. Storefront проверяет, что срок делегированного токена укладывается в срок исходного. Для запроса с истекающим исходным токеном iOS обновляет токен перед повтором.
+
+### Корзина и заказы iOS
+
+Параметр `STOREFRONT_ORDER_GRPC_TARGET=order-customer:8081` подключает Order Customer. Запускайте его вместе с профилями `storefront`, `identity-profile` и `order-customer`. Storefront проверяет актуальную активность пользователя через отдельный токен профиля, а команды и запросы Order вызывает с аудиторией `order-api`. При частном центре сертификации задайте `STOREFRONT_ORDER_CA_FILE`.
+
+iOS выполняет `GET /cart`, операции со строками корзины, `GET /orders/checkout-quote` и `POST /orders/checkout` под префиксом `/api/ios/v1`. Если ответ на оформление потерян, `GET /orders/checkout-result` восстанавливает заказ по заголовку `Idempotency-Key`. Все ответы профиля и заказов передаются с `Cache-Control: no-store`.

@@ -10,6 +10,10 @@ from fastapi import APIRouter, Depends, FastAPI, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from kernel_platform.http.envelope import ApiResponse
+from kernel_platform.security.keycloak_access import (
+    KeycloakAccessVerifier,
+    KeycloakExchange,
+)
 from observability.middleware import RequestContextMiddleware
 from pydantic import BaseModel, Field
 
@@ -26,8 +30,11 @@ from core.application.catalog import (
     CatalogSort,
     SearchSort,
 )
+from core.application.order import OrderFailure
 from core.application.profile import Profile, ProfileFailure, ProfileGateway
+from hosts.order_routes import router as order_router
 from infrastructure.catalog_rpc import GrpcCatalogGateway, open_channel
+from infrastructure.order_rpc import GrpcOrderGateway
 from infrastructure.profile_rpc import KeycloakProfileGateway
 from infrastructure.settings import Settings
 
@@ -52,18 +59,20 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             token,
             settings.storefront_catalog_timeout_seconds,
         )
-        app.state.profile = await _profile_gateway(stack, settings, production)
+        app.state.profile, app.state.orders = await _customer_gateways(
+            stack, settings, production
+        )
         yield
 
 
-async def _profile_gateway(
+async def _customer_gateways(
     stack: AsyncExitStack, settings: Settings, production: bool
-) -> ProfileGateway | None:
+) -> tuple[ProfileGateway | None, GrpcOrderGateway | None]:
     issuer = settings.storefront_keycloak_issuer
     jwks = settings.storefront_keycloak_jwks_url
     secret_file = settings.storefront_keycloak_secret_file
-    if not any((issuer, jwks, secret_file)):
-        return None
+    if not any((issuer, jwks, secret_file, settings.storefront_order_grpc_target)):
+        return None, None
     schemes = {"https"} if production else {"https", "http"}
     if not secret_file or any(
         (url := urlsplit(value)).scheme not in schemes
@@ -87,13 +96,47 @@ async def _profile_gateway(
             production=production,
         )
     )
-    return KeycloakProfileGateway(
+    profile = KeycloakProfileGateway(
         http,
         channel,
         issuer=issuer,
         jwks_url=jwks,
         client_secret=secret,
         timeout=settings.storefront_profile_timeout_seconds,
+    )
+
+    if not settings.storefront_order_grpc_target:
+        return profile, None
+    order_channel = await stack.enter_async_context(
+        open_channel(
+            settings.storefront_order_grpc_target,
+            settings.storefront_order_ca_file,
+            production=production,
+        )
+    )
+    source = KeycloakAccessVerifier(
+        http,
+        issuer=issuer,
+        jwks_url=jwks,
+        audience="productsflow-bff",
+        authorized_party="productsflow-ios",
+        scope="bff-access",
+    )
+    order_exchange = KeycloakExchange(
+        http,
+        issuer=issuer,
+        jwks_url=jwks,
+        client_id="productsflow-bff",
+        client_secret=secret,
+        audience="order-api",
+        scope="order-access",
+    )
+    return profile, GrpcOrderGateway(
+        order_channel,
+        source,
+        order_exchange,
+        profile,
+        settings.storefront_order_timeout_seconds,
     )
 
 
@@ -199,14 +242,35 @@ async def catalog_error(_request: Request, error: CatalogFailure) -> JSONRespons
 
 @app.exception_handler(RequestValidationError)
 async def invalid_request(
-    request: Request, _error: RequestValidationError
+    request: Request, error: RequestValidationError
 ) -> JSONResponse:
+    if request.url.path.startswith(("/api/ios/v1/orders", "/api/ios/v1/cart")):
+        if any(item["loc"][0] == "body" for item in error.errors()):
+            return await order_error(request, OrderFailure("invalid_body", 422))
+        return await order_error(request, OrderFailure("invalid_request", 400))
     return await catalog_error(request, CatalogFailure("invalid_request", 400))
 
 
 @app.get("/health/live", include_in_schema=False)
 async def live() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.exception_handler(OrderFailure)
+async def order_error(_request: Request, error: OrderFailure) -> JSONResponse:
+    headers = {"Cache-Control": "no-store"}
+    if error.status == 401:
+        headers["WWW-Authenticate"] = "Bearer"
+    return JSONResponse(
+        status_code=error.status,
+        headers=headers,
+        content={
+            "error": {
+                "code": error.code,
+                "message": "Не удалось выполнить запрос к заказу.",
+            }
+        },
+    )
 
 
 @app.exception_handler(ProfileFailure)
@@ -238,3 +302,4 @@ async def get_profile(request: Request, response: Response) -> ApiResponse[Profi
 
 app.include_router(router, prefix="/api/web/v1")
 app.include_router(router, prefix="/api/ios/v1")
+app.include_router(order_router)
