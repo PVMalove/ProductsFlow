@@ -10,3 +10,10 @@ class Settings(BaseSettings):
     storefront_catalog_token_file: str = "/run/catalog-grpc-read/token"
     storefront_catalog_ca_file: str = ""
     storefront_catalog_timeout_seconds: PositiveFloat = 3.0
+
+    storefront_profile_grpc_target: str = "identity-profile:8081"
+    storefront_profile_ca_file: str = ""
+    storefront_profile_timeout_seconds: PositiveFloat = 3.0
+    storefront_keycloak_issuer: str = ""
+    storefront_keycloak_jwks_url: str = ""
+    storefront_keycloak_secret_file: str = ""

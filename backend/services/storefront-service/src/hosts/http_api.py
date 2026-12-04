@@ -1,10 +1,12 @@
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 from typing import Annotated
+from urllib.parse import urlsplit
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, FastAPI, Query, Request
+import httpx
+from fastapi import APIRouter, Depends, FastAPI, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from kernel_platform.http.envelope import ApiResponse
@@ -24,7 +26,9 @@ from core.application.catalog import (
     CatalogSort,
     SearchSort,
 )
+from core.application.profile import Profile, ProfileFailure, ProfileGateway
 from infrastructure.catalog_rpc import GrpcCatalogGateway, open_channel
+from infrastructure.profile_rpc import KeycloakProfileGateway
 from infrastructure.settings import Settings
 
 
@@ -34,17 +38,63 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     token = Path(settings.storefront_catalog_token_file).read_text().strip()
     if not token:
         raise RuntimeError("Storefront Catalog service token is empty")
-    async with open_channel(
-        settings.storefront_catalog_grpc_target,
-        settings.storefront_catalog_ca_file,
-        production=settings.app_env.lower() in {"prod", "production"},
-    ) as channel:
+    production = settings.app_env.lower() in {"prod", "production"}
+    async with AsyncExitStack() as stack:
+        channel = await stack.enter_async_context(
+            open_channel(
+                settings.storefront_catalog_grpc_target,
+                settings.storefront_catalog_ca_file,
+                production=production,
+            )
+        )
         app.state.catalog = GrpcCatalogGateway(
             channel,
             token,
             settings.storefront_catalog_timeout_seconds,
         )
+        app.state.profile = await _profile_gateway(stack, settings, production)
         yield
+
+
+async def _profile_gateway(
+    stack: AsyncExitStack, settings: Settings, production: bool
+) -> ProfileGateway | None:
+    issuer = settings.storefront_keycloak_issuer
+    jwks = settings.storefront_keycloak_jwks_url
+    secret_file = settings.storefront_keycloak_secret_file
+    if not any((issuer, jwks, secret_file)):
+        return None
+    schemes = {"https"} if production else {"https", "http"}
+    if not secret_file or any(
+        (url := urlsplit(value)).scheme not in schemes
+        or not url.hostname
+        or url.username is not None
+        or url.fragment
+        or url.query
+        for value in (issuer, jwks)
+    ):
+        raise RuntimeError("Storefront profile requires trusted Keycloak configuration")
+    secret = Path(secret_file).read_text().strip()
+    if not secret:
+        raise RuntimeError("Storefront Keycloak client secret is empty")
+    http = await stack.enter_async_context(
+        httpx.AsyncClient(timeout=settings.storefront_profile_timeout_seconds)
+    )
+    channel = await stack.enter_async_context(
+        open_channel(
+            settings.storefront_profile_grpc_target,
+            settings.storefront_profile_ca_file,
+            production=production,
+        )
+    )
+    return KeycloakProfileGateway(
+        http,
+        channel,
+        issuer=issuer,
+        jwks_url=jwks,
+        client_secret=secret,
+        timeout=settings.storefront_profile_timeout_seconds,
+    )
 
 
 def _catalog(request: Request) -> CatalogGateway:
@@ -157,6 +207,33 @@ async def invalid_request(
 @app.get("/health/live", include_in_schema=False)
 async def live() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.exception_handler(ProfileFailure)
+async def profile_error(_request: Request, error: ProfileFailure) -> JSONResponse:
+    headers = {"Cache-Control": "no-store"}
+    if error.status == 401:
+        headers["WWW-Authenticate"] = "Bearer"
+    return JSONResponse(
+        status_code=error.status,
+        headers=headers,
+        content={"error": {"code": error.code, "message": "Профиль недоступен."}},
+    )
+
+
+@app.get("/api/ios/v1/me")
+async def get_profile(request: Request, response: Response) -> ApiResponse[Profile]:
+    authorization = request.headers.getlist("authorization")
+    if len(authorization) != 1:
+        raise ProfileFailure("invalid_token", 401)
+    scheme, _, token = authorization[0].partition(" ")
+    if scheme.lower() != "bearer" or not token or len(token) > 8192:
+        raise ProfileFailure("invalid_token", 401)
+    profile: ProfileGateway | None = getattr(request.app.state, "profile", None)
+    if profile is None:
+        raise ProfileFailure("profile_unavailable", 503)
+    response.headers["Cache-Control"] = "no-store"
+    return ApiResponse(data=await profile.get_current(token))
 
 
 app.include_router(router, prefix="/api/web/v1")
