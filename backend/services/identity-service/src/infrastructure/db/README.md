@@ -11,6 +11,7 @@
 - [`keycloak_links.py`](keycloak_links.py)
 - [`unit_of_work.py`](unit_of_work.py)
 - [`user_repository.py`](user_repository.py)
+- [`historical_reconciliation.py`](historical_reconciliation.py). Выбирает исторические деактивации, сохраняет статус проверки и пишет аудит.
 
 ## Правило слоя
 

@@ -15,6 +15,7 @@ from core.domain.value_objects.user_id import UserId
 from infrastructure.db import audit as _audit  # noqa: F401
 from infrastructure.db.deactivation import supersede_pending
 from infrastructure.db.entity_configurations.models import UserModel
+from infrastructure.db.historical_reconciliation import finish_historical_reconciliation
 from infrastructure.db.keycloak_links import enqueue_keycloak_sync
 
 _UserRows = list[UserModel]
@@ -85,6 +86,10 @@ class UserRepository:
             await enqueue_keycloak_sync(
                 self.session, row.id, enabled=user.is_active and not user.is_deleted
             )
+            if user.is_active and not user.is_deleted:
+                await finish_historical_reconciliation(
+                    self.session, row.id, "superseded"
+                )
             if user.is_active or user.is_deleted:
                 await supersede_pending(self.session, row.id)
         await drain_events_to_outbox(self.session, user)

@@ -14,6 +14,7 @@ from infrastructure.db.entity_configurations.models import (
     KeycloakProfileLinkModel,
     KeycloakSyncJobModel,
 )
+from infrastructure.db.historical_reconciliation import finish_historical_reconciliation
 from infrastructure.keycloak.admin import KeycloakAdmin, KeycloakSyncError
 from settings import settings
 
@@ -62,6 +63,7 @@ async def synchronize_one(
             job.last_failure = None
             if not job.desired_enabled:
                 await acknowledge_keycloak(session, link.user_id)
+                await finish_historical_reconciliation(session, link.user_id, "revoked")
         return True
 
 
