@@ -17,3 +17,7 @@ class Settings(BaseSettings):
     storefront_keycloak_issuer: str = ""
     storefront_keycloak_jwks_url: str = ""
     storefront_keycloak_secret_file: str = ""
+
+    storefront_order_grpc_target: str = ""
+    storefront_order_ca_file: str = ""
+    storefront_order_timeout_seconds: PositiveFloat = 5.0
