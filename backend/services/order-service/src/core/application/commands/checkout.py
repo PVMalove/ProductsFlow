@@ -103,27 +103,29 @@ class CheckoutCommandHandler:
                 )
                 return Result[OrderView].fail(CartErrors.line_locked())
 
-            quoted_lines: list[OrderLine] = []
-            for line in cart.lines:
-                quote = await self._catalog.get_quote(
-                    line.product_id, line.quantity, bearer_token=command.bearer_token
+            quote_items = [(line.product_id, line.quantity) for line in cart.lines]
+            quotes = await self._catalog.get_quotes(
+                quote_items, bearer_token=command.bearer_token
+            )
+            if (
+                quotes is None
+                or [(line.product_id, line.quantity) for line in quotes] != quote_items
+                or any(line.unit_price_kopecks < 0 for line in quotes)
+            ):
+                logger.warning(
+                    "Checkout отклонён: Catalog не вернул корректные котировки для %d позиций",
+                    len(quote_items),
                 )
-                if not quote.ok or quote.line is None:
-                    logger.warning(
-                        "Checkout отклонён: catalog quote недоступен "
-                        "product_id=%s user_id=%s",
-                        line.product_id,
-                        command.actor.id,
-                    )
-                    raise CatalogUnavailableError
-                quoted_lines.append(
-                    OrderLine(
-                        id=uuid.uuid4(),
-                        product_id=line.product_id,
-                        quantity=line.quantity,
-                        unit_price_kopecks=quote.line.unit_price_kopecks,
-                    )
+                raise CatalogUnavailableError
+            quoted_lines = [
+                OrderLine(
+                    id=uuid.uuid4(),
+                    product_id=line.product_id,
+                    quantity=line.quantity,
+                    unit_price_kopecks=line.unit_price_kopecks,
                 )
+                for line in quotes
+            ]
 
             now = self._clock()
             order = Order.create(

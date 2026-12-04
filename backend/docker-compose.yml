@@ -650,6 +650,10 @@ services:
       ORDER_SAGA_STEP_TIMEOUT_SECONDS: ${ORDER_SAGA_STEP_TIMEOUT_SECONDS:-180}
       ORDER_IDENTITY_BASE_URL: ${ORDER_IDENTITY_BASE_URL}
       ORDER_CATALOG_BASE_URL: ${ORDER_CATALOG_BASE_URL}
+      ORDER_CATALOG_GRPC_TARGET: ${ORDER_CATALOG_GRPC_TARGET:-}
+      ORDER_CATALOG_GRPC_ROOT_CERT_PATH: ${ORDER_CATALOG_GRPC_ROOT_CERT_PATH:-}
+    volumes:
+      - ${ORDER_CATALOG_GRPC_CA_DIR:-./secrets/catalog-grpc-ca}:/run/catalog-grpc-ca:ro
     depends_on:
       order-bootstrap:
         condition: service_completed_successfully

@@ -6,6 +6,7 @@
 запрашивается от имени покупателя, не service-identity."""
 
 import uuid
+from collections.abc import Sequence
 
 import httpx
 
@@ -32,15 +33,27 @@ class CatalogClient:
                 headers={"Authorization": f"Bearer {bearer_token}"},
             )
             response.raise_for_status()
-        except httpx.HTTPError:
+            body = response.json()
+            data = body.get("data", body)
+            return QuoteResult.success(
+                QuoteLine(
+                    product_id=uuid.UUID(str(data["product_id"])),
+                    unit_price_kopecks=int(data["unit_price_kopecks"]),
+                    quantity=int(data["quantity"]),
+                )
+            )
+        except httpx.HTTPError, AttributeError, KeyError, TypeError, ValueError:
             return QuoteResult.unavailable()
 
-        body = response.json()
-        data = body.get("data", body)
-        return QuoteResult.success(
-            QuoteLine(
-                product_id=uuid.UUID(str(data["product_id"])),
-                unit_price_kopecks=int(data["unit_price_kopecks"]),
-                quantity=int(data["quantity"]),
+    async def get_quotes(
+        self, items: Sequence[tuple[uuid.UUID, int]], *, bearer_token: str
+    ) -> list[QuoteLine] | None:
+        quotes = []
+        for product_id, quantity in items:
+            result = await self.get_quote(
+                product_id, quantity, bearer_token=bearer_token
             )
-        )
+            if not result.ok or result.line is None:
+                return None
+            quotes.append(result.line)
+        return quotes

@@ -2,6 +2,7 @@
 (issue #372)."""
 
 import uuid
+from collections.abc import Sequence
 
 from core.application.ports import QuoteLine, QuoteResult
 
@@ -37,3 +38,16 @@ class FakeCatalogClient:
                 quantity=quantity,
             )
         )
+
+    async def get_quotes(
+        self, items: Sequence[tuple[uuid.UUID, int]], *, bearer_token: str
+    ) -> list[QuoteLine] | None:
+        quotes = []
+        for product_id, quantity in items:
+            result = await self.get_quote(
+                product_id, quantity, bearer_token=bearer_token
+            )
+            if not result.ok or result.line is None:
+                return None
+            quotes.append(result.line)
+        return quotes

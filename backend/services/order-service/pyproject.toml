@@ -8,7 +8,7 @@ dependencies = [
     "asyncpg>=0.31.0",
     "fastapi>=0.141.1",
     "kernel-domain",
-    "kernel-platform",
+    "kernel-platform[grpc]",
     "observability",
     "pydantic-settings>=2.0.0",
     "sqlalchemy[asyncio]>=2.0",
@@ -45,6 +45,10 @@ exclude = ["^whitelist\\.py$"]
 [[tool.mypy.overrides]]
 # asyncpg ships no stubs/py.typed — same treatment identity-service/catalog-service/kernel-platform give it.
 module = ["asyncpg.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["grpc.*", "google.protobuf.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
