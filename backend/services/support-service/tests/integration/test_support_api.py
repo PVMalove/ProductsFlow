@@ -27,6 +27,7 @@ from websockets.typing import Origin
 
 from hosts.http_api.main import app
 from hosts.http_api.session import get_db_session
+from hosts.telegram_worker import dispatch_receipt
 from infrastructure.audio.storage import AudioStorage
 from infrastructure.audio.transcription import Whisper
 from infrastructure.db.engine import build_engine
@@ -34,6 +35,7 @@ from infrastructure.db.entity_configurations.models import (
     IntakeRow,
     TelegramGrantRow,
     TelegramLinkRow,
+    TelegramReceiptRow,
     TelegramUpdateRow,
     TicketMessageModel,
     TicketModel,
@@ -42,6 +44,7 @@ from infrastructure.db.intakes import claim, clean_audio, finish
 from infrastructure.db.telegram import process_update
 from infrastructure.db.user_projection import UserProjectionRow
 from infrastructure.settings import settings
+from infrastructure.telegram_bot import TelegramBot
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -567,8 +570,38 @@ async def test_telegram_webhook_persists_authenticated_private_text_once(
                 and stored.processed_at is not None
                 and stored.body is None
             )
+        confirmation_calls: list[dict] = []
+
+        def send_message(request: httpx.Request) -> httpx.Response:
+            assert request.url.host == "api.telegram.org"
+            assert request.url.path.endswith("/sendMessage")
+            confirmation_calls.append(json.loads(request.content))
+            return httpx.Response(200, json={"ok": True})
+
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(send_message)
+        ) as http:
+            bot = TelegramBot(http, "123:" + "a" * 24)
+            assert await dispatch_receipt(sessions, bot)
+            assert not await dispatch_receipt(sessions, bot)
+            assert len(confirmation_calls) == 1
+            assert confirmation_calls[0]["chat_id"] == chat
+            assert str(messages[0].ticket_id) in confirmation_calls[0]["text"]
+
+            job = await claim(sessions)
+            assert job and job.telegram_file_id == "voice_ref_1"
+            async with sessions.begin() as session:
+                await session.execute(
+                    delete(TelegramLinkRow).where(TelegramLinkRow.chat_id == chat)
+                )
+            assert await finish(sessions, job, "Verified transcript", retry=False)
+            assert await dispatch_receipt(sessions, bot)
+            assert len(confirmation_calls) == 1
     finally:
         async with sessions.begin() as session:
+            await session.execute(
+                delete(TelegramReceiptRow).where(TelegramReceiptRow.user_id == user_id)
+            )
             await session.execute(delete(IntakeRow).where(IntakeRow.user_id == user_id))
             await session.execute(
                 delete(TelegramUpdateRow).where(

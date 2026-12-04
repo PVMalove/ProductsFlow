@@ -11,12 +11,12 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from infrastructure.audio.storage import AudioStorageError, configured_audio_storage
-from infrastructure.audio.telegram import TelegramAudio, TelegramAudioError
 from infrastructure.audio.transcription import TranscriptionUnavailable, Whisper
 from infrastructure.board_signals import BoardSignals
 from infrastructure.db.engine import build_engine
 from infrastructure.db.intakes import claim, clean_audio, expire_uploads, finish
 from infrastructure.settings import settings
+from infrastructure.telegram_bot import TelegramBot, TelegramBotError
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +46,7 @@ async def main() -> None:
             telegram_http = await resources.enter_async_context(
                 httpx.AsyncClient(timeout=15)
             )
-            telegram = TelegramAudio(
+            telegram = TelegramBot(
                 telegram_http,
                 Path(settings.support_telegram_bot_token_file).read_text().strip(),
             )
@@ -78,7 +78,7 @@ async def main() -> None:
                         async with asyncio.timeout(150):
                             if work.telegram_file_id:
                                 if telegram is None:
-                                    raise TelegramAudioError
+                                    raise TelegramBotError
                                 audio = await telegram.get(work.telegram_file_id)
                             elif storage is not None:
                                 audio = await storage.get(work.intake_id)
@@ -87,7 +87,7 @@ async def main() -> None:
                             transcript = await whisper.transcribe(audio)
                     except (
                         AudioStorageError,
-                        TelegramAudioError,
+                        TelegramBotError,
                         TranscriptionUnavailable,
                         TimeoutError,
                     ):

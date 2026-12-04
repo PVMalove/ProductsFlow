@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from core.domain.entities.ticket import Ticket
 from infrastructure.audio.storage import AudioStorage, AudioStorageError
+from infrastructure.db import telegram_receipts
 from infrastructure.db.entity_configurations.models import IntakeRow
 from infrastructure.db.ticket_repository import TicketRepository
 from infrastructure.db.user_projection import UserProjectionRow
@@ -80,7 +81,7 @@ async def accept(
 
 
 async def accept_telegram_voice(
-    session: AsyncSession, *, user_id: UUID, update_id: int, file_id: str
+    session: AsyncSession, *, user_id: UUID, update_id: int, chat_id: int, file_id: str
 ) -> None:
     key = uuid5(NAMESPACE_URL, f"productsflow:telegram-voice:{update_id}")
     await session.execute(
@@ -94,6 +95,7 @@ async def accept_telegram_voice(
             is_voice=True,
             status="queued",
             telegram_file_id=file_id,
+            telegram_chat_id=chat_id,
         )
         .on_conflict_do_nothing(
             index_elements=[IntakeRow.user_id, IntakeRow.request_key]
@@ -166,6 +168,19 @@ async def finish(
                 await TicketRepository(session).create(ticket.value)
                 row.ticket_id = ticket.value.id.value
                 row.status = "created"
+        if (
+            row.telegram_chat_id is not None
+            and user
+            and user.is_active
+            and not user.deleted
+        ):
+            telegram_receipts.enqueue(
+                session,
+                user_id=row.user_id,
+                chat_id=row.telegram_chat_id,
+                ticket_id=row.ticket_id,
+            )
+        row.telegram_chat_id = None
         row.body = None
         row.cleanup_pending = row.is_voice and row.telegram_file_id is None
         row.telegram_file_id = None
