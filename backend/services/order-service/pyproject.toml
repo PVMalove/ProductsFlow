@@ -8,7 +8,7 @@ dependencies = [
     "asyncpg>=0.31.0",
     "fastapi>=0.141.1",
     "kernel-domain",
-    "kernel-platform[grpc]",
+    "kernel-platform[grpc,kafka]",
     "observability",
     "pydantic-settings>=2.0.0",
     "sqlalchemy[asyncio]>=2.0",

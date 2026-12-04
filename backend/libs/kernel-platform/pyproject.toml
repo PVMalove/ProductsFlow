@@ -27,6 +27,7 @@ dependencies = [
 # dev-окружении, --no-editable при сборке production-образа.
 [project.optional-dependencies]
 grpc = ["grpcio>=1.86.0", "protobuf>=7.35.1,<8"]
+kafka = ["aiokafka>=0.13.0"]
 
 [tool.uv.sources]
 kernel-domain = { workspace = true }
@@ -67,7 +68,7 @@ exclude = ["^whitelist\\.py$", "_pb2.*\\.pyi?$"]
 [[tool.mypy.overrides]]
 # asyncpg (OutboxListener's dedicated LISTEN connection, /issue #102)
 # ships no stubs/py.typed — same treatment as monolith's aioboto3.
-module = ["asyncpg.*"]
+module = ["asyncpg.*", "aiokafka.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
