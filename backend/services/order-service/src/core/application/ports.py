@@ -4,6 +4,7 @@ application-слой зависит только от этого `Protocol`, н�
 HTTP-клиента (hexagonal layering, CLAUDE.md)."""
 
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -39,9 +40,9 @@ class QuoteResult:
 
 
 class CatalogQuotePort(Protocol):
-    async def get_quote(
-        self, product_id: uuid.UUID, quantity: int, *, bearer_token: str
-    ) -> QuoteResult: ...
+    async def get_quotes(
+        self, items: Sequence[tuple[uuid.UUID, int]], *, bearer_token: str
+    ) -> list[QuoteLine] | None: ...
 
 
 class CaptureReconciliationOutbox(SagaCommandOutboxRepository, Protocol):

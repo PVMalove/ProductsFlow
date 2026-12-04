@@ -22,7 +22,6 @@ from infrastructure.clock import utc_now
 from infrastructure.db.cart_repository import CartRepository as SqlCartRepository
 from infrastructure.db.order_repository import OrderRepository as SqlOrderRepository
 from infrastructure.db.unit_of_work import SqlOrderServiceUnitOfWork
-from infrastructure.http.catalog_client import CatalogClient
 
 
 def get_cart_uow(session: DbSessionDI) -> CartUnitOfWork:
@@ -40,7 +39,7 @@ CheckoutUnitOfWorkDI = Annotated[CheckoutUnitOfWork, Depends(get_checkout_uow)]
 
 
 def get_catalog_client(request: Request) -> CatalogQuotePort:
-    client: CatalogClient = request.app.state.catalog_client
+    client: CatalogQuotePort = request.app.state.catalog_client
     return client
 
 

@@ -104,6 +104,15 @@ services:
       timeout: 3s
       retries: 30
 
+  catalog-grpc:
+    environment:
+      <<: *catalog-environment
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8081), 2).close()"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+
   catalog-worker:
     environment:
       APP_ENV: e2e
@@ -237,6 +246,10 @@ services:
       <<: *order-environment
       ORDER_IDENTITY_BASE_URL: http://identity-api:8000
       ORDER_CATALOG_BASE_URL: http://catalog-api:8000
+      ORDER_CATALOG_GRPC_TARGET: catalog-grpc:8081
+    depends_on:
+      catalog-grpc:
+        condition: service_healthy
 
   order-worker:
     environment: &order-amqp-environment

@@ -1,6 +1,8 @@
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
+from pathlib import Path
 
+import grpc
 import httpx
 from fastapi import FastAPI
 from kernel_platform.http.exception_handlers import register_error_handlers
@@ -21,6 +23,7 @@ from hosts.http_api.endpoints.checkout import router as checkout_router
 from hosts.http_api.endpoints.orders import router as orders_router
 from hosts.http_api.session import build_sessionmaker
 from infrastructure.http.catalog_client import CatalogClient
+from infrastructure.rpc.catalog_client import GrpcCatalogClient
 from settings import settings
 
 configure_logging(settings.app_env, "order-service")
@@ -31,28 +34,43 @@ configure_logging(settings.app_env, "order-service")
 # применяют.
 _identity_http_client = httpx.AsyncClient(base_url=settings.order_identity_base_url)
 _identity_client = IdentityClient(_identity_http_client)
-# issue #372, D9: отдельный httpx-клиент к catalog-service для авторитетного
-# checkout quote — не переиспользует `_identity_http_client` (разные базовые
-# URL/назначения, тот же приём, что identity vs opensearch клиенты catalog).
-_catalog_http_client = httpx.AsyncClient(base_url=settings.order_catalog_base_url)
-_catalog_client = CatalogClient(_catalog_http_client)
+
+
+async def _catalog_client(
+    resources: AsyncExitStack,
+) -> CatalogClient | GrpcCatalogClient:
+    if not settings.order_catalog_grpc_target:
+        transport = await resources.enter_async_context(
+            httpx.AsyncClient(base_url=settings.order_catalog_base_url)
+        )
+        return CatalogClient(transport)
+
+    root = settings.order_catalog_grpc_root_cert_path
+    target = settings.order_catalog_grpc_target
+    if root or settings.app_env.lower() in {"prod", "production"}:
+        root_cert = Path(root).read_bytes() if root else None
+        channel = grpc.aio.secure_channel(
+            target, grpc.ssl_channel_credentials(root_cert)
+        )
+    else:
+        channel = grpc.aio.insecure_channel(target)
+    await resources.enter_async_context(channel)
+    return GrpcCatalogClient(channel, settings.order_catalog_grpc_timeout_seconds)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    app.state.sessionmaker = build_sessionmaker(settings.order_database_url)
-    instrument_sqlalchemy_sessionmaker(
-        app, app.state.sessionmaker, service_name="order-service"
-    )
-    instrument_sqlalchemy(app, app.state.sessionmaker)
-    app.state.identity_client = _identity_client
-    app.state.catalog_client = _catalog_client
-    await _identity_client.preload()
-    try:
+    async with AsyncExitStack() as resources:
+        resources.push_async_callback(_identity_http_client.aclose)
+        app.state.sessionmaker = build_sessionmaker(settings.order_database_url)
+        instrument_sqlalchemy_sessionmaker(
+            app, app.state.sessionmaker, service_name="order-service"
+        )
+        instrument_sqlalchemy(app, app.state.sessionmaker)
+        app.state.identity_client = _identity_client
+        app.state.catalog_client = await _catalog_client(resources)
+        await _identity_client.preload()
         yield
-    finally:
-        await _identity_http_client.aclose()
-        await _catalog_http_client.aclose()
 
 
 app = FastAPI(title="order-service", lifespan=lifespan)

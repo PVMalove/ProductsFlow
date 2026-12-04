@@ -172,7 +172,14 @@ async def register_and_login(client: httpx.AsyncClient, *, email: str) -> str:
 @pytest_asyncio.fixture(scope="session")
 async def gateway_client() -> AsyncIterator[httpx.AsyncClient]:
     port = _free_tcp_port()
-    environment = {**os.environ, "E2E_GATEWAY_PORT": str(port)}
+    profiles = [
+        name for name in os.environ.get("COMPOSE_PROFILES", "").split(",") if name
+    ]
+    environment = {
+        **os.environ,
+        "COMPOSE_PROFILES": ",".join([*profiles, "grpc"]),
+        "E2E_GATEWAY_PORT": str(port),
+    }
 
     try:
         _run_compose("up", "--build", "--detach", "--wait", environment=environment)

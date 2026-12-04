@@ -1,4 +1,4 @@
-from pydantic import PositiveInt
+from pydantic import PositiveFloat, PositiveInt
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -12,6 +12,9 @@ class Settings(BaseSettings):
     # Базовый URL catalog-service для авторитетного checkout quote
     # (issue #372, D9) — имя сервиса compose-сети, не публичный хост.
     order_catalog_base_url: str = "http://catalog-api:8000"
+    order_catalog_grpc_target: str = ""
+    order_catalog_grpc_root_cert_path: str = ""
+    order_catalog_grpc_timeout_seconds: PositiveFloat = 5.0
     order_amqp_url: str = "amqp://guest:guest@localhost:5672/"
     # issue #372, D6/D8: интервал периодического дренажа reservation_outbox
     # в order-outbox-worker — тот же приём, что `catalog_outbox_poll_interval_seconds`.
