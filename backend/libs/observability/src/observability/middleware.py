@@ -82,6 +82,7 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
         Returns:
             Response: Отформатированный ответ, в который добавлен `X-Request-ID` хэдер."""
         request_id = request.headers.get("x-request-id") or str(uuid.uuid4())
+        request.state.request_id = request_id
         request_id_reset = request_id_var.set(request_id)
         # Trace context first: _set_actor_id can itself log (e.g. a bearer
         # token that fails verification) — if that ran before trace/span
