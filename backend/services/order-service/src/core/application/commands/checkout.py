@@ -13,7 +13,7 @@ from kernel_domain.result import Result
 from kernel_platform.security import Actor
 
 from contracts.order import OrderView
-from core.application.errors import CatalogUnavailableError
+from core.application.checkout_quote import quote_lines
 from core.application.ports import CatalogQuotePort
 from core.application.views import order_view
 from core.domain.checkout_fingerprint import compute_fingerprint
@@ -116,31 +116,6 @@ class CheckoutCommandHandler:
             len(order.lines),
         )
         return Result[OrderView].ok(order_view(order))
-
-
-async def quote_lines(
-    catalog: CatalogQuotePort, cart: Cart, bearer_token: str
-) -> list[OrderLine]:
-    items = [(line.product_id, line.quantity) for line in cart.lines]
-    quotes = await catalog.get_quotes(items, bearer_token=bearer_token)
-    if (
-        quotes is None
-        or [(line.product_id, line.quantity) for line in quotes] != items
-        or any(line.unit_price_kopecks < 0 for line in quotes)
-    ):
-        logger.warning(
-            "Catalog не вернул корректные котировки для %d позиций", len(items)
-        )
-        raise CatalogUnavailableError
-    return [
-        OrderLine(
-            id=uuid.uuid4(),
-            product_id=line.product_id,
-            quantity=line.quantity,
-            unit_price_kopecks=line.unit_price_kopecks,
-        )
-        for line in quotes
-    ]
 
 
 async def commit_checkout(
