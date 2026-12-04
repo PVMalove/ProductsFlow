@@ -1,0 +1,22 @@
+# Support · Инфраструктура
+
+Реализует хранилище обращения, очереди, оповещения и внешние клиенты.
+
+## Структура
+
+- [`db`](db/README.md). Основная БД, реплика списков, Telegram inbox и очереди приёма.
+- [`db/telegram_receipts.py`](db/telegram_receipts.py). Устойчивые подтверждения с арендой и повторами.
+- [`board_signals.py`](board_signals.py). Сигналы панели оператора через Redis.
+- [`telegram_bot.py`](telegram_bot.py). Ограниченная загрузка и отправка через Telegram Bot API.
+- [`audio`](audio/README.md). S3 для аудио витрины и клиент Whisper.
+- [`security`](security/README.md). Проверка токенов и границ авторизации.
+
+## Границы
+
+Перед уведомлением проверяется действующая привязка чата. Временное аудио витрины удаляется после обработки.
+
+## Проверка
+
+Из `backend/` выполните `make check pkg=support-service` и `make test pkg=support-service`.
+
+[README сервиса](../../README.md)
