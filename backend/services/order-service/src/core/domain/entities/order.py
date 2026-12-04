@@ -157,6 +157,7 @@ class Order(Entity[uuid.UUID]):
         failure_reason: str | None,
         created_at: datetime,
         payment_authorization_id: uuid.UUID | None,
+        payment_method_token: str | None = None,
     ) -> None:
         super().__init__(marker, id=id)
         self.user_id = user_id
@@ -166,6 +167,7 @@ class Order(Entity[uuid.UUID]):
         self._failure_reason = failure_reason
         self.created_at = created_at
         self._payment_authorization_id = payment_authorization_id
+        self.payment_method_token = payment_method_token
 
     @property
     def status(self) -> OrderStatus:
@@ -195,6 +197,7 @@ class Order(Entity[uuid.UUID]):
         user_id: uuid.UUID,
         lines: list[OrderLine],
         created_at: datetime,
+        payment_method_token: str | None = None,
     ) -> "Order":
         return cls(
             PRIVATE_MARKER,
@@ -206,6 +209,7 @@ class Order(Entity[uuid.UUID]):
             failure_reason=None,
             created_at=created_at,
             payment_authorization_id=None,
+            payment_method_token=payment_method_token,
         )
 
     @classmethod
@@ -220,6 +224,7 @@ class Order(Entity[uuid.UUID]):
         failure_reason: str | None,
         created_at: datetime,
         payment_authorization_id: uuid.UUID | None = None,
+        payment_method_token: str | None = None,
     ) -> "Order":
         return cls(
             PRIVATE_MARKER,
@@ -231,6 +236,7 @@ class Order(Entity[uuid.UUID]):
             failure_reason=failure_reason,
             created_at=created_at,
             payment_authorization_id=payment_authorization_id,
+            payment_method_token=payment_method_token,
         )
 
     def authorization_amount_kopecks(self) -> int:

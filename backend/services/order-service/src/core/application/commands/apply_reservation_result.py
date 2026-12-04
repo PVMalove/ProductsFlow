@@ -84,7 +84,9 @@ class ApplyReservationResultCommandHandler:
             await self._outbox.enqueue_authorization(
                 order_id=command.order_id,
                 amount_kopecks=order.authorization_amount_kopecks(),
-                payment_method_token=self._payment_method_token,
+                payment_method_token=(
+                    order.payment_method_token or self._payment_method_token
+                ),
             )
         elif order.saga_step is OrderSagaStep.COMPENSATING:
             await self._outbox.enqueue_release(order_id=command.order_id)

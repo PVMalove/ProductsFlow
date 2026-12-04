@@ -17,6 +17,7 @@ from core.application.errors import CatalogUnavailableError
 from core.application.ports import CatalogQuotePort
 from core.application.views import order_view
 from core.domain.checkout_fingerprint import compute_fingerprint
+from core.domain.entities.cart import Cart
 from core.domain.entities.idempotency_key import IdempotencyKeyRecord
 from core.domain.entities.order import Order, OrderLine
 from core.domain.errors import CartErrors, OrderErrors
@@ -103,54 +104,10 @@ class CheckoutCommandHandler:
                 )
                 return Result[OrderView].fail(CartErrors.line_locked())
 
-            quote_items = [(line.product_id, line.quantity) for line in cart.lines]
-            quotes = await self._catalog.get_quotes(
-                quote_items, bearer_token=command.bearer_token
+            quoted_lines = await quote_lines(self._catalog, cart, command.bearer_token)
+            order = await commit_checkout(
+                self._uow, command, cart, quoted_lines, fingerprint, self._clock()
             )
-            if (
-                quotes is None
-                or [(line.product_id, line.quantity) for line in quotes] != quote_items
-                or any(line.unit_price_kopecks < 0 for line in quotes)
-            ):
-                logger.warning(
-                    "Checkout отклонён: Catalog не вернул корректные котировки для %d позиций",
-                    len(quote_items),
-                )
-                raise CatalogUnavailableError
-            quoted_lines = [
-                OrderLine(
-                    id=uuid.uuid4(),
-                    product_id=line.product_id,
-                    quantity=line.quantity,
-                    unit_price_kopecks=line.unit_price_kopecks,
-                )
-                for line in quotes
-            ]
-
-            now = self._clock()
-            order = Order.create(
-                uuid.uuid4(),
-                user_id=command.actor.id,
-                lines=quoted_lines,
-                created_at=now,
-            )
-            cart.lock_for_checkout(order_id=order.id)
-
-            await self._uow.orders.save(order)
-            await self._uow.idempotency_keys.save(
-                IdempotencyKeyRecord(
-                    user_id=command.actor.id,
-                    key=command.idempotency_key,
-                    request_fingerprint=fingerprint,
-                    order_id=order.id,
-                    created_at=now,
-                )
-            )
-            await self._uow.carts.save(cart)
-            await self._uow.saga_command_outbox.enqueue(
-                order_id=order.id, lines=quoted_lines
-            )
-            await self._uow.commit()
 
         logger.info(
             "Checkout создал order_id=%s user_id=%s lines=%d",
@@ -159,3 +116,62 @@ class CheckoutCommandHandler:
             len(order.lines),
         )
         return Result[OrderView].ok(order_view(order))
+
+
+async def quote_lines(
+    catalog: CatalogQuotePort, cart: Cart, bearer_token: str
+) -> list[OrderLine]:
+    items = [(line.product_id, line.quantity) for line in cart.lines]
+    quotes = await catalog.get_quotes(items, bearer_token=bearer_token)
+    if (
+        quotes is None
+        or [(line.product_id, line.quantity) for line in quotes] != items
+        or any(line.unit_price_kopecks < 0 for line in quotes)
+    ):
+        logger.warning(
+            "Catalog не вернул корректные котировки для %d позиций", len(items)
+        )
+        raise CatalogUnavailableError
+    return [
+        OrderLine(
+            id=uuid.uuid4(),
+            product_id=line.product_id,
+            quantity=line.quantity,
+            unit_price_kopecks=line.unit_price_kopecks,
+        )
+        for line in quotes
+    ]
+
+
+async def commit_checkout(
+    uow: CheckoutUnitOfWork,
+    command: CheckoutCommand,
+    cart: Cart,
+    quoted_lines: list[OrderLine],
+    fingerprint: str,
+    now: datetime,
+    *,
+    payment_method_token: str | None = None,
+) -> Order:
+    order = Order.create(
+        uuid.uuid4(),
+        user_id=command.actor.id,
+        lines=quoted_lines,
+        created_at=now,
+        payment_method_token=payment_method_token,
+    )
+    cart.lock_for_checkout(order_id=order.id)
+    await uow.orders.save(order)
+    await uow.idempotency_keys.save(
+        IdempotencyKeyRecord(
+            user_id=command.actor.id,
+            key=command.idempotency_key,
+            request_fingerprint=fingerprint,
+            order_id=order.id,
+            created_at=now,
+        )
+    )
+    await uow.carts.save(cart)
+    await uow.saga_command_outbox.enqueue(order_id=order.id, lines=quoted_lines)
+    await uow.commit()
+    return order

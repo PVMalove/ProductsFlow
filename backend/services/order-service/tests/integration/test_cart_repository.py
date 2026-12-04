@@ -55,6 +55,9 @@ _COMPLETED_ITEMS_REVISION = run_path(
 )
 _WAKEUP_REVISION = run_path(str(_VERSIONS_DIR / "cc5888a3d04e_order_outbox_wakeup.py"))
 _CART_VERSION_REVISION = run_path(str(_VERSIONS_DIR / "92d2ae7a155c_cart_version.py"))
+_PAYMENT_METHOD_REVISION = run_path(
+    str(_VERSIONS_DIR / "240412c5d0e1_checkout_payment_method.py")
+)
 _TABLES = ("cart_lines", "carts")
 _CHECKOUT_TABLES = (
     "orders",
@@ -250,9 +253,15 @@ async def test_alembic_upgrade_to_head_matches_orm_metadata_and_downgrade_revert
                 select(CartModel.version).where(CartModel.id == existing_cart_id)
             )
             assert isinstance(version, uuid.UUID)
+            await connection.run_sync(
+                lambda conn: _run(_PAYMENT_METHOD_REVISION, conn, "upgrade")
+            )
             diffs = await connection.run_sync(_diff_against_orm_metadata)
             assert diffs == []
 
+            await connection.run_sync(
+                lambda conn: _run(_PAYMENT_METHOD_REVISION, conn, "downgrade")
+            )
             await connection.run_sync(
                 lambda conn: _run(_CART_VERSION_REVISION, conn, "downgrade")
             )
