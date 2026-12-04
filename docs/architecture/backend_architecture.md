@@ -56,6 +56,13 @@ backend/
 
 `backend/infra/` содержит только статические конфиги для Compose-сервисов (`gateway/nginx.conf`, `monitoring/*`) — сами compose-файлы лежат в корне `backend/`. Nginx для E2E — отдельно, в `backend/tests/e2e/`.
 
+Памятки общих пакетов.
+
+- [Kernel Domain](../../backend/libs/kernel-domain/README.md) описывает доменные примитивы.
+- [Kernel Platform](../../backend/libs/kernel-platform/README.md) описывает транспорт и транзакции.
+- [Observability](../../backend/libs/observability/README.md) описывает инструментацию.
+- [Test Support](../../backend/libs/test-support/README.md) описывает тестовые контейнеры и фикстуры.
+
 **Окружение — общий workspace-lock, не изоляция по пакету.** Каждый пакет (`libs/*`, `services/*`) объявляет свои зависимости и `[dependency-groups] dev` в собственном `pyproject.toml`, но резолвятся они в один `backend/uv.lock`/`backend/.venv` — отдельных `uv.lock` внутри `libs/*`/`services/*` нет. Это реинтегрированный workspace (`[tool.uv.workspace] members = ["libs/*", "services/*"]` в `backend/pyproject.toml`), понадобившийся для `backend/tests/e2e/` — межсервисного набора тестов, не принадлежащего ни одному пакету и которому нужно одно связное окружение (`httpx`, `pytest`, `pytest-asyncio`). `make check`/`test`/`format pkg=<member>` делают `cd libs/<member>|services/<member> && uv sync --all-packages` — `cd` только выбирает, какой пакет линтуется/тестируется, а не какое окружение резолвится: оно всегда одно на весь `backend/`. Editable path-зависимость на kernel-пакеты — в dev; `--no-editable` — в production-образе каждого сервиса (у Dockerfile своя, изолированная сборка). Ломающее изменение в любом kernel-пакете красит CI-матрицу у всех потребителей сразу — это и есть защитный механизм вместо версионирования kernel semver'ом.
 
 **Раскладка одного сервиса** ([ADR 0006](../adr/0006-service-internal-architecture-baseline.md)):

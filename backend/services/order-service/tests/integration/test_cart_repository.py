@@ -28,6 +28,7 @@ from infrastructure.db.cart_repository import CartRepository
 from infrastructure.db.entity_configurations import models as _models
 from infrastructure.db.entity_configurations.models import (
     CartModel,
+    OrderKafkaDeliveryModel,
     ReservationOutboxModel,
 )
 
@@ -58,6 +59,7 @@ _CART_VERSION_REVISION = run_path(str(_VERSIONS_DIR / "92d2ae7a155c_cart_version
 _PAYMENT_METHOD_REVISION = run_path(
     str(_VERSIONS_DIR / "240412c5d0e1_checkout_payment_method.py")
 )
+_KAFKA_REVISION = run_path(str(_VERSIONS_DIR / "fe1ccf225460_kafka_delivery.py"))
 _TABLES = ("cart_lines", "carts")
 _CHECKOUT_TABLES = (
     "orders",
@@ -67,7 +69,7 @@ _CHECKOUT_TABLES = (
     "processed_messages",
 )
 _SAGA_TRANSITIONS_TABLES = ("order_saga_transitions",)
-_DOMAIN_OUTBOX_TABLES = ("outbox_messages", "inbox_messages")
+_DOMAIN_OUTBOX_TABLES = ("order_kafka_delivery", "outbox_messages", "inbox_messages")
 _ALL_TABLES = (
     *_DOMAIN_OUTBOX_TABLES,
     *_SAGA_TRANSITIONS_TABLES,
@@ -256,9 +258,36 @@ async def test_alembic_upgrade_to_head_matches_orm_metadata_and_downgrade_revert
             await connection.run_sync(
                 lambda conn: _run(_PAYMENT_METHOD_REVISION, conn, "upgrade")
             )
+            await connection.run_sync(
+                lambda conn: _run(_KAFKA_REVISION, conn, "upgrade")
+            )
+            existing_message_id = await connection.scalar(select(outbox.c.id))
+            queued_id = await connection.scalar(
+                select(OrderKafkaDeliveryModel.outbox_id)
+            )
+            assert queued_id == existing_message_id
+
+            new_message_id = await connection.scalar(
+                insert(outbox)
+                .values(
+                    aggregate_type="Order",
+                    aggregate_id=uuid.uuid4(),
+                    event_type="order.completed.v1",
+                    payload={},
+                    occurred_at=created_at,
+                )
+                .returning(outbox.c.id)
+            )
+            queued_ids = await connection.scalars(
+                select(OrderKafkaDeliveryModel.outbox_id)
+            )
+            assert set(queued_ids) == {existing_message_id, new_message_id}
             diffs = await connection.run_sync(_diff_against_orm_metadata)
             assert diffs == []
 
+            await connection.run_sync(
+                lambda conn: _run(_KAFKA_REVISION, conn, "downgrade")
+            )
             await connection.run_sync(
                 lambda conn: _run(_PAYMENT_METHOD_REVISION, conn, "downgrade")
             )

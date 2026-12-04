@@ -230,3 +230,26 @@ class ProcessedMessageModel(Base):
     processed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+
+
+class OrderKafkaDeliveryModel(Base):
+    __tablename__ = "order_kafka_delivery"
+    __table_args__ = (
+        Index(
+            "ix_order_kafka_delivery_due",
+            "next_attempt_at",
+            "outbox_id",
+            postgresql_where=text("delivered_at IS NULL"),
+        ),
+    )
+
+    outbox_id: Mapped[int] = mapped_column(
+        BigInteger,
+        ForeignKey("outbox_messages.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    attempts: Mapped[int] = mapped_column(Integer, server_default="0")
+    next_attempt_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
