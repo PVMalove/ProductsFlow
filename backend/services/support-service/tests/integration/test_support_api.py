@@ -11,10 +11,17 @@ import pytest_asyncio
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from kernel_platform.outbox.models import Base
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+from sqlalchemy import insert, text
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+from testcontainers.community.postgres import PostgresContainer
 
 from hosts.http_api.main import app
 from hosts.http_api.session import get_db_session
+from infrastructure.db.engine import build_engine
+from infrastructure.db.entity_configurations.models import (
+    TicketMessageModel,
+    TicketModel,
+)
 from infrastructure.db.user_projection import UserProjectionRow
 from infrastructure.settings import settings
 
@@ -214,3 +221,86 @@ async def test_support_http_flow_covers_tickets_and_actor_states(
     deactivated = await client.get("/api/v1/tickets", headers=user_headers)
     assert deactivated.status_code == 403
     assert deactivated.json()["error"]["code"] == "FORBIDDEN"
+
+
+async def test_ticket_lists_use_read_database_and_auth_uses_primary(
+    support_api_client: httpx.AsyncClient,
+    support_private_key: bytes,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user_id = uuid4()
+    primary_ticket, replica_ticket = uuid4(), uuid4()
+    authorization = {"Authorization": f"Bearer {_token(support_private_key, user_id)}"}
+    with PostgresContainer("postgres:18.0", driver="asyncpg") as postgres:
+        url = postgres.get_connection_url()
+        replica_writer = build_engine(url)
+        replica_reader = build_engine(url, read_only=True)
+        try:
+            async with replica_writer.begin() as connection:
+                await connection.run_sync(Base.metadata.create_all)
+                await connection.execute(
+                    insert(TicketModel).values(
+                        id=replica_ticket, author_id=user_id, subject="Replica ticket"
+                    )
+                )
+                await connection.execute(
+                    insert(TicketMessageModel).values(
+                        id=uuid4(),
+                        ticket_id=replica_ticket,
+                        author_id=user_id,
+                        body="Help",
+                    )
+                )
+            monkeypatch.setattr(
+                app.state,
+                "read_sessionmaker",
+                async_sessionmaker(replica_reader),
+                raising=False,
+            )
+            async with replica_reader.connect() as connection:
+                assert (
+                    await connection.scalar(text("SHOW transaction_read_only")) == "on"
+                )
+
+            denied = await support_api_client.get(
+                "/api/v1/tickets", headers=authorization
+            )
+            assert denied.status_code == 401
+
+            db_session.add(
+                UserProjectionRow(
+                    user_id=user_id,
+                    role="admin",
+                    is_active=True,
+                    deleted=False,
+                    last_applied_outbox_id=1,
+                )
+            )
+            db_session.add(
+                TicketModel(
+                    id=primary_ticket, author_id=user_id, subject="Primary ticket"
+                )
+            )
+            await db_session.flush()
+            await db_session.execute(
+                insert(TicketMessageModel).values(
+                    id=uuid4(), ticket_id=primary_ticket, author_id=user_id, body="Help"
+                )
+            )
+            await db_session.flush()
+
+            for url_path in ("/api/v1/tickets", "/api/v1/tickets/admin"):
+                listing = await support_api_client.get(url_path, headers=authorization)
+                assert listing.status_code == 200
+                assert [item["id"] for item in listing.json()["data"]] == [
+                    str(replica_ticket)
+                ]
+
+            detail = await support_api_client.get(
+                f"/api/v1/tickets/{primary_ticket}", headers=authorization
+            )
+            assert detail.status_code == 200
+        finally:
+            await replica_reader.dispose()
+            await replica_writer.dispose()

@@ -5,6 +5,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     app_env: str = "dev"
     support_database_url: str = ""
+    support_read_database_url: str = ""
     support_amqp_url: str = "amqp://guest:guest@localhost:5672/"
     support_outbox_enabled: bool = False
     support_outbox_poll_interval_seconds: float = Field(default=1.0, gt=0)
