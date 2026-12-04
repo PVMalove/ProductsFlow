@@ -51,3 +51,9 @@ PostgreSQL уведомляет издателей команд и событи�
 `ORDER_KAFKA_BOOTSTRAP_SERVERS` включает публикацию события `order.completed.v1` в Kafka-топик `productsflow.order.events.v1` перед доставкой в RabbitMQ. Order фиксирует доставку outbox после подтверждения обоих брокеров. Повтор использует тот же идентификатор события и ключ партиции заказа. Команды саги отправляются через RabbitMQ отдельным циклом.
 
 Для TLS с частным центром сертификации укажите `ORDER_KAFKA_CA_FILE` под `/run/order-kafka-ca`. Для изолированной локальной проверки разрешён `ORDER_KAFKA_ALLOW_PLAINTEXT=true`.
+
+## Внутренний gRPC для Storefront
+
+Профиль Compose `order-customer` запускает `OrderCustomerService`. Order принимает делегированный токен с аудиторией `order-api`, клиентом `productsflow-bff` и scope `order-access`. Для котировки Order обменивает его на токен с аудиторией `catalog-checkout` и scope `checkout-quote`. Перед вызовом Catalog проверяются совпадение покупателя и срок делегированного токена.
+
+Укажите `ORDER_CUSTOMER_KEYCLOAK_ISSUER`, `ORDER_CUSTOMER_KEYCLOAK_JWKS_URL` и файл секрета клиента `order-api` через `ORDER_CATALOG_EXCHANGE_SECRET_FILE`. В production требуется TLS, а оформление включается после подключения платёжного провайдера. Локальные проверки используют тестовый PSP.

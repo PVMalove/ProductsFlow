@@ -25,6 +25,12 @@ class Settings(BaseSettings):
     # для demo/test, не секрет. Checkout API не несёт способа оплаты, поэтому
     # сценарий задаётся на deployment, а не на Order (R2 брифа).
     order_payment_method_token: str = "success"
+    order_customer_grpc_bind: str = "[::]:8081"
+    order_customer_keycloak_issuer: str = ""
+    order_customer_keycloak_jwks_url: str = ""
+    order_customer_tls_key_file: str = ""
+    order_customer_tls_cert_file: str = ""
+    order_catalog_exchange_secret_file: str = ""
     order_kafka_bootstrap_servers: str = ""
     order_kafka_ca_file: str = ""
     order_kafka_allow_plaintext: bool = False
