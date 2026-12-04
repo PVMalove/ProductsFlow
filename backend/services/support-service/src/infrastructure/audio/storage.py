@@ -52,7 +52,8 @@ class AudioStorage:
                 response = await client.get_object(
                     Bucket=self._bucket, Key=f"intakes/{intake_id}"
                 )
-                async with response["Body"] as stream:
+                stream = response["Body"]
+                async with stream:
                     audio = bytearray()
                     async for chunk in stream.iter_chunks(65_536):
                         if len(audio) + len(chunk) > MAX_AUDIO_BYTES:
