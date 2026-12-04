@@ -29,9 +29,14 @@ class OwnerReadModelRow(Base):
 
 
 async def get_owner_read_model(
-    session: AsyncSession, user_id: uuid.UUID
+    session: AsyncSession, user_id: uuid.UUID, *, for_write: bool = False
 ) -> OwnerReadModelRow | None:
-    return await session.get(OwnerReadModelRow, user_id)
+    return await session.get(
+        OwnerReadModelRow,
+        user_id,
+        with_for_update={"read": True} if for_write else None,
+        populate_existing=for_write,
+    )
 
 
 async def find_owner_read_model_by_role(
@@ -91,11 +96,14 @@ async def upsert_owner_read_model(
 class SqlOwnerReadModel:
     """SQL-адаптер для application-порта read-модели владельца."""
 
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(self, session: AsyncSession, *, lock_for_write: bool = False) -> None:
         self._session = session
+        self._lock_for_write = lock_for_write
 
     async def get(self, user_id: uuid.UUID) -> OwnerSnapshot | None:
-        row = await get_owner_read_model(self._session, user_id)
+        row = await get_owner_read_model(
+            self._session, user_id, for_write=self._lock_for_write
+        )
         if row is None:
             return None
         return OwnerSnapshot(

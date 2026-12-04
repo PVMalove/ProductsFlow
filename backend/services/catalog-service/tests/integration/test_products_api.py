@@ -870,3 +870,38 @@ async def test_v2_exposes_public_resources_and_problem_details(
         f"{root}/search",
         f"{root}/{{product_id}}",
     }
+
+
+async def test_inactive_owner_cannot_write_with_a_previously_issued_token(
+    catalog_client: httpx.AsyncClient,
+    identity_gateway: FakeIdentityGateway,
+    db_session: AsyncSession,
+) -> None:
+    token, owner_id = _register_owner(identity_gateway)
+    product = await _create_product(catalog_client, token)
+    await upsert_owner_read_model(
+        db_session,
+        user_id=owner_id,
+        role="user",
+        is_active=False,
+        last_applied_outbox_id=10,
+    )
+    for path in ("/api/v1/products", "/api/v2/products"):
+        rejected = await catalog_client.post(
+            path, json=_PRODUCT_PAYLOAD, headers=_auth(token)
+        )
+        assert rejected.status_code == 403, rejected.text
+    rejected = await catalog_client.patch(
+        f"/api/v1/products/{product['id']}",
+        json={"name": "Изменённый товар"},
+        headers=_auth(token),
+    )
+    assert rejected.status_code == 403, rejected.text
+
+    cold_token = "inactive-on-cold-start"
+    identity_gateway.register(cold_token, user_id=uuid.uuid4(), is_active=False)
+    cold = await catalog_client.post(
+        "/api/v2/products", json=_PRODUCT_PAYLOAD, headers=_auth(cold_token)
+    )
+    assert cold.status_code == 403, cold.text
+    assert cold.headers["content-type"] == "application/problem+json"

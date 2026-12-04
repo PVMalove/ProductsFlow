@@ -11,6 +11,7 @@ from core.application.commands import (
     UpdateProductCommandHandler,
     UpsertProductImageCommandHandler,
 )
+from core.application.errors import ProductAccessDeniedError
 from core.application.ports import (
     Actor,
     OwnerReadModel,
@@ -38,7 +39,12 @@ from hosts.http_api.auth import (
 )
 from hosts.http_api.session import DbSessionDI
 from infrastructure.db.audit import SqlProductAuditReader
-from infrastructure.db.owner_read_model import SqlOwnerReadModel
+from infrastructure.db.owner_read_model import (
+    SqlOwnerReadModel,
+)
+from infrastructure.db.owner_read_model import (
+    get_owner_read_model as load_owner_read_model,
+)
 from infrastructure.db.product_repository import (
     ProductRepository as SqlProductRepository,
 )
@@ -69,6 +75,18 @@ def get_owner_read_model(session: DbSessionDI) -> OwnerReadModel:
 OwnerReadModelDI = Annotated[OwnerReadModel, Depends(get_owner_read_model)]
 
 
+async def require_writable_actor(
+    auth: RequiredAuth, session: DbSessionDI
+) -> AuthContext:
+    owner = await load_owner_read_model(session, auth.user_id, for_write=True)
+    if owner is not None and not owner.is_active:
+        raise ProductAccessDeniedError
+    return auth
+
+
+WritableActor = Annotated[AuthContext, Depends(require_writable_actor)]
+
+
 def get_product_audit_reader(session: DbSessionDI) -> ProductAuditReader:
     return SqlProductAuditReader(session)
 
@@ -93,10 +111,12 @@ ApplicationIdentityGatewayDI = Annotated[
 
 def get_create_product_handler(
     uow: CatalogUnitOfWorkDI,
-    owner_read_model: OwnerReadModelDI,
+    session: DbSessionDI,
     identity: ApplicationIdentityGatewayDI,
 ) -> CreateProductCommandHandler:
-    return CreateProductCommandHandler(uow, owner_read_model, identity)
+    return CreateProductCommandHandler(
+        uow, SqlOwnerReadModel(session, lock_for_write=True), identity
+    )
 
 
 CreateProductDI = Annotated[

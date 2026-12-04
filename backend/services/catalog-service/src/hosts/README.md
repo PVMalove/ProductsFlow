@@ -1,0 +1,27 @@
+# Catalog · Хосты
+
+Запускает HTTP и gRPC, миграции и подписчиков каталога.
+
+## Структура
+
+- [`http_api/main.py`](http_api/main.py). Композиция REST v1 и v2.
+- [`grpc_api.py`](grpc_api.py). Авторизованный коммерческий снимок для Order.
+- [`grpc_read.py`](grpc_read.py). Чтение публичной витрины.
+- [`owner_worker.py`](owner_worker.py). Локальная проекция аккаунтов Identity.
+- [`search_worker.py`](search_worker.py). Индексация OpenSearch.
+- [`search_reindex.py`](search_reindex.py). Переиндексация поиска.
+- [`read_model_worker.py`](read_model_worker.py). Проекции количества и продаж.
+- [`outbox_worker.py`](outbox_worker.py). Публикация событий Catalog.
+- [`migrator.py`](migrator.py). Применение миграций.
+
+- [Описание пакета http_api](http_api/README.md)
+
+## Границы
+
+У HTTP, gRPC и фоновых процессов отдельный запуск. RabbitMQ остаётся источником событий проекций, Kafka дополняет поток завершённых заказов.
+
+## Проверка
+
+Из `backend/` выполните `make check pkg=catalog-service` и `make test pkg=catalog-service`.
+
+[README сервиса](../../README.md)

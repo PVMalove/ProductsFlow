@@ -14,8 +14,8 @@ from hosts.http_api.dependencies import (
     DeleteProductImageDI,
     GetProductImageDI,
     OptionalAuth,
-    RequiredAuth,
     UpsertProductImageDI,
+    WritableActor,
     to_actor,
 )
 from hosts.http_api.schemas import (
@@ -43,7 +43,7 @@ async def get_product_image(
 @router.post("/{product_id}/image", response_model=ApiResponse[ProductImageView])
 async def upload_product_image(
     request: Annotated[ProductImageUploadRequest, Depends()],
-    auth: RequiredAuth,
+    auth: WritableActor,
     handler: UpsertProductImageDI,
     read_handler: GetProductImageDI,
     response: Response,
@@ -71,7 +71,7 @@ async def upload_product_image(
 @router.delete("/{product_id}/image", response_model=ApiResponse[None])
 async def delete_product_image(
     request: Annotated[ProductImageDeleteRequest, Depends()],
-    auth: RequiredAuth,
+    auth: WritableActor,
     handler: DeleteProductImageDI,
 ) -> ApiResponse[None]:
     command: DeleteProductImageCommand = request.to_command(actor=to_actor(auth))
