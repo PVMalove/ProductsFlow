@@ -16,6 +16,7 @@ _DEFAULT_SEED_PLACEHOLDER_IMAGE_PATH = str(
 class Settings(BaseSettings):
     app_env: str = "dev"
     catalog_database_url: str = ""
+    catalog_grpc_read_token_file: str = ""
     catalog_grpc_bind: str = "[::]:8081"
     catalog_grpc_tls_cert_path: str = ""
     catalog_grpc_tls_key_path: str = ""

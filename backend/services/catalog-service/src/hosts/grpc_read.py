@@ -1,0 +1,257 @@
+"""Service-authenticated public storefront reads."""
+
+import hmac
+import uuid
+from typing import NoReturn
+
+import grpc
+from kernel_platform.grpc_contracts import catalog_read_pb2 as wire
+from kernel_platform.grpc_contracts.money_pb2 import Money
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from contracts.money import rubles_to_kopecks
+from contracts.product import ProductView
+from core.application.ports import ProductImageUrlBuilder, ProductSearchPort
+from core.application.public_cards import CardQuery, CardSort, decode_cursor
+from core.application.queries.attach_image_urls import attach_image_urls
+from core.application.search_cursor import ProductSortOption, decode_search_cursor
+from infrastructure.db.product_repository import ProductRepository
+from infrastructure.db.public_cards import PublicCardRepository
+
+_MAX_MONEY = 9_007_199_254_740_991
+_CARD_SORTS = {
+    wire.CATALOG_SORT_UNSPECIFIED: CardSort.NEWEST,
+    wire.CATALOG_SORT_NEWEST: CardSort.NEWEST,
+    wire.CATALOG_SORT_PRICE_ASC: CardSort.PRICE_ASC,
+    wire.CATALOG_SORT_PRICE_DESC: CardSort.PRICE_DESC,
+    wire.CATALOG_SORT_POPULAR: CardSort.POPULAR,
+}
+_SEARCH_SORTS = {
+    wire.SEARCH_SORT_UNSPECIFIED: ProductSortOption.RELEVANCE,
+    wire.SEARCH_SORT_RELEVANCE: ProductSortOption.RELEVANCE,
+    wire.SEARCH_SORT_NEWEST: ProductSortOption.NEWEST,
+    wire.SEARCH_SORT_PRICE_ASC: ProductSortOption.PRICE_ASC,
+    wire.SEARCH_SORT_PRICE_DESC: ProductSortOption.PRICE_DESC,
+}
+
+
+async def _abort(
+    context: grpc.aio.ServicerContext, status: grpc.StatusCode, code: str
+) -> NoReturn:
+    await context.abort(status, code)
+    raise AssertionError("gRPC abort returned")
+
+
+def _product_id(value: str) -> uuid.UUID:
+    product_id = uuid.UUID(value)
+    if not product_id.int:
+        raise ValueError("invalid_product_id")
+    return product_id
+
+
+def _filters(
+    request: wire.ListProductCardsRequest | wire.SearchProductsRequest,
+) -> tuple[int, str | None, float | None, float | None]:
+    limit = request.limit if request.HasField("limit") else 20
+    if not 1 <= limit <= 50:
+        raise ValueError("invalid_limit")
+    category = request.category if request.HasField("category") else None
+    low = request.min_price_minor if request.HasField("min_price_minor") else None
+    high = request.max_price_minor if request.HasField("max_price_minor") else None
+    if any(value is not None and not 0 <= value <= _MAX_MONEY for value in (low, high)):
+        raise ValueError("invalid_price_range")
+    if low is not None and high is not None and low > high:
+        raise ValueError("invalid_price_range")
+    return (
+        limit,
+        category,
+        None if low is None else low / 100,
+        None if high is None else high / 100,
+    )
+
+
+def _summary(view: ProductView) -> wire.ProductSummary:
+    amount = rubles_to_kopecks(view.price)
+    if not 0 <= amount <= _MAX_MONEY:
+        raise ValueError("price_out_of_range")
+    result = wire.ProductSummary(
+        product_id=str(view.id),
+        name=view.name,
+        category=view.category,
+        price=Money(amount_minor=amount, currency="RUB"),
+    )
+    if view.image_url is not None:
+        result.image_url = view.image_url
+    return result
+
+
+class CatalogReadService:
+    def __init__(
+        self,
+        sessions: async_sessionmaker[AsyncSession],
+        storage: ProductImageUrlBuilder,
+        bucket_name: str,
+        search: ProductSearchPort,
+        service_token: str,
+    ) -> None:
+        self._sessions = sessions
+        self._storage = storage
+        self._bucket_name = bucket_name
+        self._search = search
+        self._token = service_token.encode()
+
+    async def _authorize(self, context: grpc.aio.ServicerContext) -> None:
+        values = [
+            value.encode()
+            for key, value in context.invocation_metadata()
+            if key == "authorization" and isinstance(value, str)
+        ]
+        if (
+            not self._token
+            or len(values) != 1
+            or not hmac.compare_digest(values[0], b"Bearer " + self._token)
+        ):
+            await _abort(
+                context, grpc.StatusCode.UNAUTHENTICATED, "service_auth_required"
+            )
+
+    async def _with_images(
+        self, session: AsyncSession, products: list[ProductView]
+    ) -> list[ProductView]:
+        return await attach_image_urls(
+            products,
+            repository=ProductRepository(session),
+            storage=self._storage,
+            bucket_name=self._bucket_name,
+        )
+
+    async def ListProductCards(
+        self, request: wire.ListProductCardsRequest, context: grpc.aio.ServicerContext
+    ) -> wire.ListProductCardsResponse:
+        await self._authorize(context)
+        try:
+            limit, category, low, high = _filters(request)
+            sort = _CARD_SORTS.get(request.sort)
+            if sort is None:
+                raise ValueError("invalid_sort")
+            after = (
+                decode_cursor(request.after, sort)
+                if request.HasField("after")
+                else None
+            )
+        except ValueError as exc:
+            await _abort(context, grpc.StatusCode.INVALID_ARGUMENT, str(exc))
+
+        async with self._sessions() as session:
+            page = await PublicCardRepository(session).list(
+                CardQuery(
+                    limit, sort, category, low, high, request.only_in_stock, after
+                )
+            )
+            products = await self._with_images(
+                session, [item.product for item in page.items]
+            )
+        reply = wire.ListProductCardsResponse(
+            items=[
+                wire.CatalogItem(product=_summary(product), in_stock=item.in_stock)
+                for product, item in zip(products, page.items, strict=True)
+            ]
+        )
+        if page.next_cursor is not None:
+            reply.next_cursor = page.next_cursor
+        return reply
+
+    async def GetProductCard(
+        self, request: wire.GetProductCardRequest, context: grpc.aio.ServicerContext
+    ) -> wire.ProductCard:
+        await self._authorize(context)
+        try:
+            product_id = _product_id(request.product_id)
+        except ValueError:
+            await _abort(
+                context, grpc.StatusCode.INVALID_ARGUMENT, "invalid_product_id"
+            )
+        async with self._sessions() as session:
+            card = (await PublicCardRepository(session).get_by_ids([product_id])).get(
+                product_id
+            )
+            if card is None:
+                await _abort(context, grpc.StatusCode.NOT_FOUND, "product_not_found")
+            (product,) = await self._with_images(session, [card.product])
+        return wire.ProductCard(
+            item=wire.CatalogItem(product=_summary(product), in_stock=card.in_stock),
+            description=product.description,
+        )
+
+    async def BatchGetCartProducts(
+        self,
+        request: wire.BatchGetCartProductsRequest,
+        context: grpc.aio.ServicerContext,
+    ) -> wire.BatchGetCartProductsResponse:
+        await self._authorize(context)
+        try:
+            ids = [_product_id(raw) for raw in request.product_ids]
+            if not 1 <= len(ids) <= 100 or len(set(ids)) != len(ids):
+                raise ValueError
+        except ValueError:
+            await _abort(
+                context, grpc.StatusCode.INVALID_ARGUMENT, "invalid_product_ids"
+            )
+        async with self._sessions() as session:
+            cards = await PublicCardRepository(session).get_by_ids(ids)
+            products = await self._with_images(
+                session, [cards[k].product for k in ids if k in cards]
+            )
+        items = []
+        for product in products:
+            item = wire.CartProductSummary(
+                product_id=str(product.id), name=product.name
+            )
+            if product.image_url is not None:
+                item.image_url = product.image_url
+            items.append(item)
+        return wire.BatchGetCartProductsResponse(items=items)
+
+    async def SearchProducts(
+        self, request: wire.SearchProductsRequest, context: grpc.aio.ServicerContext
+    ) -> wire.SearchProductsResponse:
+        await self._authorize(context)
+        try:
+            limit, category, low, high = _filters(request)
+            text = request.query.strip()
+            if not 1 <= len(text) <= 128:
+                raise ValueError("invalid_query")
+            sort = _SEARCH_SORTS.get(request.sort)
+            if sort is None:
+                raise ValueError("invalid_sort")
+            cursor = (
+                decode_search_cursor(request.after, expected_sort=sort)
+                if request.HasField("after")
+                else None
+            )
+        except ValueError as exc:
+            await _abort(context, grpc.StatusCode.INVALID_ARGUMENT, str(exc))
+        async with self._sessions() as session:
+            page = await self._search.search(
+                text,
+                category=category,
+                min_price=low,
+                max_price=high,
+                sort=sort,
+                limit=limit,
+                cursor=cursor,
+            )
+            # Check current visibility even when OpenSearch or its cache is behind.
+            visible = await PublicCardRepository(session).get_by_ids(
+                [view.id for view in page.items]
+            )
+            products = await self._with_images(
+                session,
+                [visible[view.id].product for view in page.items if view.id in visible],
+            )
+        reply = wire.SearchProductsResponse(
+            items=[_summary(product) for product in products]
+        )
+        if page.page_info.next_cursor is not None:
+            reply.next_cursor = page.page_info.next_cursor
+        return reply

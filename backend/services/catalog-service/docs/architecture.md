@@ -156,3 +156,13 @@ uv run --with grpcio-tools==1.86.0 python -m grpc_tools.protoc \
   --grpc_python_out=libs/kernel-platform/src \
   libs/kernel-platform/src/kernel_platform/grpc_contracts/catalog_quote.proto
 ```
+
+### Чтение витрины по gRPC
+
+`CatalogReadService` включается через `CATALOG_GRPC_READ_TOKEN_FILE` в
+профиле `grpc`. BFF передаёт выделенный служебный токен, без токена
+покупателя. Production-профиль использует TLS. List, Get и Batch читают
+публичные карточки, проекции остатков и продаж. Search сверяет видимость
+найденных товаров с PostgreSQL, поэтому устаревший индекс не возвращает
+скрытую карточку. Отсутствующий снимок остатков отображается как отсутствие
+доступного остатка.
