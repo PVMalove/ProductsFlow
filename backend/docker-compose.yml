@@ -291,6 +291,13 @@ services:
       APP_ENV: ${APP_ENV}
       CATALOG_DATABASE_URL: ${CATALOG_DATABASE_URL}
       CATALOG_AMQP_URL: ${CATALOG_AMQP_URL}
+      CATALOG_KAFKA_BOOTSTRAP_SERVERS: ${CATALOG_KAFKA_BOOTSTRAP_SERVERS:-}
+      CATALOG_KAFKA_ORDER_EVENTS_TOPIC: ${CATALOG_KAFKA_ORDER_EVENTS_TOPIC:-productsflow.order.events.v1}
+      CATALOG_KAFKA_SALES_GROUP: ${CATALOG_KAFKA_SALES_GROUP:-productsflow.catalog.sales.v1}
+      CATALOG_KAFKA_CA_FILE: ${CATALOG_KAFKA_CA_FILE:-}
+      CATALOG_KAFKA_ALLOW_PLAINTEXT: ${CATALOG_KAFKA_ALLOW_PLAINTEXT:-false}
+    volumes:
+      - ${CATALOG_KAFKA_CA_DIR:-./secrets/catalog-kafka-ca}:/run/catalog-kafka-ca:ro
     depends_on:
       catalog-migrator:
         condition: service_completed_successfully
