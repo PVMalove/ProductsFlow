@@ -259,6 +259,15 @@ services:
   order-outbox-worker:
     environment: *order-amqp-environment
 
+  storefront-api:
+    environment:
+      APP_ENV: e2e
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=2).close()"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+
   gateway:
     image: nginx:1.27-alpine
     networks:

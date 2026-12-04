@@ -15,6 +15,7 @@ SERVICES = (
     "inventory-service",
     "payment-service",
     "order-service",
+    "storefront-service",
 )
 LIBRARIES = ("kernel-domain", "kernel-platform", "observability", "test-support")
 MEMBERS = (*LIBRARIES, *SERVICES)
@@ -27,7 +28,7 @@ DEPENDENTS = {
     "kernel-domain": {"kernel-platform", *SERVICES},
     "kernel-platform": set(SERVICES),
     "observability": set(SERVICES),
-    "test-support": {"kernel-platform", *SERVICES} - {"identity-service"},
+    "test-support": {"kernel-platform", *SERVICES} - {"identity-service", "storefront-service"},
 }
 SHARED_INFRASTRUCTURE_FILES = {
     ".github/workflows/ci.yml",
