@@ -73,6 +73,13 @@ class OrderErrors:
         )
 
     @staticmethod
+    def idempotency_key_expired() -> Error:
+        return Error.conflict(
+            "idempotency_key_expired",
+            "Срок повтора истёк. Заказ доступен по ключу идемпотентности",
+        )
+
+    @staticmethod
     def order_not_found() -> Error:
         """`order_id` не существует вовсе (issue #377, D5)."""
         return Error.not_found("order_not_found", "Заказ не найден")
