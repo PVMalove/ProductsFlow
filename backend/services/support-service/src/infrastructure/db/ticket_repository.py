@@ -3,7 +3,7 @@ from typing import NoReturn
 
 from kernel_domain.errors import Error
 from kernel_platform.outbox.drain import drain_events_to_outbox
-from sqlalchemy import Select, select, tuple_
+from sqlalchemy import Select, delete, func, select, tuple_, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,7 +21,10 @@ from core.domain.entities.ticket_message import TicketMessage
 from core.domain.repositories import Cursor, MessagePage, PageInfo, TicketPage
 from core.domain.value_objects.ticket_id import TicketId
 from infrastructure.db.entity_configurations.models import (
+    IntakeRow,
     ProcessedMessage,
+    TelegramGrantRow,
+    TelegramLinkRow,
     TicketMessageModel,
     TicketModel,
 )
@@ -77,6 +80,33 @@ class TicketRepository:
         )
         if inserted_id is None:
             return False
+        await self._session.execute(
+            delete(TelegramGrantRow).where(TelegramGrantRow.user_id == user_id)
+        )
+        await self._session.execute(
+            delete(TelegramLinkRow).where(TelegramLinkRow.user_id == user_id)
+        )
+
+        await self._session.execute(
+            delete(IntakeRow).where(
+                IntakeRow.user_id == user_id,
+                IntakeRow.is_voice.is_(False),
+            )
+        )
+        await self._session.execute(
+            update(IntakeRow)
+            .where(IntakeRow.user_id == user_id, IntakeRow.is_voice.is_(True))
+            .values(
+                subject="Удалено",
+                body=None,
+                status="failed",
+                telegram_file_id=None,
+                failure_code="author_inactive",
+                cleanup_pending=True,
+                next_attempt_at=func.now(),
+                lease=None,
+            )
+        )
 
         ticket_rows = list(
             (

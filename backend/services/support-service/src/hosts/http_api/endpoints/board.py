@@ -5,7 +5,6 @@ from time import monotonic
 from typing import Annotated
 from uuid import UUID
 
-import jwt
 from fastapi import APIRouter, Query, Request, Response, WebSocket
 from fastapi.responses import JSONResponse
 from kernel_platform.http.errors import ApiError
@@ -17,9 +16,15 @@ from contracts.ticket import TicketView
 from core.application.queries import ListAdminTicketsQuery
 from core.application.views import ticket_view
 from hosts.http_api.dependencies import ListAdminTicketsDI
+from hosts.http_api.support_credentials import (
+    bearer,
+    credentials,
+    same_origin,
+    same_origin_read,
+    verified_subject,
+)
 from infrastructure.board_signals import BoardSignals
 from infrastructure.db.user_projection import SqlUserProjection
-from infrastructure.security.tokens import verified_user_id
 from infrastructure.settings import settings
 
 router = APIRouter(prefix="/api/v1/support")
@@ -28,44 +33,6 @@ _COOKIE_PATH = "/api/v1/support"
 _FORBIDDEN = ApiError(
     status_code=403, code="forbidden", message="Требуется оператор поддержки"
 )
-
-
-def _same_origin(connection: HTTPConnection) -> bool:
-    origin = connection.headers.getlist("origin")
-    configured = settings.support_public_origin.rstrip("/")
-    return bool(configured and len(origin) == 1 and origin[0] == configured)
-
-
-def _same_origin_read(request: Request) -> bool:
-    if "origin" in request.headers:
-        return _same_origin(request)
-    return bool(
-        settings.support_public_origin
-        and request.headers.get("sec-fetch-site") == "same-origin"
-    )
-
-
-def _bearer(connection: HTTPConnection) -> str | None:
-    header = connection.headers.getlist("authorization")
-    if len(header) != 1:
-        return None
-    scheme, _, token = header[0].partition(" ")
-    return token if scheme.lower() == "bearer" and 0 < len(token) <= 3800 else None
-
-
-def _credentials(connection: HTTPConnection) -> str | None:
-    if "authorization" in connection.headers:
-        return _bearer(connection)
-    return connection.cookies.get(_COOKIE)
-
-
-def _user_id(token: str | None) -> UUID | None:
-    if not token or len(token) > 3800:
-        return None
-    try:
-        return verified_user_id(token, require_expiration=True)
-    except jwt.PyJWTError, ValueError, KeyError, RuntimeError, OSError:
-        return None
 
 
 async def _operator(connection: HTTPConnection, user_id: UUID | None) -> bool:
@@ -84,11 +51,11 @@ def _secure_cookie() -> bool:
 
 @router.post("/session", status_code=204)
 async def start_session(request: Request) -> Response:
-    token = _bearer(request)
+    token = bearer(request)
     if (
         token is None
-        or not _same_origin(request)
-        or not await _operator(request, _user_id(token))
+        or not same_origin(request)
+        or not await _operator(request, verified_subject(token))
     ):
         raise _FORBIDDEN
     response = Response(status_code=204)
@@ -105,7 +72,7 @@ async def start_session(request: Request) -> Response:
 
 @router.delete("/session", status_code=204)
 async def end_session(request: Request) -> Response:
-    if not _same_origin(request):
+    if not same_origin(request):
         raise _FORBIDDEN
     response = Response(status_code=204)
     response.delete_cookie(
@@ -120,8 +87,8 @@ async def end_session(request: Request) -> Response:
 
 @router.get("/session")
 async def current_session(request: Request, response: Response) -> dict[str, object]:
-    user_id = _user_id(_credentials(request))
-    if not _same_origin_read(request) or not await _operator(request, user_id):
+    user_id = verified_subject(credentials(request))
+    if not same_origin_read(request) or not await _operator(request, user_id):
         raise _FORBIDDEN
     response.headers["Cache-Control"] = "no-store"
     return {"user_id": user_id, "role": "admin", "is_operator": True}
@@ -135,8 +102,8 @@ async def read_board(
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> list[TicketView]:
     if (
-        _bearer(request) is None and not _same_origin_read(request)
-    ) or not await _operator(request, _user_id(_credentials(request))):
+        bearer(request) is None and not same_origin_read(request)
+    ) or not await _operator(request, verified_subject(credentials(request))):
         raise _FORBIDDEN
     result = await handler.execute(ListAdminTicketsQuery(limit=limit, is_admin=True))
     response.headers["Cache-Control"] = "no-store"
@@ -161,7 +128,7 @@ async def _send_frames(
             frame = "board.changed"
         except TimeoutError:
             pass
-        user_id = _user_id(token)
+        user_id = verified_subject(token)
         if user_id is None:
             await socket.close(code=1008, reason="session expired")
             return
@@ -176,8 +143,8 @@ async def _send_frames(
 
 @router.websocket("/ws")
 async def board_websocket(socket: WebSocket) -> None:
-    token = _credentials(socket)
-    if not _same_origin(socket) or not await _operator(socket, _user_id(token)):
+    token = credentials(socket)
+    if not same_origin(socket) or not await _operator(socket, verified_subject(token)):
         await socket.close(code=1008)
         return
     signals: BoardSignals | None = getattr(socket.app.state, "board_signals", None)

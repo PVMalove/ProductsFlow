@@ -16,7 +16,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from kernel_platform.outbox.models import Base
 from redis.asyncio import Redis
-from sqlalchemy import delete, insert, text
+from sqlalchemy import delete, insert, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from testcontainers.community.postgres import PostgresContainer
 from testcontainers.core.container import DockerContainer
@@ -27,11 +27,19 @@ from websockets.typing import Origin
 
 from hosts.http_api.main import app
 from hosts.http_api.session import get_db_session
+from infrastructure.audio.storage import AudioStorage
+from infrastructure.audio.transcription import Whisper
 from infrastructure.db.engine import build_engine
 from infrastructure.db.entity_configurations.models import (
+    IntakeRow,
+    TelegramGrantRow,
+    TelegramLinkRow,
+    TelegramUpdateRow,
     TicketMessageModel,
     TicketModel,
 )
+from infrastructure.db.intakes import claim, clean_audio, finish
+from infrastructure.db.telegram import process_update
 from infrastructure.db.user_projection import UserProjectionRow
 from infrastructure.settings import settings
 
@@ -441,5 +449,257 @@ async def test_support_board_websocket_gets_committed_redis_signals(
             await session.execute(
                 delete(UserProjectionRow).where(
                     UserProjectionRow.user_id.in_((admin_id, user_id))
+                )
+            )
+
+
+async def test_telegram_webhook_persists_authenticated_private_text_once(
+    db_engine: AsyncEngine,
+    support_private_key: bytes,
+    _api_schema: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user_id = uuid4()
+    chat = uuid4().int % 10**9 + 1
+    first = uuid4().int % 10**9 + 1
+    sessions = async_sessionmaker(db_engine, expire_on_commit=False)
+    env_secret = "isolated-test-webhook-secret"
+    monkeypatch.setattr(app.state, "sessionmaker", sessions, raising=False)
+    monkeypatch.setattr(app.state, "telegram_secret", env_secret, raising=False)
+    async with sessions.begin() as session:
+        session.add(
+            UserProjectionRow(
+                user_id=user_id,
+                role="user",
+                is_active=True,
+                deleted=False,
+                last_applied_outbox_id=1,
+            )
+        )
+
+    def update(n: int, body: str, *, chat_id: int = chat) -> dict:
+        return {
+            "update_id": first + n,
+            "message": {
+                "chat": {"id": chat_id, "type": "private"},
+                "from": {"id": chat_id, "username": "private-name"},
+                "text": body,
+            },
+        }
+
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://support"
+        ) as client:
+            path = "/api/v1/support/telegram"
+            token = f"Bearer {_token(support_private_key, user_id)}"
+            granted = await client.post(
+                path + "/grants", headers={"Authorization": token}
+            )
+            assert granted.status_code == 200
+            assert granted.headers["cache-control"] == "no-store"
+            code = granted.json()["code"]
+            headers = {"X-Telegram-Bot-Api-Secret-Token": env_secret}
+            rejected = await client.post(path + "/webhook", json=update(0, "untrusted"))
+            assert rejected.status_code == 401
+            oversized = await client.post(
+                path + "/webhook", headers=headers, json=update(0, "x" * 65_536)
+            )
+            assert oversized.status_code == 413
+
+            for data in (
+                update(0, "/start " + code),
+                update(1, "Need assistance"),
+                update(1, "Need assistance"),
+                update(2, "/start " + code, chat_id=chat + 1),
+                update(3, "Unlinked request", chat_id=chat + 1),
+            ):
+                accepted = await client.post(
+                    path + "/webhook", json=data, headers=headers
+                )
+                assert accepted.status_code == 200
+            async with sessions() as session:
+                stored = await session.get(TelegramUpdateRow, first)
+                grant = await session.get(TelegramGrantRow, user_id)
+                assert (
+                    stored is not None
+                    and stored.body is not None
+                    and code not in stored.body
+                )
+                assert grant is not None and grant.code_hash != code
+
+            voice = update(4, "unused")
+            del voice["message"]["text"]
+            voice["message"]["voice"] = {"file_id": "voice_ref_1", "duration": 3}
+            for _ in range(2):
+                queued = await client.post(
+                    path + "/webhook", json=voice, headers=headers
+                )
+                assert queued.status_code == 200
+
+        for _ in range(5):
+            processed, _ = await process_update(sessions)
+            assert processed
+        assert await process_update(sessions) == (False, False)
+        async with sessions() as session:
+            messages = (
+                await session.scalars(
+                    select(TicketMessageModel).where(
+                        TicketMessageModel.author_id == user_id
+                    )
+                )
+            ).all()
+            assert [item.body for item in messages] == ["Need assistance"]
+            link = await session.get(TelegramLinkRow, chat)
+            assert link is not None and link.user_id == user_id
+            assert await session.get(TelegramLinkRow, chat + 1) is None
+            voice_intake = await session.scalar(
+                select(IntakeRow).where(IntakeRow.user_id == user_id)
+            )
+            assert (
+                voice_intake is not None
+                and voice_intake.telegram_file_id == "voice_ref_1"
+            )
+            assert voice_intake.status == "queued"
+            stored = await session.get(TelegramUpdateRow, first + 1)
+            assert (
+                stored is not None
+                and stored.processed_at is not None
+                and stored.body is None
+            )
+    finally:
+        async with sessions.begin() as session:
+            await session.execute(delete(IntakeRow).where(IntakeRow.user_id == user_id))
+            await session.execute(
+                delete(TelegramUpdateRow).where(
+                    TelegramUpdateRow.update_id.between(first, first + 4)
+                )
+            )
+            await session.execute(
+                delete(TelegramLinkRow).where(TelegramLinkRow.user_id == user_id)
+            )
+            await session.execute(
+                delete(TelegramGrantRow).where(TelegramGrantRow.user_id == user_id)
+            )
+            await session.execute(
+                delete(TicketModel).where(TicketModel.author_id == user_id)
+            )
+            await session.execute(
+                delete(UserProjectionRow).where(UserProjectionRow.user_id == user_id)
+            )
+
+
+async def test_voice_intake_is_idempotent_and_cleans_audio_after_ticket_commit(
+    db_engine: AsyncEngine,
+    support_private_key: bytes,
+    _api_schema: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    owner, other = uuid4(), uuid4()
+    sessions = async_sessionmaker(db_engine, expire_on_commit=False)
+    stored: dict[UUID, bytes] = {}
+    uploads = 0
+
+    class Audio(AudioStorage):
+        def __init__(self) -> None:
+            pass
+
+        async def put(self, intake_id: UUID, content: bytes) -> None:
+            nonlocal uploads
+            uploads += 1
+            stored[intake_id] = content
+
+        async def get(self, intake_id: UUID) -> bytes:
+            return stored[intake_id]
+
+        async def delete(self, intake_id: UUID) -> None:
+            del stored[intake_id]
+
+    storage = Audio()
+    monkeypatch.setattr(app.state, "sessionmaker", sessions, raising=False)
+    monkeypatch.setattr(app.state, "audio_storage", storage, raising=False)
+    monkeypatch.setattr(settings, "support_intakes_enabled", True)
+    async with sessions.begin() as session:
+        session.add_all(
+            [
+                UserProjectionRow(
+                    user_id=actor,
+                    role="user",
+                    is_active=True,
+                    deleted=False,
+                    last_applied_outbox_id=1,
+                )
+                for actor in (owner, other)
+            ]
+        )
+
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://support"
+        ) as client:
+            path = "/api/v1/support/intakes/voice"
+            headers = {
+                "Authorization": f"Bearer {_token(support_private_key, owner)}",
+                "X-Support-Subject": "Keyboard%20issue",
+                "Idempotency-Key": str(uuid4()),
+            }
+            content = b"OggS test audio"
+            response = await client.post(path, headers=headers, content=content)
+            assert response.status_code == 202
+            intake_id = UUID(response.json()["id"])
+            assert response.json()["status"] == "queued"
+            assert response.headers["location"].endswith(str(intake_id))
+            replay = await client.post(path, headers=headers, content=content)
+            assert replay.status_code == 202 and replay.json()["id"] == str(intake_id)
+            assert uploads == 1
+            conflict = await client.post(path, headers=headers, content=b"other audio")
+            assert conflict.status_code == 409
+
+            status_url = response.headers["location"]
+            foreign = await client.get(
+                status_url,
+                headers={
+                    "Authorization": f"Bearer {_token(support_private_key, other)}"
+                },
+            )
+            assert foreign.status_code == 404
+
+            work = await claim(sessions)
+            assert work is not None and work.intake_id == intake_id and work.is_voice
+            assert await claim(sessions) is None
+
+            def transcriber(request: httpx.Request) -> httpx.Response:
+                assert request.url.path == "/transcribe"
+                assert request.content == content
+                return httpx.Response(200, json={"text": "The keyboard is broken."})
+
+            async with httpx.AsyncClient(
+                base_url="http://whisper", transport=httpx.MockTransport(transcriber)
+            ) as http:
+                transcript = await Whisper(http).transcribe(
+                    await storage.get(work.intake_id)
+                )
+            assert await finish(sessions, work, transcript, retry=False)
+            assert not await finish(sessions, work, transcript, retry=False)
+            await clean_audio(sessions, storage)
+            assert stored == {}
+            complete = await client.get(status_url, headers=headers)
+            assert (
+                complete.status_code == 200 and complete.json()["status"] == "created"
+            )
+            message_view = await client.get(
+                f"/api/v1/tickets/{complete.json()['ticket_id']}", headers=headers
+            )
+            assert message_view.status_code == 200
+            assert "The keyboard is broken." in message_view.text
+    finally:
+        async with sessions.begin() as session:
+            await session.execute(delete(IntakeRow).where(IntakeRow.user_id == owner))
+            await session.execute(
+                delete(TicketModel).where(TicketModel.author_id == owner)
+            )
+            await session.execute(
+                delete(UserProjectionRow).where(
+                    UserProjectionRow.user_id.in_((owner, other))
                 )
             )
