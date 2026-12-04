@@ -84,3 +84,9 @@ Swagger сервиса будет доступен по адресу: [http://lo
 Для нового realm доступен шаблон [productsflow-realm.json](keycloak/productsflow-realm.json) с клиентами iOS, BFF и Identity Profile. Keycloak генерирует секрет BFF при импорте. Передайте сгенерированный секрет Storefront через файл. Шаблон требует HTTPS, включает PKCE S256 для iOS и разрешает редактировать `pf_user_id` только администратору Keycloak. Для уже существующего realm примените соответствующие настройки клиентов и scope при миграции конфигурации.
 
 Тот же шаблон содержит `order-api` и `catalog-checkout` для двух последовательных обменов. Клиент BFF запрашивает scope `order-access`, затем Order использует свой сгенерированный секрет для получения scope `checkout-quote`. Сроки токенов клиентов ограничены 60 и 20 секундами соответственно.
+
+Для Web realm включает отдельный конфиденциальный клиент `productsflow-web` с Authorization Code и PKCE S256. Замените адрес `storefront.example.test` на точный HTTPS-адрес витрины в redirect URI, Web Origins и post-logout URI. Сгенерированный секрет клиента передаётся Storefront отдельно от секрета клиента обмена.
+
+Профиль Compose `identity-keycloak` запускает отдельный worker Admin REST. Укажите идентификатор сервисного клиента в `IDENTITY_KEYCLOAK_ADMIN_CLIENT` и путь к его секрету в `IDENTITY_KEYCLOAK_ADMIN_SECRET_FILE`. Secret монтируется из `IDENTITY_KEYCLOAK_ADMIN_SECRET_DIR` в `/run/identity-keycloak`. Сервисному аккаунту нужны права чтения и изменения пользователей, завершения их сессий и чтения клиентских согласий.
+
+Изменение активности привязанной учётной записи создаёт задачу PostgreSQL в той же транзакции. Воркер сверяет субъект и защищённый `pf_user_id`, отключает профиль, отзывает online и offline-сессии, затем фиксирует результат. При реактивации ожидающий отзыв выполняется до включения профиля. Пока синхронизация ожидает повтора, Storefront получает неактивный статус.

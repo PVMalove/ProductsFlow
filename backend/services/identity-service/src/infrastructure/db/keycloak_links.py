@@ -1,10 +1,13 @@
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from infrastructure.db.entity_configurations.models import KeycloakProfileLinkModel
+from infrastructure.db.entity_configurations.models import (
+    KeycloakProfileLinkModel,
+    KeycloakSyncJobModel,
+)
 
 
 async def find_profile_id(
@@ -28,3 +31,26 @@ async def bind_profile(
     )
     if await find_profile_id(session, issuer, subject) != user_id:
         raise ValueError("Keycloak account or profile is already linked")
+
+
+async def enqueue_keycloak_sync(
+    session: AsyncSession, user_id: UUID, *, enabled: bool
+) -> None:
+    link = await session.get(KeycloakProfileLinkModel, user_id)
+    if link is None:
+        return
+    await session.execute(
+        insert(KeycloakSyncJobModel)
+        .values(user_id=user_id, desired_enabled=enabled, revoke_pending=not enabled)
+        .on_conflict_do_update(
+            index_elements=[KeycloakSyncJobModel.user_id],
+            set_={
+                "desired_enabled": enabled,
+                "revoke_pending": KeycloakSyncJobModel.revoke_pending | (not enabled),
+                "attempts": 0,
+                "next_attempt_at": func.now(),
+                "completed_at": None,
+                "last_failure": None,
+            },
+        )
+    )

@@ -14,6 +14,7 @@ from core.domain.value_objects.user_id import UserId
 # каждом использовании репозитория, в том числе из application-кода.
 from infrastructure.db import audit as _audit  # noqa: F401
 from infrastructure.db.entity_configurations.models import UserModel
+from infrastructure.db.keycloak_links import enqueue_keycloak_sync
 
 _UserRows = list[UserModel]
 
@@ -71,8 +72,16 @@ class UserRepository:
         row.email = user.email.value
         row.password_hash = user.password_hash
         row.role = user.role.value
+        state_changed = (row.is_active, row.is_deleted) != (
+            user.is_active,
+            user.is_deleted,
+        )
         row.is_active = user.is_active
         row.is_deleted = user.is_deleted
+        if state_changed:
+            await enqueue_keycloak_sync(
+                self.session, row.id, enabled=user.is_active and not user.is_deleted
+            )
         await drain_events_to_outbox(self.session, user)
 
 
