@@ -2,6 +2,8 @@
 
 import logging
 from dataclasses import dataclass
+from typing import Protocol
+from uuid import UUID
 
 from kernel_domain.result import Result
 
@@ -22,11 +24,19 @@ logger = logging.getLogger(__name__)
 class DeactivateUserCommand:
     target_user_id: UserId
     actor_user_id: UserId
+    operation_id: UUID | None = None
+
+
+class DeactivationRecorder(Protocol):
+    async def stage(self, user_id: UUID, operation_id: UUID) -> None: ...
 
 
 class DeactivateUserCommandHandler:
-    def __init__(self, uow: IdentityUnitOfWork) -> None:
+    def __init__(
+        self, uow: IdentityUnitOfWork, recorder: DeactivationRecorder | None = None
+    ) -> None:
         self._uow = uow
+        self._recorder = recorder
 
     async def execute(self, command: DeactivateUserCommand) -> Result[UserView]:
         async with self._uow:
@@ -52,6 +62,10 @@ class DeactivateUserCommandHandler:
                 )
                 return Result[UserView].fail(result.error)
             await self._uow.users.save(user)
+            if command.operation_id is not None:
+                if self._recorder is None:
+                    raise RuntimeError("Deactivation operation recorder is unavailable")
+                await self._recorder.stage(user.id.value, command.operation_id)
             await self._uow.commit()
             logger.info(
                 "Пользователь деактивирован: user_id=%s actor_id=%s",

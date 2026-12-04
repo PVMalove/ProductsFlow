@@ -9,7 +9,7 @@
 - [`keycloak_worker.py`](keycloak_worker.py). Сверка аккаунта и отзыв сессий.
 - [`bind_keycloak_profile.py`](bind_keycloak_profile.py). Операторская привязка subject к пользователю.
 - [`outbox_worker.py`](outbox_worker.py). Доставка событий потребителям.
-- [`workers`](workers/README.md). Фоновые команды и периодическая сверка по локальным задачам.
+- [`workers`](workers/README.md). Обработчик подтверждения барьера деактивации.
 - [`migrator.py`](migrator.py). Миграции PostgreSQL.
 
 - [Описание пакета http_api](http_api/README.md)

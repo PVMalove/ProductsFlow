@@ -56,6 +56,10 @@ class Activated(UserEvent):
 class RoleChanged(UserEvent):
     event_type: str = "user.role_changed.v1"
     role: Role
+    is_active: bool | None = None
 
     def to_payload(self) -> dict[str, Any]:
-        return {**super().to_payload(), "role": self.role.value}
+        payload = {**super().to_payload(), "role": self.role.value}
+        if self.is_active is not None:
+            payload["is_active"] = self.is_active
+        return payload

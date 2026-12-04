@@ -8,6 +8,7 @@ from kernel_platform.outbox.publisher import compute_backoff
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from infrastructure.db.deactivation import acknowledge_keycloak
 from infrastructure.db.engine import build_engine
 from infrastructure.db.entity_configurations.models import (
     KeycloakProfileLinkModel,
@@ -59,6 +60,8 @@ async def synchronize_one(
             job.completed_at = datetime.now(UTC)
             job.revoke_pending = False
             job.last_failure = None
+            if not job.desired_enabled:
+                await acknowledge_keycloak(session, link.user_id)
         return True
 
 
