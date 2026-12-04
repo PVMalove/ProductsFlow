@@ -38,6 +38,9 @@ FROM runtime AS ticket_worker
 STOPSIGNAL SIGINT
 CMD ["python", "-m", "hosts.ticket_worker"]
 
+FROM runtime AS telegram_worker
+CMD ["python", "-m", "hosts.telegram_worker"]
+
 FROM runtime AS http_api
 EXPOSE 8000
 CMD ["uvicorn", "hosts.http_api.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log", "--ws-max-size", "4096"]

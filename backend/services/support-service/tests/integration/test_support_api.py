@@ -16,7 +16,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from kernel_platform.outbox.models import Base
 from redis.asyncio import Redis
-from sqlalchemy import delete, insert, text
+from sqlalchemy import delete, insert, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from testcontainers.community.postgres import PostgresContainer
 from testcontainers.core.container import DockerContainer
@@ -29,9 +29,13 @@ from hosts.http_api.main import app
 from hosts.http_api.session import get_db_session
 from infrastructure.db.engine import build_engine
 from infrastructure.db.entity_configurations.models import (
+    TelegramGrantRow,
+    TelegramLinkRow,
+    TelegramUpdateRow,
     TicketMessageModel,
     TicketModel,
 )
+from infrastructure.db.telegram import process_update
 from infrastructure.db.user_projection import UserProjectionRow
 from infrastructure.settings import settings
 
@@ -442,4 +446,122 @@ async def test_support_board_websocket_gets_committed_redis_signals(
                 delete(UserProjectionRow).where(
                     UserProjectionRow.user_id.in_((admin_id, user_id))
                 )
+            )
+
+
+async def test_telegram_webhook_persists_authenticated_private_text_once(
+    db_engine: AsyncEngine,
+    support_private_key: bytes,
+    _api_schema: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user_id = uuid4()
+    chat = uuid4().int % 10**9 + 1
+    first = uuid4().int % 10**9 + 1
+    sessions = async_sessionmaker(db_engine, expire_on_commit=False)
+    env_secret = "isolated-test-webhook-secret"
+    monkeypatch.setattr(app.state, "sessionmaker", sessions, raising=False)
+    monkeypatch.setattr(app.state, "telegram_secret", env_secret, raising=False)
+    async with sessions.begin() as session:
+        session.add(
+            UserProjectionRow(
+                user_id=user_id,
+                role="user",
+                is_active=True,
+                deleted=False,
+                last_applied_outbox_id=1,
+            )
+        )
+
+    def update(n: int, body: str, *, chat_id: int = chat) -> dict:
+        return {
+            "update_id": first + n,
+            "message": {
+                "chat": {"id": chat_id, "type": "private"},
+                "from": {"id": chat_id, "username": "private-name"},
+                "text": body,
+            },
+        }
+
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://support"
+        ) as client:
+            path = "/api/v1/support/telegram"
+            token = f"Bearer {_token(support_private_key, user_id)}"
+            granted = await client.post(
+                path + "/grants", headers={"Authorization": token}
+            )
+            assert granted.status_code == 200
+            assert granted.headers["cache-control"] == "no-store"
+            code = granted.json()["code"]
+            headers = {"X-Telegram-Bot-Api-Secret-Token": env_secret}
+            rejected = await client.post(path + "/webhook", json=update(0, "untrusted"))
+            assert rejected.status_code == 401
+            oversized = await client.post(
+                path + "/webhook", headers=headers, json=update(0, "x" * 65_536)
+            )
+            assert oversized.status_code == 413
+
+            for data in (
+                update(0, "/start " + code),
+                update(1, "Need assistance"),
+                update(1, "Need assistance"),
+                update(2, "/start " + code, chat_id=chat + 1),
+                update(3, "Unlinked request", chat_id=chat + 1),
+            ):
+                accepted = await client.post(
+                    path + "/webhook", json=data, headers=headers
+                )
+                assert accepted.status_code == 200
+            async with sessions() as session:
+                stored = await session.get(TelegramUpdateRow, first)
+                grant = await session.get(TelegramGrantRow, user_id)
+                assert (
+                    stored is not None
+                    and stored.body is not None
+                    and code not in stored.body
+                )
+                assert grant is not None and grant.code_hash != code
+
+        for _ in range(4):
+            processed, _ = await process_update(sessions)
+            assert processed
+        assert await process_update(sessions) == (False, False)
+        async with sessions() as session:
+            messages = (
+                await session.scalars(
+                    select(TicketMessageModel).where(
+                        TicketMessageModel.author_id == user_id
+                    )
+                )
+            ).all()
+            assert [item.body for item in messages] == ["Need assistance"]
+            link = await session.get(TelegramLinkRow, chat)
+            assert link is not None and link.user_id == user_id
+            assert await session.get(TelegramLinkRow, chat + 1) is None
+            stored = await session.get(TelegramUpdateRow, first + 1)
+            assert (
+                stored is not None
+                and stored.processed_at is not None
+                and stored.body is None
+            )
+    finally:
+        async with sessions.begin() as session:
+            await session.execute(
+                delete(TelegramUpdateRow).where(
+                    TelegramUpdateRow.update_id.between(first, first + 3)
+                )
+            )
+            await session.execute(
+                delete(TelegramLinkRow).where(TelegramLinkRow.user_id == user_id)
+            )
+            await session.execute(
+                delete(TelegramGrantRow).where(TelegramGrantRow.user_id == user_id)
+            )
+            await session.execute(
+                delete(TicketModel).where(TicketModel.author_id == user_id)
+            )
+            await session.execute(
+                delete(UserProjectionRow).where(UserProjectionRow.user_id == user_id)
             )

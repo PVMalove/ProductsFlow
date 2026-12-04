@@ -3,7 +3,7 @@ from typing import NoReturn
 
 from kernel_domain.errors import Error
 from kernel_platform.outbox.drain import drain_events_to_outbox
-from sqlalchemy import Select, select, tuple_
+from sqlalchemy import Select, delete, select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,6 +22,8 @@ from core.domain.repositories import Cursor, MessagePage, PageInfo, TicketPage
 from core.domain.value_objects.ticket_id import TicketId
 from infrastructure.db.entity_configurations.models import (
     ProcessedMessage,
+    TelegramGrantRow,
+    TelegramLinkRow,
     TicketMessageModel,
     TicketModel,
 )
@@ -77,6 +79,12 @@ class TicketRepository:
         )
         if inserted_id is None:
             return False
+        await self._session.execute(
+            delete(TelegramGrantRow).where(TelegramGrantRow.user_id == user_id)
+        )
+        await self._session.execute(
+            delete(TelegramLinkRow).where(TelegramLinkRow.user_id == user_id)
+        )
 
         ticket_rows = list(
             (

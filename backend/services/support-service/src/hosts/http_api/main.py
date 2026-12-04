@@ -1,6 +1,7 @@
 import asyncio
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
+from pathlib import Path
 
 from fastapi import FastAPI
 from kernel_platform.http.exception_handlers import register_error_handlers
@@ -18,6 +19,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from core.application.errors import ApplicationError
 from hosts.http_api.endpoints.board import router as board_router
+from hosts.http_api.endpoints.telegram import router as telegram_router
 from hosts.http_api.endpoints.tickets import router as tickets_router
 from infrastructure.board_signals import BoardSignals
 from infrastructure.db.engine import build_engine
@@ -31,6 +33,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     async with AsyncExitStack() as resources:
         app.state.read_sessionmaker = None
         app.state.board_signals = None
+        app.state.telegram_secret = ""
+        if settings.support_telegram_webhook_secret_file:
+            secret = (
+                Path(settings.support_telegram_webhook_secret_file).read_text().strip()
+            )
+            if not secret or not secret.isascii():
+                raise RuntimeError(
+                    "Support Telegram webhook secret is missing or invalid"
+                )
+            app.state.telegram_secret = secret
         if settings.support_database_url:
             engine = build_engine(settings.support_database_url)
             resources.push_async_callback(engine.dispose)
@@ -75,3 +87,4 @@ instrument_fastapi(app, service_name="support-service")
 instrument_httpx()
 app.include_router(tickets_router)
 app.include_router(board_router)
+app.include_router(telegram_router)
