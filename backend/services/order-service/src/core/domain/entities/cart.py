@@ -13,6 +13,7 @@ from core.domain.errors import CartErrors
 from core.domain.value_objects.cart_id import CartId
 
 _MISSING = object()
+_MAX_QUANTITY = 2**31 - 1
 
 # issue #372, D7: единственная причина, по которой строка остаётся в Cart
 # после частичного резерва, — `InventoryReserved.unavailable_lines` не несёт
@@ -74,7 +75,7 @@ class Cart(Entity[CartId]):
     def add_line(
         self, *, line_id: uuid.UUID, product_id: uuid.UUID, quantity: int, now: datetime
     ) -> Result[CartLine]:
-        if quantity <= 0:
+        if not 0 < quantity <= _MAX_QUANTITY:
             return Result[CartLine].fail(CartErrors.invalid_quantity())
 
         existing = self._line_by_product_id(product_id)
@@ -85,6 +86,8 @@ class Cart(Entity[CartId]):
                 return Result[CartLine].fail(CartErrors.line_locked())
             # D4: повторное добавление того же товара увеличивает quantity
             # уже существующей строки, а не создаёт отдельную запись.
+            if existing.quantity > _MAX_QUANTITY - quantity:
+                return Result[CartLine].fail(CartErrors.invalid_quantity())
             existing.quantity += quantity
             self.version = uuid.uuid4()
             return Result[CartLine].ok(existing)
@@ -99,7 +102,7 @@ class Cart(Entity[CartId]):
     def update_line_quantity(
         self, *, line_id: uuid.UUID, quantity: int
     ) -> Result[CartLine]:
-        if quantity <= 0:
+        if not 0 < quantity <= _MAX_QUANTITY:
             return Result[CartLine].fail(CartErrors.invalid_quantity())
 
         line = self._line_by_id(line_id)

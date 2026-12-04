@@ -189,7 +189,7 @@ services:
       - backend-network
 
   catalog-grpc:
-    profiles: [grpc, storefront]
+    profiles: [grpc, storefront, order-customer]
     restart: unless-stopped
     build:
       context: .
@@ -719,6 +719,35 @@ services:
         condition: service_completed_successfully
       rabbitmq:
         condition: service_healthy
+    networks:
+      - backend-network
+
+  order-customer:
+    profiles: [order-customer]
+    restart: unless-stopped
+    build:
+      context: .
+      dockerfile: services/order-service/Dockerfile
+      target: grpc_customer
+    environment:
+      APP_ENV: ${APP_ENV}
+      ORDER_DATABASE_URL: ${ORDER_DATABASE_URL}
+      ORDER_CUSTOMER_KEYCLOAK_ISSUER: ${ORDER_CUSTOMER_KEYCLOAK_ISSUER:-}
+      ORDER_CUSTOMER_KEYCLOAK_JWKS_URL: ${ORDER_CUSTOMER_KEYCLOAK_JWKS_URL:-}
+      ORDER_CUSTOMER_TLS_KEY_FILE: ${ORDER_CUSTOMER_TLS_KEY_FILE:-}
+      ORDER_CUSTOMER_TLS_CERT_FILE: ${ORDER_CUSTOMER_TLS_CERT_FILE:-}
+      ORDER_CATALOG_EXCHANGE_SECRET_FILE: ${ORDER_CATALOG_EXCHANGE_SECRET_FILE:-}
+      ORDER_CATALOG_GRPC_TARGET: ${ORDER_CATALOG_GRPC_TARGET:-catalog-grpc:8081}
+      ORDER_CATALOG_GRPC_ROOT_CERT_PATH: ${ORDER_CATALOG_GRPC_ROOT_CERT_PATH:-}
+    volumes:
+      - ${ORDER_CUSTOMER_TLS_DIR:-./secrets/order-customer}:/run/order-customer-tls:ro
+      - ${ORDER_CATALOG_EXCHANGE_SECRET_DIR:-./secrets/order-exchange}:/run/order-exchange:ro
+      - ${ORDER_CATALOG_GRPC_ROOT_CERT_DIR:-./secrets/order-grpc-ca}:/run/order-grpc-ca:ro
+    depends_on:
+      order-bootstrap:
+        condition: service_completed_successfully
+      catalog-grpc:
+        condition: service_started
     networks:
       - backend-network
 

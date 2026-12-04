@@ -8,21 +8,18 @@ from kernel_platform.http.errors import ApiError
 from kernel_platform.http.match import unwrap_result
 from kernel_platform.http.problem_details import ProblemRoute
 from kernel_platform.security import Actor, ActorRole
-from pydantic import BaseModel, PositiveInt
+from pydantic import BaseModel, Field
 
 from contracts.order import OrderView
 from core.application.commands import CheckoutCommand, RemoveCartLineCommand
-from core.application.commands.checkout import quote_lines
 from core.application.commands.confirmed_checkout import (
+    MAX_TOTAL_MINOR,
     CheckoutConfirmation,
     ConfirmedCheckoutHandler,
-    cart_error,
-    total_minor,
 )
 from core.application.errors import ApplicationError, CatalogUnavailableError
 from core.application.queries import GetOrderQuery
-from core.application.views import order_view
-from core.domain.errors import OrderErrors
+from core.application.queries.confirmed_checkout import checkout_quote, checkout_result
 from hosts.http_api.auth import RequiredActiveUser
 from hosts.http_api.dependencies import (
     CartRepositoryDI,
@@ -40,7 +37,7 @@ IdempotencyKey = Annotated[UUID, Header(alias="Idempotency-Key")]
 
 
 class Money(BaseModel):
-    amount_minor: PositiveInt
+    amount_minor: Annotated[int, Field(gt=0, le=MAX_TOTAL_MINOR)]
     currency: Literal["RUB"]
 
 
@@ -138,22 +135,18 @@ async def read_quote(
 ) -> Quote:
     if not cart_version.int:
         raise _invalid_uuid()
-    async with uow:
-        cart = await uow.carts.get_for_user(auth.user_id)
-        error = cart_error(cart, cart_version)
-        if error:
-            raise ApiError(status_code=409, code=error.code, message=error.description)
-    assert cart is not None
     try:
-        amount = total_minor(await quote_lines(catalog, cart, auth.token))
+        amount = unwrap_result(
+            await checkout_quote(
+                uow,
+                catalog,
+                user_id=auth.user_id,
+                version=cart_version,
+                bearer_token=auth.token,
+            )
+        )
     except CatalogUnavailableError as unavailable:
         raise _to_api_error(unavailable) from unavailable
-    if amount <= 0:
-        raise ApiError(
-            status_code=422,
-            code="invalid_checkout_total",
-            message="Сумма заказа должна быть положительной",
-        )
     response.headers["Cache-Control"] = "no-store"
     return Quote(
         cart_version=cart_version, total=Money(amount_minor=amount, currency="RUB")
@@ -219,15 +212,8 @@ async def recover_checkout(
 ) -> OrderView:
     if not idempotency_key.int:
         raise _invalid_uuid()
-    async with uow:
-        record = await uow.idempotency_keys.get(auth.user_id, str(idempotency_key))
-        if record is not None and record.request_fingerprint.startswith("v2:"):
-            order = await uow.orders.get_by_id(record.order_id)
-            if order is not None and order.user_id == auth.user_id:
-                response.headers["Cache-Control"] = "no-store"
-                return order_view(order)
-    error = OrderErrors.order_not_found()
-    raise ApiError(status_code=404, code=error.code, message=error.description)
+    response.headers["Cache-Control"] = "no-store"
+    return unwrap_result(await checkout_result(uow, auth.user_id, idempotency_key))
 
 
 @router.get("/orders/{order_id}")

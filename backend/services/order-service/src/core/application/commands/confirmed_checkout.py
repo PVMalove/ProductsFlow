@@ -21,6 +21,8 @@ from core.domain.entities.order import OrderLine
 from core.domain.errors import CartErrors, OrderErrors
 from core.domain.unit_of_work import CheckoutUnitOfWork
 
+MAX_TOTAL_MINOR = (1 << 53) - 1
+
 
 @dataclass(frozen=True)
 class CheckoutConfirmation:

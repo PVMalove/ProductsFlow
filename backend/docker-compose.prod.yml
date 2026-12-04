@@ -1,4 +1,8 @@
 services:
+  order-customer:
+    environment:
+      APP_ENV: prod
+
   identity-api:
     environment:
       APP_ENV: prod

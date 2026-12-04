@@ -58,6 +58,12 @@ class OrderErrors:
         return Error.conflict("checkout_total_changed", "Стоимость корзины изменилась")
 
     @staticmethod
+    def invalid_checkout_total() -> Error:
+        return Error.validation(
+            "invalid_checkout_total", "Сумма заказа должна быть положительной"
+        )
+
+    @staticmethod
     def idempotency_key_conflict() -> Error:
         """Повтор `Idempotency-Key` с изменившимся составом корзины
         (issue #372, D2 — буквальная HTTP Idempotency-Key семантика)."""
