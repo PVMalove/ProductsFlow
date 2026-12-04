@@ -17,6 +17,11 @@ class Settings(BaseSettings):
     app_env: str = "dev"
     catalog_database_url: str = ""
     catalog_grpc_read_token_file: str = ""
+    catalog_kafka_bootstrap_servers: str = ""
+    catalog_kafka_ca_file: str = ""
+    catalog_kafka_allow_plaintext: bool = False
+    catalog_kafka_order_events_topic: str = "productsflow.order.events.v1"
+    catalog_kafka_sales_group: str = "productsflow.catalog.sales.v1"
     catalog_grpc_bind: str = "[::]:8081"
     catalog_grpc_tls_cert_path: str = ""
     catalog_grpc_tls_key_path: str = ""

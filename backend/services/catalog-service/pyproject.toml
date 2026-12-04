@@ -11,7 +11,7 @@ dependencies = [
     "faker>=40.37.0",
     "fastapi>=0.141.1",
     "kernel-domain",
-    "kernel-platform[grpc]",
+    "kernel-platform[grpc,kafka]",
     "observability",
     "prometheus-client>=0.21.0",
     "pydantic-settings>=2.0.0",
@@ -50,7 +50,7 @@ mypy_path = ["src"]
 exclude = ["^whitelist\\.py$"]
 
 [[tool.mypy.overrides]]
-module = ["aioboto3.*", "grpc.*", "google.protobuf.*"]
+module = ["aiokafka.*", "aioboto3.*", "grpc.*", "google.protobuf.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
