@@ -17,6 +17,8 @@ from observability.tracing import (
 
 from core.application.errors import ApplicationError
 from hosts.http_api.endpoints.inventory import router as inventory_router
+from hosts.http_api.endpoints.inventory_v2 import router as inventory_v2_router
+from hosts.http_api.endpoints.inventory_v2 import schema as inventory_v2_schema
 from hosts.http_api.session import build_sessionmaker
 from settings import settings
 
@@ -36,11 +38,17 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app, app.state.sessionmaker, service_name="inventory-service"
     )
     instrument_sqlalchemy(app, app.state.sessionmaker)
+    replica = None
+    if settings.inventory_read_database_url:
+        replica = build_sessionmaker(settings.inventory_read_database_url)
+        app.state.read_sessionmaker = replica
     app.state.identity_client = _identity_client
     await _identity_client.preload()
     try:
         yield
     finally:
+        if replica is not None and replica.kw["bind"] is not None:
+            await replica.kw["bind"].dispose()
         await _identity_http_client.aclose()
 
 
@@ -56,3 +64,5 @@ register_http_metrics(app, service_name="inventory-service")
 instrument_fastapi(app, service_name="inventory-service")
 instrument_httpx()
 app.include_router(inventory_router)
+app.include_router(inventory_v2_router, include_in_schema=False)
+app.include_router(inventory_v2_schema)

@@ -20,4 +20,20 @@ async def get_db_session(request: Request) -> AsyncIterator[AsyncSession]:
         yield session
 
 
+async def get_read_session(
+    request: Request, primary: Annotated[AsyncSession, Depends(get_db_session)]
+) -> AsyncIterator[AsyncSession]:
+    replica: async_sessionmaker[AsyncSession] | None = getattr(
+        request.app.state, "read_sessionmaker", None
+    )
+    if replica is None:
+        yield primary
+    else:
+        async with replica() as session:
+            yield session
+
+
+ReadSessionDI = Annotated[AsyncSession, Depends(get_read_session)]
+
+
 DbSessionDI = Annotated[AsyncSession, Depends(get_db_session)]

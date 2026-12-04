@@ -4,6 +4,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     app_env: str = "dev"
     inventory_database_url: str = ""
+    inventory_read_database_url: str = ""
     inventory_amqp_url: str = "amqp://guest:guest@localhost:5672/"
     # Базовый URL identity-service для `IdentityClient` (JWKS-верификация,
     # `GET /api/v1/users/me`, ADR 0005/0011) — имя сервиса compose-сети
