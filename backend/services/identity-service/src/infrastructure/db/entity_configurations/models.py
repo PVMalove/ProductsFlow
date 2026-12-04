@@ -5,6 +5,7 @@ from kernel_platform.outbox.models import Base
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CheckConstraint,
     DateTime,
     ForeignKey,
     Index,
@@ -17,6 +18,8 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
+
+from contracts.keycloak_reconciliation import ReconciliationOutcome
 
 
 class UserModel(Base):
@@ -92,3 +95,31 @@ class DeactivationOperationModel(Base):
     catalog_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     keycloak_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     superseded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class HistoricalReconciliationModel(Base):
+    __tablename__ = "keycloak_historical_reconciliations"
+    __table_args__ = (
+        CheckConstraint(
+            "(completed_at IS NULL AND outcome IS NULL) OR "
+            "(completed_at IS NOT NULL AND outcome IS NOT NULL "
+            "AND outcome IN ('revoked', 'superseded'))",
+            name="ck_historical_reconciliation_outcome",
+        ),
+        Index(
+            "uq_pending_historical_reconciliation",
+            "user_id",
+            unique=True,
+            postgresql_where=text("completed_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE")
+    )
+    requested_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    outcome: Mapped[ReconciliationOutcome | None] = mapped_column(Text)

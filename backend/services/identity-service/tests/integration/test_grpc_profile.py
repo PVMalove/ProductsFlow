@@ -1,3 +1,4 @@
+import asyncio
 import json
 import uuid
 from collections.abc import AsyncIterator
@@ -24,6 +25,7 @@ from infrastructure.db.entity_configurations.models import (
     KeycloakSyncJobModel,
     UserModel,
 )
+from infrastructure.db.historical_reconciliation import SqlHistoricalReconciliations
 from infrastructure.db.keycloak_links import bind_profile
 from infrastructure.db.unit_of_work import SqlIdentityUnitOfWork
 from infrastructure.keycloak.admin import KeycloakAdmin
@@ -257,3 +259,139 @@ async def test_lifecycle_retries_and_revokes_before_queued_reactivation(
             assert job is not None
             assert job.completed_at is not None and not job.revoke_pending
             assert job.last_failure is None
+
+
+@pytest.mark.usefixtures("profile_schema")
+async def test_historical_reconciliation_retries_and_respects_reactivation(
+    db_engine: AsyncEngine,
+) -> None:
+    actor_id, old_user, restored_user = (uuid.uuid4() for _ in range(3))
+    issuer = "https://keycloak.example.test/realms/productsflow"
+    sessions = async_sessionmaker(db_engine, expire_on_commit=False)
+    async with sessions.begin() as session:
+        await session.execute(
+            insert(UserModel),
+            [
+                {
+                    "id": user_id,
+                    "email": f"{user_id}@example.test",
+                    "password_hash": "test",
+                    "role": "admin" if user_id == actor_id else "user",
+                    "is_active": user_id == actor_id,
+                }
+                for user_id in (actor_id, old_user, restored_user)
+            ],
+        )
+        await bind_profile(session, issuer, old_user, old_user)
+        await bind_profile(session, issuer, restored_user, restored_user)
+
+    async def enqueue() -> list[uuid.UUID]:
+        async with sessions.begin() as session:
+            ids = await SqlHistoricalReconciliations(session, issuer).enqueue(
+                actor_id, 100
+            )
+            assert ids is not None
+            return ids
+
+    first, second = await asyncio.gather(enqueue(), enqueue())
+    assert len(first + second) == 2
+    async with sessions() as session:
+        reports = {}
+        for operation_id in first + second:
+            report = await SqlHistoricalReconciliations(session, issuer).get(
+                operation_id
+            )
+            assert report is not None
+            reports[report.user_id] = report.id
+
+    async with sessions() as session:
+        uow = SqlIdentityUnitOfWork(session)
+        async with uow:
+            restored = await uow.users.get_by_id(UserId.create(restored_user))
+            assert restored is not None and restored.activate().is_ok
+            await uow.users.save(restored)
+            await uow.commit()
+
+    async with sessions.begin() as session:
+        report = await SqlHistoricalReconciliations(session, issuer).get(
+            reports[restored_user]
+        )
+        assert report is not None and report.status == "superseded"
+        job = await session.get(KeycloakSyncJobModel, restored_user)
+        assert job is not None and job.desired_enabled and job.revoke_pending
+        historical_job = await session.get(KeycloakSyncJobModel, old_user)
+        assert historical_job is not None
+        historical_job.next_attempt_at = datetime.now(UTC) - timedelta(minutes=10)
+
+    available = False
+    effects: list[str] = []
+
+    def keycloak(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith("/token"):
+            assert b"scope=kc-admin-api" in request.content
+            return (
+                httpx.Response(200, json={"access_token": "test-token"})
+                if available
+                else httpx.Response(503)
+            )
+        if path.endswith(str(old_user)) and request.method == "GET":
+            return httpx.Response(
+                200,
+                json={
+                    "id": str(old_user),
+                    "enabled": True,
+                    "attributes": {"pf_user_id": [str(old_user)]},
+                },
+            )
+        if request.method == "PUT":
+            assert json.loads(request.content)["enabled"] is False
+            effects.append("disable")
+            return httpx.Response(204)
+        if path.endswith("/logout"):
+            effects.append("logout")
+            return httpx.Response(204)
+        assert path.endswith("/consents")
+        return httpx.Response(200, json=[])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(keycloak)) as http:
+        admin = KeycloakAdmin(
+            http,
+            issuer=issuer,
+            client="test-client",
+            secret="test-secret",
+            production=True,
+        )
+        assert await synchronize_one(sessions, admin)
+        async with sessions.begin() as session:
+            live_job = await session.get(KeycloakSyncJobModel, restored_user)
+            historical_job = await session.get(KeycloakSyncJobModel, old_user)
+            assert live_job is not None and live_job.attempts == 1
+            assert historical_job is not None and historical_job.attempts == 0
+            live_job.next_attempt_at = datetime.now(UTC) + timedelta(hours=1)
+
+        assert await synchronize_one(sessions, admin)
+        assert not await synchronize_one(sessions, admin)
+        assert effects == [] and await enqueue() == []
+        async with sessions.begin() as session:
+            report = await SqlHistoricalReconciliations(session, issuer).get(
+                reports[old_user]
+            )
+            assert (
+                report is not None
+                and report.status == "retrying"
+                and report.last_failure
+            )
+            job = await session.get(KeycloakSyncJobModel, old_user)
+            assert job is not None
+            job.next_attempt_at = datetime.now(UTC) - timedelta(seconds=1)
+
+        available = True
+        assert await synchronize_one(sessions, admin)
+        assert effects == ["disable", "logout"] and await enqueue() == []
+        async with sessions() as session:
+            report = await SqlHistoricalReconciliations(session, issuer).get(
+                reports[old_user]
+            )
+            assert report is not None and report.status == "revoked"
+            assert report.completed_at is not None and report.last_failure is None

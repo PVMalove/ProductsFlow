@@ -13,6 +13,7 @@
 - [`migrator.py`](migrator.py). Миграции PostgreSQL.
 
 - [Описание пакета http_api](http_api/README.md)
+- [`http_api/endpoints/keycloak_reconciliations.py`](http_api/endpoints/keycloak_reconciliations.py). Административная постановка исторических сверок и чтение статуса.
 
 ## Границы
 

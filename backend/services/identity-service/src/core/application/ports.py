@@ -52,6 +52,7 @@ class UserAuditAction(enum.StrEnum):
     DEACTIVATED = "deactivated"
     ROLE_CHANGED = "role_changed"
     DELETED = "deleted"
+    KEYCLOAK_RECONCILIATION_REQUESTED = "keycloak_reconciliation_requested"
 
 
 @dataclass(frozen=True)

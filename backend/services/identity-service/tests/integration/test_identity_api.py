@@ -19,11 +19,13 @@ from core.domain.value_objects.user_id import UserId
 from hosts.http_api.main import app
 from hosts.http_api.security import require_admin_actor
 from hosts.http_api.session import get_db_session
-from infrastructure.db import audit as _audit  # noqa: F401
+from infrastructure.db.audit import UserAuditLog
 from infrastructure.db.deactivation import acknowledge_catalog, acknowledge_keycloak
+from infrastructure.db.entity_configurations.models import UserModel
 from infrastructure.db.keycloak_links import bind_profile
 from infrastructure.db.unit_of_work import SqlIdentityUnitOfWork
 from infrastructure.db.user_repository import UserRepository
+from infrastructure.security.tokens import create_access_token
 from settings import settings
 from tests.unit.keygen import write_rsa_key_file
 
@@ -120,6 +122,8 @@ async def test_identity_http_flow_covers_auth_users_and_audit(
     assert "/api/v2/users/me" not in spec_v1.json()["paths"]
     assert set(spec_v2.json()["paths"]) == {
         "/api/v2/users/me",
+        "/api/v2/keycloak/reconciliations/historical-deactivations",
+        "/api/v2/keycloak/reconciliations/{operation_id}",
         "/api/v2/users/{user_id}/deactivate",
         "/api/v2/users/{user_id}/deactivation-operations/{operation_id}",
     }
@@ -311,3 +315,77 @@ async def test_v2_deactivation_waits_for_the_matching_catalog_barrier(
     assert response.status_code == 200
     assert response.json()["status"] == "completed"
     assert response.headers["cache-control"] == "no-store"
+
+
+async def test_historical_reconciliation_api_batches_and_audits_only_eligible_users(
+    identity_api_client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    issuer = "https://identity.test/realms/pf"
+    admin, live, inactive, deleted, foreign, unlinked = [uuid4() for _ in range(6)]
+    for user_id in (admin, live, inactive, deleted, foreign, unlinked):
+        db_session.add(
+            UserModel(
+                id=user_id,
+                email=f"{user_id}@example.test",
+                password_hash="unused",
+                role="admin" if user_id == admin else "user",
+                is_active=user_id in (admin, live),
+                is_deleted=user_id == deleted,
+            )
+        )
+    await db_session.flush()
+    for user_id in (live, inactive, deleted, foreign):
+        await bind_profile(
+            db_session,
+            issuer + "/other" if user_id == foreign else issuer,
+            uuid4(),
+            user_id,
+        )
+    await db_session.commit()
+
+    path = "/api/v2/keycloak/reconciliations"
+    batch_url = path + "/historical-deactivations"
+    admin_headers = {"Authorization": "Bearer " + create_access_token(admin)}
+    user_headers = {"Authorization": "Bearer " + create_access_token(live)}
+    client = identity_api_client
+
+    assert (await client.post(batch_url, headers=user_headers)).status_code == 403
+    monkeypatch.setattr(settings, "identity_keycloak_admin_client", "worker")
+    monkeypatch.setattr(settings, "identity_profile_keycloak_issuer", "")
+    assert (await client.post(batch_url, headers=admin_headers)).status_code == 503
+    monkeypatch.setattr(settings, "identity_profile_keycloak_issuer", issuer)
+    bad_limit = await client.post(batch_url + "?limit=501", headers=admin_headers)
+    assert bad_limit.status_code == 400
+    assert bad_limit.json()["code"] == "invalid_reconciliation_limit"
+
+    users: set[UUID] = set()
+    for _ in range(2):
+        accepted = await client.post(batch_url + "?limit=1", headers=admin_headers)
+        assert accepted.status_code == 202
+        assert accepted.headers["cache-control"] == "no-store"
+        assert accepted.json()["enqueued_count"] == 1
+        (operation_id,) = accepted.json()["reconciliation_ids"]
+        status_url = f"{path}/{operation_id}"
+        report = await client.get(status_url, headers=admin_headers)
+        assert report.status_code == 200
+        assert report.headers["cache-control"] == "no-store"
+        assert report.json()["status"] == "pending"
+        assert report.json()["last_failure"] is None
+        assert (await client.get(status_url, headers=user_headers)).status_code == 403
+        users.add(UUID(report.json()["user_id"]))
+    assert users == {inactive, deleted}
+    duplicate = await client.post(batch_url, headers=admin_headers)
+    assert duplicate.json() == {"enqueued_count": 0, "reconciliation_ids": []}
+    assert (
+        await client.get(f"{path}/{uuid4()}", headers=admin_headers)
+    ).status_code == 404
+
+    audit = await db_session.scalars(
+        select(UserAuditLog).where(
+            UserAuditLog.actor_user_id == admin,
+            UserAuditLog.action == "keycloak_reconciliation_requested",
+        )
+    )
+    assert sorted(row.user_id for row in audit) == sorted(users)

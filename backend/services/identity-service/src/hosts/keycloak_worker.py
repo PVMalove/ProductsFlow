@@ -5,15 +5,17 @@ from pathlib import Path
 
 import httpx
 from kernel_platform.outbox.publisher import compute_backoff
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from infrastructure.db.deactivation import acknowledge_keycloak
 from infrastructure.db.engine import build_engine
 from infrastructure.db.entity_configurations.models import (
+    HistoricalReconciliationModel,
     KeycloakProfileLinkModel,
     KeycloakSyncJobModel,
 )
+from infrastructure.db.historical_reconciliation import finish_historical_reconciliation
 from infrastructure.keycloak.admin import KeycloakAdmin, KeycloakSyncError
 from settings import settings
 
@@ -23,6 +25,10 @@ logger = logging.getLogger(__name__)
 async def synchronize_one(
     sessions: async_sessionmaker[AsyncSession], admin: KeycloakAdmin
 ) -> bool:
+    historical = exists().where(
+        HistoricalReconciliationModel.user_id == KeycloakSyncJobModel.user_id,
+        HistoricalReconciliationModel.completed_at.is_(None),
+    )
     async with sessions.begin() as session:
         entry = (
             await session.execute(
@@ -32,7 +38,11 @@ async def synchronize_one(
                     KeycloakSyncJobModel.completed_at.is_(None),
                     KeycloakSyncJobModel.next_attempt_at <= func.now(),
                 )
-                .order_by(KeycloakSyncJobModel.next_attempt_at)
+                .order_by(
+                    historical,
+                    KeycloakSyncJobModel.next_attempt_at,
+                    KeycloakSyncJobModel.user_id,
+                )
                 .limit(1)
                 .with_for_update(of=KeycloakSyncJobModel, skip_locked=True)
             )
@@ -62,6 +72,7 @@ async def synchronize_one(
             job.last_failure = None
             if not job.desired_enabled:
                 await acknowledge_keycloak(session, link.user_id)
+                await finish_historical_reconciliation(session, link.user_id, "revoked")
         return True
 
 

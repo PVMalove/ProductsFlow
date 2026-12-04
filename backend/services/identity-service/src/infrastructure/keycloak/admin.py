@@ -54,7 +54,7 @@ class KeycloakAdmin:
         try:
             token = await self._http.post(
                 self.issuer + "/protocol/openid-connect/token",
-                data={"grant_type": "client_credentials"},
+                data={"grant_type": "client_credentials", "scope": "kc-admin-api"},
                 auth=self._auth,
             )
             token.raise_for_status()
