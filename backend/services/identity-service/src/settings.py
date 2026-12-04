@@ -5,6 +5,12 @@ class Settings(BaseSettings):
     app_env: str = "dev"
     identity_jwt_private_key_path: str = ""
     identity_access_token_ttl_hours: int = 1
+    identity_profile_grpc_bind: str = "[::]:8081"
+    identity_profile_tls_cert_file: str = ""
+    identity_profile_tls_key_file: str = ""
+    identity_profile_keycloak_issuer: str = ""
+    identity_profile_keycloak_jwks_url: str = ""
+    identity_profile_keycloak_clients: str = ""
     identity_database_url: str = ""
     identity_amqp_url: str = "amqp://guest:guest@localhost:5672/"
     identity_outbox_poll_interval_seconds: float = 5.0

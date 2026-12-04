@@ -70,3 +70,9 @@ Swagger будет доступен на порту самого сервиса 
    PYTHONPATH=src uv run uvicorn hosts.http_api.main:app --port 8001 --reload
    ```
 Swagger сервиса будет доступен по адресу: [http://localhost:8001/docs](http://localhost:8001/docs)
+
+## Профиль для Storefront
+
+Опциональный Compose-профиль `identity-profile` поднимает внутренний gRPC-сервис `IdentityProfileService`. Клиент передаёт делегированный токен Keycloak с аудиторией `identity-profile`. Настройте `IDENTITY_PROFILE_KEYCLOAK_ISSUER`, `IDENTITY_PROFILE_KEYCLOAK_JWKS_URL` и `IDENTITY_PROFILE_KEYCLOAK_CLIENTS` (разрешённые значения `azp` через запятую). В production нужны HTTPS для Keycloak и TLS-ключ и сертификат сервиса.
+
+После применения миграций администратор может связать проверенный Keycloak subject с доменным профилем через `python -m hosts.bind_keycloak_profile --user-id UUID --subject UUID` из окружения Identity. Команда использует настроенный issuer и допускает безопасный повтор той же операции. Привязка проверяется при каждом RPC вместе с подписью токена. Роль и активность берутся из базы Identity.

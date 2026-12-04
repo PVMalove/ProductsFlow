@@ -55,6 +55,29 @@ services:
     networks:
       - backend-network
 
+  identity-profile:
+    profiles: [identity-profile]
+    restart: unless-stopped
+    build:
+      context: .
+      dockerfile: services/identity-service/Dockerfile
+      target: profile_api
+    environment:
+      APP_ENV: ${APP_ENV}
+      IDENTITY_DATABASE_URL: ${IDENTITY_DATABASE_URL}
+      IDENTITY_PROFILE_KEYCLOAK_ISSUER: ${IDENTITY_PROFILE_KEYCLOAK_ISSUER:-}
+      IDENTITY_PROFILE_KEYCLOAK_JWKS_URL: ${IDENTITY_PROFILE_KEYCLOAK_JWKS_URL:-}
+      IDENTITY_PROFILE_KEYCLOAK_CLIENTS: ${IDENTITY_PROFILE_KEYCLOAK_CLIENTS:-}
+      IDENTITY_PROFILE_TLS_CERT_FILE: ${IDENTITY_PROFILE_TLS_CERT_FILE:-}
+      IDENTITY_PROFILE_TLS_KEY_FILE: ${IDENTITY_PROFILE_TLS_KEY_FILE:-}
+    volumes:
+      - ${IDENTITY_PROFILE_TLS_DIR:-./secrets/identity-profile}:/run/identity-profile-tls:ro
+    depends_on:
+      identity-bootstrap:
+        condition: service_completed_successfully
+    networks:
+      - backend-network
+
   identity-worker:
     restart: unless-stopped
     stop_signal: SIGINT
