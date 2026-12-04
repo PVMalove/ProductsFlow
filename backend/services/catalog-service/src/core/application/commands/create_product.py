@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from kernel_domain.result import Result
 
 from contracts.product import ProductView
+from core.application.errors import ProductAccessDeniedError
 from core.application.ports import (
     Actor,
     IdentityGateway,
@@ -51,8 +52,11 @@ class CreateProductCommandHandler:
 
     async def execute(self, command: CreateProductCommand) -> Result[ProductView]:
         async with self._uow:
-            if await self._owner_read_model.get(command.actor.user_id) is None:
+            owner = await self._owner_read_model.get(command.actor.user_id)
+            if owner is None:
                 info = await self._identity.fetch_current_user(command.actor.token)
+                if not info.is_active or info.id != command.actor.user_id:
+                    raise ProductAccessDeniedError
                 await self._owner_read_model.upsert(
                     OwnerSnapshot(
                         user_id=info.id,
@@ -61,6 +65,9 @@ class CreateProductCommandHandler:
                         last_applied_outbox_id=0,
                     )
                 )
+                owner = await self._owner_read_model.get(command.actor.user_id)
+            if owner is None or not owner.is_active:
+                raise ProductAccessDeniedError
             result = await self._uow.products.create(
                 name=command.name,
                 description=command.description,

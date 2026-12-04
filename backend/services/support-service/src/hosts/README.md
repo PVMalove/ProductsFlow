@@ -1,0 +1,24 @@
+# Support · Хосты
+
+Поднимает HTTP, WebSocket операторов и асинхронный приём обращений.
+
+## Структура
+
+- [`http_api/main.py`](http_api/main.py). Композиция REST v1/v2, webhook и WebSocket.
+- [`http_api/endpoints/intakes.py`](http_api/endpoints/intakes.py). Текстовый и голосовой приём с ключом повторов.
+- [`ticket_worker.py`](ticket_worker.py). Проекция пользователей и обработка удаления аккаунта.
+- [`telegram_worker.py`](telegram_worker.py). Входящий inbox и доставка подтверждений.
+- [`intake_worker.py`](intake_worker.py). Получение аудио, вызов Whisper и создание обращения.
+- [`migrator.py`](migrator.py). Миграции Support.
+
+- [Описание пакета http_api](http_api/README.md)
+
+## Границы
+
+HTTP подтверждает приём до фонового создания обращения. Панель оператора получает сигнал об изменении и заново читает авторизованное состояние.
+
+## Проверка
+
+Из `backend/` выполните `make check pkg=support-service` и `make test pkg=support-service`.
+
+[README сервиса](../../README.md)

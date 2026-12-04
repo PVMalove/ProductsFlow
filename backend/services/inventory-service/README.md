@@ -38,3 +38,12 @@ uv run pytest tests/e2e/test_checkout_saga.py
 `GET /api/v2/inventory/{product_id}` возвращает общий, зарезервированный и доступный остаток. Ответ поддерживает условные запросы по ETag. `POST /api/v2/inventory/{product_id}/adjustments` использует существующую аудируемую команду администратора. OpenAPI доступен по `/api/v2/inventory/openapi.json`.
 
 Чтобы читать остатки с реплики PostgreSQL, задайте `INVENTORY_READ_DATABASE_URL` для HTTP-процесса. Без этой настройки запросы идут в основную БД. Реплика может отставать после изменения остатка. Решение о резервировании принимает воркер на основной БД.
+
+## Слои сервиса
+
+- [Ядро](src/core/README.md)
+- [Прикладной слой](src/core/application/README.md)
+- [Доменный слой](src/core/domain/README.md)
+- [Контракты](src/contracts/README.md)
+- [Хосты](src/hosts/README.md)
+- [Инфраструктура](src/infrastructure/README.md)

@@ -57,3 +57,12 @@ PostgreSQL уведомляет издателей команд и событи�
 Профиль Compose `order-customer` запускает `OrderCustomerService`. Order принимает делегированный токен с аудиторией `order-api`, клиентом `productsflow-bff` и scope `order-access`. Для котировки Order обменивает его на токен с аудиторией `catalog-checkout` и scope `checkout-quote`. Перед вызовом Catalog проверяются совпадение покупателя и срок делегированного токена.
 
 Укажите `ORDER_CUSTOMER_KEYCLOAK_ISSUER`, `ORDER_CUSTOMER_KEYCLOAK_JWKS_URL` и файл секрета клиента `order-api` через `ORDER_CATALOG_EXCHANGE_SECRET_FILE`. В production требуется TLS, а оформление включается после подключения платёжного провайдера. Локальные проверки используют тестовый PSP.
+
+## Слои сервиса
+
+- [Ядро](src/core/README.md)
+- [Прикладной слой](src/core/application/README.md)
+- [Доменный слой](src/core/domain/README.md)
+- [Контракты](src/contracts/README.md)
+- [Хосты](src/hosts/README.md)
+- [Инфраструктура](src/infrastructure/README.md)

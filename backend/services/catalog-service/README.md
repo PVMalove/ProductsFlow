@@ -60,3 +60,12 @@ make up_prod
    PYTHONPATH=src uv run uvicorn hosts.http_api.main:app --port 8002 --reload
    ```
 Swagger сервиса будет доступен по адресу: [http://localhost:8002/docs](http://localhost:8002/docs)
+
+## Слои сервиса
+
+- [Ядро](src/core/README.md)
+- [Прикладной слой](src/core/application/README.md)
+- [Доменный слой](src/core/domain/README.md)
+- [Контракты](src/contracts/README.md)
+- [Хосты](src/hosts/README.md)
+- [Инфраструктура](src/infrastructure/README.md)

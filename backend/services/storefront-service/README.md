@@ -31,3 +31,11 @@ iOS выполняет `GET /cart`, операции со строками ко�
 Настройте `STOREFRONT_WEB_PUBLIC_ORIGIN` как HTTPS-origin, совпадающий с callback клиента `productsflow-web` в Keycloak. Задайте `STOREFRONT_WEB_REDIS_URL`, `STOREFRONT_WEB_SECRET_FILE` и `STOREFRONT_WEB_CIPHER_FILE`. Файл ключа содержит 32 байта в base64. Для ротации добавьте прежние ключи в `STOREFRONT_WEB_PREVIOUS_CIPHER_FILES` через запятую. Все файлы Web монтируются из `STOREFRONT_WEB_SECRET_DIR` в `/run/storefront-web`.
 
 Вход начинается с `GET /api/web/v1/auth/login`. После callback `GET /api/web/v1/auth/session` возвращает CSRF-токен. Передавайте его в `X-CSRF-Token` для изменений корзины, оформления заказа, отмены и выхода. Запросы изменений также проверяют `Origin`. Web использует те же маршруты профиля и заказов под `/api/web/v1`, а состояние входа и токены хранятся в Redis.
+
+## Слои сервиса
+
+- [Ядро](src/core/README.md)
+- [Прикладной слой](src/core/application/README.md)
+- [Контракты](src/contracts/README.md)
+- [Хосты](src/hosts/README.md)
+- [Инфраструктура](src/infrastructure/README.md)
