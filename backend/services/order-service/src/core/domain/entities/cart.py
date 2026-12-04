@@ -38,11 +38,13 @@ class Cart(Entity[CartId]):
         user_id: uuid.UUID,
         lines: list[CartLine] | None = None,
         created_at: datetime | None = None,
+        version: uuid.UUID | None = None,
     ) -> None:
         super().__init__(marker, id=id)
         self.user_id = user_id
         self.lines = lines if lines is not None else []
         self.created_at = created_at or datetime.now(UTC)
+        self.version = version or uuid.uuid4()
 
     @classmethod
     def create(cls, id: CartId, *, user_id: uuid.UUID) -> "Cart":
@@ -58,9 +60,15 @@ class Cart(Entity[CartId]):
         user_id: uuid.UUID,
         lines: list[CartLine],
         created_at: datetime,
+        version: uuid.UUID,
     ) -> "Cart":
         return cls(
-            PRIVATE_MARKER, id, user_id=user_id, lines=lines, created_at=created_at
+            PRIVATE_MARKER,
+            id,
+            user_id=user_id,
+            lines=lines,
+            created_at=created_at,
+            version=version,
         )
 
     def add_line(
@@ -78,12 +86,14 @@ class Cart(Entity[CartId]):
             # D4: повторное добавление того же товара увеличивает quantity
             # уже существующей строки, а не создаёт отдельную запись.
             existing.quantity += quantity
+            self.version = uuid.uuid4()
             return Result[CartLine].ok(existing)
 
         line = CartLine(
             id=line_id, product_id=product_id, quantity=quantity, added_at=now
         )
         self.lines.append(line)
+        self.version = uuid.uuid4()
         return Result[CartLine].ok(line)
 
     def update_line_quantity(
@@ -98,7 +108,9 @@ class Cart(Entity[CartId]):
         if line.locked_by_order_id is not None:
             return Result[CartLine].fail(CartErrors.line_locked())
 
-        line.quantity = quantity
+        if line.quantity != quantity:
+            line.quantity = quantity
+            self.version = uuid.uuid4()
         return Result[CartLine].ok(line)
 
     def remove_line(self, *, line_id: uuid.UUID) -> Result[None]:
@@ -109,14 +121,20 @@ class Cart(Entity[CartId]):
             return Result[None].fail(CartErrors.line_locked())
 
         self.lines.remove(line)
+        self.version = uuid.uuid4()
         return Result[None].ok(None)
 
     def lock_for_checkout(self, *, order_id: uuid.UUID) -> None:
         """issue #372, D3/D5: фиксирует Checkout Selection — блокирует все
         текущие строки корзины на выбранный заказ, атомарно в одной
         транзакции с созданием `Order` (вызывающий отвечает за commit)."""
+        changed = False
         for line in self.lines:
-            line.locked_by_order_id = order_id
+            if line.locked_by_order_id != order_id:
+                line.locked_by_order_id = order_id
+                changed = True
+        if changed:
+            self.version = uuid.uuid4()
 
     def has_locked_lines(self) -> bool:
         """issue #372 (code-review fix): true, если хотя бы одна строка уже
@@ -132,9 +150,13 @@ class Cart(Entity[CartId]):
     def unlock_all(self, *, order_id: uuid.UUID) -> None:
         """issue #372, D7 п.1: нулевой результат резерва — просто снимает
         блокировку, не трогая состав корзины/`unavailable_reason` (AC4)."""
+        changed = False
         for line in self.lines:
             if line.locked_by_order_id == order_id:
                 line.locked_by_order_id = None
+                changed = True
+        if changed:
+            self.version = uuid.uuid4()
 
     def resolve_partial_reservation(
         self, *, order_id: uuid.UUID, confirmed_product_ids: frozenset[uuid.UUID]
@@ -143,16 +165,20 @@ class Cart(Entity[CartId]):
         и физически удаляются из корзины; недоступные — разблокируются и
         помечаются причиной (AC5)."""
         remaining: list[CartLine] = []
+        changed = False
         for line in self.lines:
             if line.locked_by_order_id != order_id:
                 remaining.append(line)
                 continue
+            changed = True
             if line.product_id in confirmed_product_ids:
                 continue
             line.locked_by_order_id = None
             line.unavailable_reason = UNAVAILABLE_REASON_INSUFFICIENT_STOCK
             remaining.append(line)
         self.lines = remaining
+        if changed:
+            self.version = uuid.uuid4()
 
     def return_order_lines(
         self, *, lines: Sequence[OrderLine], reason: str, now: datetime
@@ -167,9 +193,11 @@ class Cart(Entity[CartId]):
         - строка того же товара заблокирована другим активным Checkout
           Selection — остаётся без изменений (freeze ADR 0016:11), количество
           не добавляется (R7 брифа #375)."""
+        changed = False
         for order_line in lines:
             existing = self._line_by_product_id(order_line.product_id)
             if existing is None:
+                changed = True
                 self.lines.append(
                     CartLine(
                         id=order_line.id,
@@ -184,6 +212,9 @@ class Cart(Entity[CartId]):
                 continue
             existing.quantity += order_line.quantity
             existing.unavailable_reason = reason
+            changed = True
+        if changed:
+            self.version = uuid.uuid4()
 
     def _line_by_id(self, line_id: uuid.UUID) -> CartLine | None:
         for line in self.lines:

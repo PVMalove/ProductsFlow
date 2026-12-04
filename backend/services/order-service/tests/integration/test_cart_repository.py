@@ -54,6 +54,7 @@ _COMPLETED_ITEMS_REVISION = run_path(
     str(_VERSIONS_DIR / "3896a281cecf_completed_order_items.py")
 )
 _WAKEUP_REVISION = run_path(str(_VERSIONS_DIR / "cc5888a3d04e_order_outbox_wakeup.py"))
+_CART_VERSION_REVISION = run_path(str(_VERSIONS_DIR / "92d2ae7a155c_cart_version.py"))
 _TABLES = ("cart_lines", "carts")
 _CHECKOUT_TABLES = (
     "orders",
@@ -237,9 +238,24 @@ async def test_alembic_upgrade_to_head_matches_orm_metadata_and_downgrade_revert
             await connection.run_sync(
                 lambda conn: _run(_WAKEUP_REVISION, conn, "upgrade")
             )
+            existing_cart_id = uuid.uuid4()
+            await connection.execute(
+                text("INSERT INTO carts (id, user_id) VALUES (:id, :user_id)"),
+                {"id": existing_cart_id, "user_id": uuid.uuid4()},
+            )
+            await connection.run_sync(
+                lambda conn: _run(_CART_VERSION_REVISION, conn, "upgrade")
+            )
+            version = await connection.scalar(
+                select(CartModel.version).where(CartModel.id == existing_cart_id)
+            )
+            assert isinstance(version, uuid.UUID)
             diffs = await connection.run_sync(_diff_against_orm_metadata)
             assert diffs == []
 
+            await connection.run_sync(
+                lambda conn: _run(_CART_VERSION_REVISION, conn, "downgrade")
+            )
             await connection.run_sync(
                 lambda conn: _run(_WAKEUP_REVISION, conn, "downgrade")
             )
@@ -327,6 +343,7 @@ async def test_save_persists_added_line_and_round_trips(
     repo = CartRepository(db_session)
     user_id = uuid.uuid4()
     cart = await repo.get_or_create_for_user(user_id)
+    initial_version = cart.version
     product_id = uuid.uuid4()
     result = cart.add_line(
         line_id=uuid.uuid4(), product_id=product_id, quantity=3, now=datetime.now(UTC)
@@ -338,6 +355,10 @@ async def test_save_persists_added_line_and_round_trips(
 
     fetched = await repo.get_for_user(user_id)
     assert fetched is not None
+    assert fetched.version == cart.version != initial_version
+    unchanged = fetched.update_line_quantity(line_id=result.value.id, quantity=3)
+    assert unchanged.is_ok
+    assert fetched.version == cart.version
     assert len(fetched.lines) == 1
     assert fetched.lines[0].product_id == product_id
     assert fetched.lines[0].quantity == 3
