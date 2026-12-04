@@ -166,7 +166,7 @@ services:
       - backend-network
 
   catalog-grpc:
-    profiles: [grpc]
+    profiles: [grpc, storefront]
     restart: unless-stopped
     build:
       context: .
@@ -188,6 +188,7 @@ services:
       CATALOG_GRPC_TLS_KEY_PATH: ${CATALOG_GRPC_TLS_KEY_PATH:-}
     volumes:
       - ${CATALOG_GRPC_TLS_DIR:-./secrets/catalog-grpc}:/run/catalog-grpc-tls:ro
+      - ${CATALOG_GRPC_READ_DIR:-./secrets/catalog-grpc-read}:/run/catalog-grpc-read:ro
     depends_on:
       catalog-migrator:
         condition: service_completed_successfully
@@ -706,6 +707,29 @@ services:
         condition: service_completed_successfully
       rabbitmq:
         condition: service_healthy
+    networks:
+      - backend-network
+
+  storefront-api:
+    profiles: [storefront]
+    restart: unless-stopped
+    build:
+      context: .
+      dockerfile: services/storefront-service/Dockerfile
+    environment:
+      APP_ENV: ${APP_ENV}
+      STOREFRONT_CATALOG_GRPC_TARGET: ${STOREFRONT_CATALOG_GRPC_TARGET:-catalog-grpc:8081}
+      STOREFRONT_CATALOG_TOKEN_FILE: ${STOREFRONT_CATALOG_TOKEN_FILE:-/run/catalog-grpc-read/token}
+      STOREFRONT_CATALOG_CA_FILE: ${STOREFRONT_CATALOG_CA_FILE:-}
+      STOREFRONT_CATALOG_TIMEOUT_SECONDS: ${STOREFRONT_CATALOG_TIMEOUT_SECONDS:-3}
+    volumes:
+      - ${CATALOG_GRPC_READ_DIR:-./secrets/catalog-grpc-read}:/run/catalog-grpc-read:ro
+      - ${STOREFRONT_CATALOG_CA_DIR:-./secrets/catalog-grpc-ca}:/run/catalog-grpc-ca:ro
+    ports:
+      - "127.0.0.1:${STOREFRONT_PORT:-8088}:8000"
+    depends_on:
+      catalog-grpc:
+        condition: service_started
     networks:
       - backend-network
 

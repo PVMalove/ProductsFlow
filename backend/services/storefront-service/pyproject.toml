@@ -1,0 +1,37 @@
+[project]
+name = "storefront-service"
+version = "0.1.0"
+description = "Storefront BFF for Web and iOS"
+requires-python = ">=3.14"
+dependencies = [
+    "fastapi>=0.141.1",
+    "kernel-platform[grpc]",
+    "observability",
+    "pydantic-settings>=2.0.0",
+    "uvicorn>=0.35.0",
+]
+
+[tool.uv.sources]
+kernel-platform = { workspace = true }
+observability = { workspace = true }
+
+[dependency-groups]
+dev = ["httpx", "mypy", "pytest", "pytest-asyncio", "ruff", "vulture"]
+
+[tool.ruff]
+extend = "../../pyproject.toml"
+
+[tool.mypy]
+mypy_path = ["src"]
+
+[[tool.mypy.overrides]]
+module = ["grpc.*", "google.protobuf.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+pythonpath = ["src"]
+
+[tool.vulture]
+exclude = [".venv/"]
+min_confidence = 80

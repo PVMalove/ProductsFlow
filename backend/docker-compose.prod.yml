@@ -50,6 +50,10 @@ services:
       - "9004:9000"
       - "9001:9001"
 
+  storefront-api:
+    environment:
+      APP_ENV: prod
+
   gateway:
     ports:
       - "80:80"

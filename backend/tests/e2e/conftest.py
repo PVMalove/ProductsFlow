@@ -7,6 +7,8 @@ import uuid
 from collections.abc import AsyncIterator, Iterable
 from pathlib import Path
 from random import uniform
+from secrets import token_urlsafe
+from tempfile import TemporaryDirectory
 
 import httpx
 import pytest
@@ -169,35 +171,62 @@ async def register_and_login(client: httpx.AsyncClient, *, email: str) -> str:
     return str(login.json()["access_token"])
 
 
+@pytest.fixture(scope="session")
+def storefront_port() -> int:
+    return _free_tcp_port()
+
+
 @pytest_asyncio.fixture(scope="session")
-async def gateway_client() -> AsyncIterator[httpx.AsyncClient]:
+async def gateway_client(storefront_port: int) -> AsyncIterator[httpx.AsyncClient]:
     port = _free_tcp_port()
     profiles = [
         name for name in os.environ.get("COMPOSE_PROFILES", "").split(",") if name
     ]
-    environment = {
-        **os.environ,
-        "COMPOSE_PROFILES": ",".join([*profiles, "grpc"]),
-        "E2E_GATEWAY_PORT": str(port),
-    }
+    with TemporaryDirectory(prefix="productsflow-storefront-") as credential_dir:
+        (Path(credential_dir) / "token").write_text(token_urlsafe(32), encoding="ascii")
+        environment = {
+            **os.environ,
+            "COMPOSE_PROFILES": ",".join(
+                dict.fromkeys([*profiles, "grpc", "storefront"])
+            ),
+            "E2E_GATEWAY_PORT": str(port),
+            "STOREFRONT_PORT": str(storefront_port),
+            "CATALOG_GRPC_READ_DIR": credential_dir,
+            "CATALOG_GRPC_READ_TOKEN_FILE": "/run/catalog-grpc-read/token",
+        }
 
-    try:
-        _run_compose("up", "--build", "--detach", "--wait", environment=environment)
-        async with httpx.AsyncClient(
-            base_url=f"http://127.0.0.1:{port}",
-            timeout=15.0,
-            limits=httpx.Limits(max_keepalive_connections=0),
-        ) as client:
-            await _wait_for_response(
-                client,
-                method="GET",
-                url="/.well-known/jwks.json",
-                expected_status=200,
-            )
-            admin_token = await login_seeded_admin(client)
-            await wait_for_support_user(
-                client, headers={"Authorization": f"Bearer {admin_token}"}
-            )
-            yield client
-    finally:
-        _run_compose("down", "-v", "--remove-orphans", environment=environment)
+        try:
+            _run_compose("up", "--build", "--detach", "--wait", environment=environment)
+            async with httpx.AsyncClient(
+                base_url=f"http://127.0.0.1:{port}",
+                timeout=15.0,
+                limits=httpx.Limits(max_keepalive_connections=0),
+            ) as client:
+                await _wait_for_response(
+                    client,
+                    method="GET",
+                    url="/.well-known/jwks.json",
+                    expected_status=200,
+                )
+                admin_token = await login_seeded_admin(client)
+                await wait_for_support_user(
+                    client, headers={"Authorization": f"Bearer {admin_token}"}
+                )
+                yield client
+        finally:
+            _run_compose("down", "-v", "--remove-orphans", environment=environment)
+
+
+@pytest_asyncio.fixture(scope="session")
+async def storefront_client(
+    gateway_client: httpx.AsyncClient, storefront_port: int
+) -> AsyncIterator[httpx.AsyncClient]:
+    async with httpx.AsyncClient(
+        base_url=f"http://127.0.0.1:{storefront_port}",
+        timeout=15.0,
+        limits=httpx.Limits(max_keepalive_connections=0),
+    ) as client:
+        await _wait_for_response(
+            client, method="GET", url="/health/live", expected_status=200
+        )
+        yield client
