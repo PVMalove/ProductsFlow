@@ -16,13 +16,20 @@ import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
-from sqlalchemy import Connection, insert, inspect, select, text
+from kernel_platform.outbox.listener import OutboxListener, to_asyncpg_dsn
+from kernel_platform.outbox.models import OutboxMessage
+from sqlalchemy import Connection, delete, insert, inspect, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+from testcontainers.community.postgres import PostgresContainer
 
 from core.domain.entities.cart import Cart
+from hosts.outbox_worker import COMMAND_WAKEUP_CHANNEL
 from infrastructure.db.cart_repository import CartRepository
 from infrastructure.db.entity_configurations import models as _models
-from infrastructure.db.entity_configurations.models import CartModel
+from infrastructure.db.entity_configurations.models import (
+    CartModel,
+    ReservationOutboxModel,
+)
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -46,6 +53,7 @@ _SAGA_DEADLINES_REVISION = run_path(
 _COMPLETED_ITEMS_REVISION = run_path(
     str(_VERSIONS_DIR / "3896a281cecf_completed_order_items.py")
 )
+_WAKEUP_REVISION = run_path(str(_VERSIONS_DIR / "cc5888a3d04e_order_outbox_wakeup.py"))
 _TABLES = ("cart_lines", "carts")
 _CHECKOUT_TABLES = (
     "orders",
@@ -226,9 +234,15 @@ async def test_alembic_upgrade_to_head_matches_orm_metadata_and_downgrade_revert
             assert event_payload["items"] == [
                 {"product_id": str(sold_product), "quantity": 3}
             ]
+            await connection.run_sync(
+                lambda conn: _run(_WAKEUP_REVISION, conn, "upgrade")
+            )
             diffs = await connection.run_sync(_diff_against_orm_metadata)
             assert diffs == []
 
+            await connection.run_sync(
+                lambda conn: _run(_WAKEUP_REVISION, conn, "downgrade")
+            )
             await connection.run_sync(
                 lambda conn: _run(_COMPLETED_ITEMS_REVISION, conn, "downgrade")
             )
@@ -467,3 +481,61 @@ async def test_get_locked_by_order_returns_none_for_unknown_order(
     owner = await repo.get_locked_by_order(uuid.uuid4())
 
     assert owner is None
+
+
+async def test_outbox_inserts_wake_both_publishers_after_commit(
+    db_engine: AsyncEngine,
+    postgres_container: PostgresContainer,
+) -> None:
+    dsn = to_asyncpg_dsn(postgres_container.get_connection_url())
+    order_id = uuid.uuid4()
+    async with db_engine.begin() as connection:
+        await connection.run_sync(lambda conn: _run(_WAKEUP_REVISION, conn, "upgrade"))
+
+    try:
+        async with (
+            OutboxListener(dsn, channel=COMMAND_WAKEUP_CHANNEL) as command_listener,
+            OutboxListener(dsn) as event_listener,
+        ):
+            async with db_engine.begin() as connection:
+                await connection.execute(
+                    insert(ReservationOutboxModel).values(
+                        id=uuid.uuid4(),
+                        order_id=order_id,
+                        command_type="inventory.reserve.v1",
+                        payload={},
+                    )
+                )
+                await connection.execute(
+                    insert(OutboxMessage).values(
+                        aggregate_type="Order",
+                        aggregate_id=order_id,
+                        event_type="order.completed.v1",
+                        payload={},
+                        occurred_at=datetime.now(UTC),
+                    )
+                )
+                # NOTIFY must wait for the transaction, even with the listeners ready.
+                with pytest.raises(TimeoutError):
+                    await asyncio.wait_for(command_listener.wait_for_wakeup(10), 0.1)
+                with pytest.raises(TimeoutError):
+                    await asyncio.wait_for(event_listener.wait_for_wakeup(10), 0.1)
+
+            async with asyncio.timeout(5):
+                await asyncio.gather(
+                    command_listener.wait_for_wakeup(30),
+                    event_listener.wait_for_wakeup(30),
+                )
+    finally:
+        async with db_engine.begin() as connection:
+            await connection.execute(
+                delete(ReservationOutboxModel).where(
+                    ReservationOutboxModel.order_id == order_id
+                )
+            )
+            await connection.execute(
+                delete(OutboxMessage).where(OutboxMessage.aggregate_id == order_id)
+            )
+            await connection.run_sync(
+                lambda conn: _run(_WAKEUP_REVISION, conn, "downgrade")
+            )
