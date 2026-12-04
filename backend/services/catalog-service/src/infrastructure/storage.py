@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import inspect
 import logging
+from collections import OrderedDict
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from time import monotonic
 from typing import Annotated, Any
 
 import aioboto3
@@ -92,10 +94,20 @@ class S3Storage:
 class S3ImageUrlSigner:
     def __init__(self, client: Any) -> None:
         self._client = client
+        self._signed: OrderedDict[tuple[str, str, int], tuple[float, str]] = (
+            OrderedDict()
+        )
 
     async def build_presigned_url(
         self, bucket_name: str, key: str, expires_in: int = 3600
     ) -> str:
+        identity = (bucket_name, key, expires_in)
+        now = monotonic()
+        existing = self._signed.get(identity)
+        if existing is not None and now < existing[0]:
+            self._signed.move_to_end(identity)
+            return existing[1]
+
         url = self._client.generate_presigned_url(
             "get_object",
             Params={"Bucket": bucket_name, "Key": key},
@@ -103,7 +115,12 @@ class S3ImageUrlSigner:
         )
         if inspect.isawaitable(url):
             url = await url
-        return str(url)
+        signed = str(url)
+        self._signed[identity] = (now + min(30, expires_in / 10), signed)
+        self._signed.move_to_end(identity)
+        if len(self._signed) > 1024:
+            self._signed.popitem(last=False)
+        return signed
 
 
 def get_storage() -> S3Storage:

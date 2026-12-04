@@ -77,3 +77,19 @@ async def test_build_presigned_url_requests_a_time_limited_get_url() -> None:
         Params={"Bucket": "product-images", "Key": "products/1/image"},
         ExpiresIn=600,
     )
+
+
+@pytest.mark.asyncio
+async def test_shared_signer_reuses_urls_only_for_the_same_object_and_ttl() -> None:
+    client = AsyncMock()
+    client.generate_presigned_url.side_effect = ["first", "short_lived", "other"]
+    storage = _storage_with_client(client)
+    async with storage.image_url_signer() as signer:
+        assert await signer.build_presigned_url("products", "1") == "first"
+        assert await signer.build_presigned_url("products", "1") == "first"
+        assert (
+            await signer.build_presigned_url("products", "1", expires_in=60)
+            == "short_lived"
+        )
+        assert await signer.build_presigned_url("products", "2") == "other"
+    assert client.generate_presigned_url.await_count == 3

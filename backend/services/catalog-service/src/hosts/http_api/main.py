@@ -21,6 +21,8 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from core.application.errors import ApplicationError
 from hosts.http_api.endpoints.product_images import router as product_images_router
 from hosts.http_api.endpoints.products import router as products_router
+from hosts.http_api.endpoints.products_v2 import router as products_v2
+from hosts.http_api.endpoints.products_v2 import schema as products_v2_schema
 from infrastructure.db.engine import build_engine
 from infrastructure.search.cache import CachedProductSearch
 from infrastructure.search.opensearch import OpenSearchProductSearch
@@ -85,3 +87,5 @@ instrument_fastapi(app, service_name="catalog-service")
 instrument_httpx()
 app.include_router(products_router)
 app.include_router(product_images_router)
+app.include_router(products_v2, include_in_schema=False)
+app.include_router(products_v2_schema)
