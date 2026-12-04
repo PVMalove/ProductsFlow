@@ -133,5 +133,7 @@ class User(Entity[UserId]):
             return Result[None].fail(IdentityErrors.role_unchanged())
 
         self.role = role
-        self.add_domain_event(RoleChanged(user_id=self.id, role=role))
+        self.add_domain_event(
+            RoleChanged(user_id=self.id, role=role, is_active=self.is_active)
+        )
         return Result[None].ok(None)

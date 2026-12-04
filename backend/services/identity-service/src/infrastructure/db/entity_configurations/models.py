@@ -3,6 +3,7 @@ from datetime import datetime
 
 from kernel_platform.outbox.models import Base
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     DateTime,
     ForeignKey,
@@ -78,3 +79,16 @@ class KeycloakSyncJobModel(Base):
     )
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_failure: Mapped[str | None] = mapped_column(Text)
+
+
+class DeactivationOperationModel(Base):
+    __tablename__ = "deactivation_operations"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    identity_version: Mapped[int] = mapped_column(BigInteger)
+    catalog_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    keycloak_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    superseded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

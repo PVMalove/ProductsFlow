@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import os
 import socket
 import subprocess
@@ -7,7 +8,7 @@ import uuid
 from collections.abc import AsyncIterator, Iterable
 from pathlib import Path
 from random import uniform
-from secrets import token_urlsafe
+from secrets import token_bytes, token_urlsafe
 from tempfile import TemporaryDirectory
 
 import httpx
@@ -184,8 +185,15 @@ async def gateway_client(storefront_port: int) -> AsyncIterator[httpx.AsyncClien
     ]
     with TemporaryDirectory(prefix="productsflow-storefront-") as credential_dir:
         (Path(credential_dir) / "token").write_text(token_urlsafe(32), encoding="ascii")
+        barrier_dir = Path(credential_dir) / "owner-barrier"
+        barrier_dir.mkdir()
+        (barrier_dir / "key").write_bytes(base64.b64encode(token_bytes(32)))
         environment = {
             **os.environ,
+            "CATALOG_OWNER_BARRIER_KEY_FILE": "/run/owner-barrier/key",
+            "CATALOG_OWNER_BARRIER_KEY_DIR": str(barrier_dir),
+            "IDENTITY_OWNER_BARRIER_KEY_FILE": "/run/owner-barrier/key",
+            "IDENTITY_OWNER_BARRIER_KEY_DIR": str(barrier_dir),
             "COMPOSE_PROFILES": ",".join(
                 dict.fromkeys([*profiles, "grpc", "storefront"])
             ),

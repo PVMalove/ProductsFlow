@@ -26,6 +26,7 @@ from core.domain.repositories import UserRepository
 from core.domain.unit_of_work import IdentityUnitOfWork
 from hosts.http_api.session import DbSessionDI
 from infrastructure.db.audit import SqlUserAuditReader
+from infrastructure.db.deactivation import DeactivationOperations
 from infrastructure.db.unit_of_work import SqlIdentityUnitOfWork
 from infrastructure.db.user_repository import (
     SqlUserQueryRepository,
@@ -111,9 +112,9 @@ ActivateUserDI = Annotated[ActivateUserCommandHandler, Depends(get_activate_hand
 
 
 def get_deactivate_handler(
-    uow: IdentityUnitOfWorkDI,
+    uow: IdentityUnitOfWorkDI, session: DbSessionDI
 ) -> DeactivateUserCommandHandler:
-    return DeactivateUserCommandHandler(uow)
+    return DeactivateUserCommandHandler(uow, DeactivationOperations(session))
 
 
 DeactivateUserDI = Annotated[

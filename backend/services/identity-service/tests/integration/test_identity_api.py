@@ -2,20 +2,26 @@
 
 from collections.abc import AsyncIterator
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx
 import jwt
 import pytest
 import pytest_asyncio
-from kernel_platform.outbox.models import Base
+from kernel_platform.outbox.models import Base, OutboxMessage
+from kernel_platform.owner_barrier import REQUEST_EVENT, OwnerBarrier, OwnerBarrierProof
+from kernel_platform.security import Actor, ActorRole
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from core.domain.role import Role
 from core.domain.value_objects.user_id import UserId
 from hosts.http_api.main import app
+from hosts.http_api.security import require_admin_actor
 from hosts.http_api.session import get_db_session
 from infrastructure.db import audit as _audit  # noqa: F401
+from infrastructure.db.deactivation import acknowledge_catalog, acknowledge_keycloak
+from infrastructure.db.keycloak_links import bind_profile
 from infrastructure.db.unit_of_work import SqlIdentityUnitOfWork
 from infrastructure.db.user_repository import UserRepository
 from settings import settings
@@ -112,7 +118,11 @@ async def test_identity_http_flow_covers_auth_users_and_audit(
     spec_v1 = await client.get("/openapi.json")
     spec_v2 = await client.get("/api/v2/identity/openapi.json")
     assert "/api/v2/users/me" not in spec_v1.json()["paths"]
-    assert set(spec_v2.json()["paths"]) == {"/api/v2/users/me"}
+    assert set(spec_v2.json()["paths"]) == {
+        "/api/v2/users/me",
+        "/api/v2/users/{user_id}/deactivate",
+        "/api/v2/users/{user_id}/deactivation-operations/{operation_id}",
+    }
 
     changed = await client.patch(
         "/api/v1/users/me/password",
@@ -254,3 +264,50 @@ async def test_self_delete_tombstones_the_account_and_revokes_the_old_token(
 
     second_delete = await client.delete("/api/v1/users/me", headers=authorized)
     assert second_delete.status_code == 403
+
+
+async def test_v2_deactivation_waits_for_the_matching_catalog_barrier(
+    identity_api_client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "identity_owner_barrier_key_file", "test-configured")
+    app.dependency_overrides[require_admin_actor] = lambda: Actor(
+        id=uuid4(), role=ActorRole.ADMIN
+    )
+    created = await identity_api_client.post(
+        "/api/v1/auth/register",
+        json={"email": "barrier-user@example.com", "password": "TestPassword1"},
+    )
+    assert created.status_code == 201, created.text
+    user_id = UUID(created.json()["data"]["id"])
+    await bind_profile(db_session, "https://identity.test/realms/pf", uuid4(), user_id)
+    request = await identity_api_client.patch(f"/api/v2/users/{user_id}/deactivate")
+    assert request.status_code == 202, request.text
+    location = request.headers["location"]
+    operation_id = UUID(request.json()["operation_id"])
+    request_message = await db_session.scalar(
+        select(OutboxMessage).where(
+            OutboxMessage.event_type == REQUEST_EVENT,
+            OutboxMessage.aggregate_id == user_id,
+        )
+    )
+    assert request_message and request_message.payload["operation_id"] == str(
+        operation_id
+    )
+
+    candidate = OwnerBarrier(user_id, operation_id, request_message.id)
+    proof = OwnerBarrierProof(b"a" * 32)
+    wrong = OwnerBarrier(user_id, operation_id, request_message.id + 1)
+    assert not proof.verify(wrong, proof.sign(candidate))
+    await acknowledge_catalog(db_session, wrong)
+    assert (await identity_api_client.get(location)).json()["status"] == "pending"
+
+    await acknowledge_catalog(db_session, candidate)
+    await acknowledge_catalog(db_session, candidate)
+    assert (await identity_api_client.get(location)).json()["status"] == "pending"
+    await acknowledge_keycloak(db_session, user_id)
+    response = await identity_api_client.get(location)
+    assert response.status_code == 200
+    assert response.json()["status"] == "completed"
+    assert response.headers["cache-control"] == "no-store"

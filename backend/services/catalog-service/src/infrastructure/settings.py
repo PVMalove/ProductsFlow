@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     catalog_grpc_read_token_file: str = ""
     catalog_checkout_keycloak_issuer: str = ""
     catalog_checkout_keycloak_jwks_url: str = ""
+    catalog_owner_barrier_key_file: str = ""
     catalog_kafka_bootstrap_servers: str = ""
     catalog_kafka_ca_file: str = ""
     catalog_kafka_allow_plaintext: bool = False
