@@ -1,5 +1,6 @@
+import asyncio
 from collections.abc import AsyncIterator
-from contextlib import AsyncExitStack, asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
 
 from fastapi import FastAPI
 from kernel_platform.http.exception_handlers import register_error_handlers
@@ -12,10 +13,13 @@ from observability.tracing import (
     instrument_httpx,
     instrument_sqlalchemy,
 )
+from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from core.application.errors import ApplicationError
+from hosts.http_api.endpoints.board import router as board_router
 from hosts.http_api.endpoints.tickets import router as tickets_router
+from infrastructure.board_signals import BoardSignals
 from infrastructure.db.engine import build_engine
 from infrastructure.settings import settings
 
@@ -26,6 +30,7 @@ configure_logging(settings.app_env, "support-service")
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     async with AsyncExitStack() as resources:
         app.state.read_sessionmaker = None
+        app.state.board_signals = None
         if settings.support_database_url:
             engine = build_engine(settings.support_database_url)
             resources.push_async_callback(engine.dispose)
@@ -42,7 +47,20 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 app.state.read_sessionmaker = async_sessionmaker(
                     read_engine, expire_on_commit=False
                 )
-        yield
+        if settings.support_redis_url:
+            redis = Redis.from_url(settings.support_redis_url, socket_connect_timeout=3)
+            resources.push_async_callback(redis.aclose)
+            signals = BoardSignals(redis, settings.support_board_channel)
+            app.state.board_signals = signals
+            listener = asyncio.create_task(signals.listen())
+            try:
+                yield
+            finally:
+                listener.cancel()
+                with suppress(asyncio.CancelledError):
+                    await listener
+        else:
+            yield
 
 
 app = FastAPI(title="support-service", lifespan=lifespan)
@@ -56,3 +74,4 @@ register_http_metrics(app, service_name="support-service")
 instrument_fastapi(app, service_name="support-service")
 instrument_httpx()
 app.include_router(tickets_router)
+app.include_router(board_router)

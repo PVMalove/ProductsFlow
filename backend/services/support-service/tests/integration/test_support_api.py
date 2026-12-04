@@ -1,5 +1,8 @@
 """HTTP-контрактные тесты для support-service (ADR 0002)."""
 
+import asyncio
+import json
+import socket
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
@@ -8,12 +11,19 @@ import httpx
 import jwt
 import pytest
 import pytest_asyncio
+import uvicorn
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from kernel_platform.outbox.models import Base
-from sqlalchemy import insert, text
+from redis.asyncio import Redis
+from sqlalchemy import delete, insert, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from testcontainers.community.postgres import PostgresContainer
+from testcontainers.core.container import DockerContainer
+from testcontainers.core.wait_strategies import LogMessageWaitStrategy
+from websockets.asyncio.client import connect
+from websockets.exceptions import InvalidStatus
+from websockets.typing import Origin
 
 from hosts.http_api.main import app
 from hosts.http_api.session import get_db_session
@@ -304,3 +314,132 @@ async def test_ticket_lists_use_read_database_and_auth_uses_primary(
         finally:
             await replica_reader.dispose()
             await replica_writer.dispose()
+
+
+async def test_support_board_websocket_gets_committed_redis_signals(
+    db_engine: AsyncEngine,
+    support_private_key: bytes,
+    _api_schema: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    admin_id, user_id = uuid4(), uuid4()
+    sessions = async_sessionmaker(db_engine)
+    async with sessions.begin() as session:
+        session.add_all(
+            [
+                UserProjectionRow(
+                    user_id=actor_id,
+                    role=role,
+                    is_active=True,
+                    deleted=False,
+                    last_applied_outbox_id=1,
+                )
+                for actor_id, role in ((admin_id, "admin"), (user_id, "user"))
+            ]
+        )
+    try:
+        with (
+            DockerContainer("redis:7-alpine")
+            .with_exposed_ports(6379)
+            .waiting_for(
+                LogMessageWaitStrategy("Ready to accept connections")
+            ) as redis_container,
+            socket.socket() as listener,
+        ):
+            redis_url = (
+                f"redis://{redis_container.get_container_host_ip()}:"
+                f"{redis_container.get_exposed_port(6379)}/0"
+            )
+            listener.bind(("127.0.0.1", 0))
+            origin = f"http://127.0.0.1:{listener.getsockname()[1]}"
+            ws_url = origin.replace("http:", "ws:") + "/api/v1/support/ws"
+            monkeypatch.setattr(settings, "support_public_origin", origin)
+            monkeypatch.setattr(settings, "support_redis_url", redis_url)
+            monkeypatch.setattr(
+                settings,
+                "support_database_url",
+                db_engine.url.render_as_string(hide_password=False),
+            )
+            server = uvicorn.Server(
+                uvicorn.Config(
+                    app, access_log=False, log_level="error", ws_max_size=4096
+                )
+            )
+            server_task = asyncio.create_task(server.serve(sockets=[listener]))
+            try:
+                async with Redis.from_url(redis_url) as redis, asyncio.timeout(10):
+                    while (
+                        not server.started
+                        or not (
+                            await redis.pubsub_numsub(settings.support_board_channel)
+                        )[0][1]
+                    ):
+                        await asyncio.sleep(0.05)
+                async with httpx.AsyncClient(base_url=origin, timeout=5) as http:
+                    admin = f"Bearer {_token(support_private_key, admin_id)}"
+                    user = f"Bearer {_token(support_private_key, user_id)}"
+                    session_url = "/api/v1/support/session"
+                    forbidden = await http.post(
+                        session_url, headers={"Authorization": user, "Origin": origin}
+                    )
+                    assert forbidden.status_code == 403
+
+                    login = await http.post(
+                        session_url, headers={"Authorization": admin, "Origin": origin}
+                    )
+                    assert login.status_code == 204
+                    set_cookie = login.headers["set-cookie"].lower()
+                    assert "httponly" in set_cookie and "samesite=strict" in set_cookie
+                    cookie = (
+                        "productsflow_support_session="
+                        + http.cookies["productsflow_support_session"]
+                    )
+                    with pytest.raises(InvalidStatus) as rejected:
+                        async with connect(
+                            ws_url,
+                            origin=Origin("http://attacker.invalid"),
+                            additional_headers={"Cookie": cookie},
+                        ):
+                            pytest.fail("Foreign origin received an upgrade")
+                    assert rejected.value.response.status_code == 403
+
+                    async with connect(
+                        ws_url,
+                        origin=Origin(origin),
+                        additional_headers={"Cookie": cookie},
+                    ) as ws:
+                        created = await http.post(
+                            "/api/v1/tickets",
+                            headers={"Authorization": user},
+                            json={
+                                "subject": "Board event",
+                                "first_message": "Check event",
+                            },
+                        )
+                        assert created.status_code == 201
+                        signal = await asyncio.wait_for(ws.recv(), timeout=5)
+                        assert json.loads(signal) == {"type": "board.changed"}
+                        board = await http.get(
+                            "/api/v1/support/board",
+                            headers={"Sec-Fetch-Site": "same-origin"},
+                        )
+                        assert board.status_code == 200
+                        assert created.json()["data"]["id"] in {
+                            item["id"] for item in board.json()
+                        }
+                    logout = await http.delete(session_url, headers={"Origin": origin})
+                    assert logout.status_code == 204
+                    assert "productsflow_support_session" not in http.cookies
+            finally:
+                server.should_exit = True
+                await asyncio.wait_for(server_task, timeout=10)
+    finally:
+        async with sessions.begin() as session:
+            await session.execute(
+                delete(TicketModel).where(TicketModel.author_id == user_id)
+            )
+            await session.execute(
+                delete(UserProjectionRow).where(
+                    UserProjectionRow.user_id.in_((admin_id, user_id))
+                )
+            )

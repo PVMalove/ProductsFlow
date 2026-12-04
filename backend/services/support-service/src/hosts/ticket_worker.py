@@ -3,6 +3,7 @@ import json
 import logging
 import uuid
 from collections.abc import Awaitable, Callable
+from contextlib import AsyncExitStack
 from dataclasses import dataclass
 
 import aio_pika
@@ -13,12 +14,14 @@ from kernel_platform.outbox.publisher import OutboxPublisher
 from kernel_platform.outbox.settings import EVENTS_EXCHANGE_NAME
 from kernel_platform.topology import declare_topology
 from observability.tracing import configure_tracing
+from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from core.application.commands import (
     ProcessUserDeletionCommand,
     ProcessUserDeletionCommandHandler,
 )
+from infrastructure.board_signals import BoardSignals
 from infrastructure.db.engine import build_engine
 from infrastructure.db.unit_of_work import SqlSupportUnitOfWork
 from infrastructure.db.user_projection import upsert_user_projection
@@ -149,6 +152,8 @@ async def _apply_projection(
 async def handle_user_event(
     message: AbstractIncomingMessage,
     session_factory: async_sessionmaker[AsyncSession],
+    *,
+    board_signals: BoardSignals | None = None,
 ) -> None:
     """Применяет одно событие пользователя identity к локальной проекции и,
     для удаления, дополнительно анонимизирует тикеты вызывающего через уже
@@ -175,6 +180,8 @@ async def handle_user_event(
         ).execute(
             ProcessUserDeletionCommand(message_id=message_id, user_id=snapshot.user_id)
         )
+    if processed and board_signals is not None:
+        await board_signals.changed()
     logger.info(
         "support-worker: %s ticket anonymization for user %s (message %s)",
         "applied" if processed else "skipped duplicate",
@@ -185,9 +192,10 @@ async def handle_user_event(
 
 def build_user_event_handler(
     session_factory: async_sessionmaker[AsyncSession],
+    board_signals: BoardSignals | None = None,
 ) -> Callable[[AbstractIncomingMessage], Awaitable[None]]:
     async def _handler(message: AbstractIncomingMessage) -> None:
-        await handle_user_event(message, session_factory)
+        await handle_user_event(message, session_factory, board_signals=board_signals)
 
     return _handler
 
@@ -221,13 +229,23 @@ async def main() -> None:
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
 
     try:
-        async with await aio_pika.connect_robust(
-            settings.support_amqp_url
-        ) as connection:
+        async with AsyncExitStack() as resources:
+            connection = await resources.enter_async_context(
+                await aio_pika.connect_robust(settings.support_amqp_url)
+            )
+            board_signals = None
+            if settings.support_redis_url:
+                redis = Redis.from_url(
+                    settings.support_redis_url, socket_connect_timeout=3
+                )
+                resources.push_async_callback(redis.aclose)
+                board_signals = BoardSignals(redis, settings.support_board_channel)
             channel = await connection.channel()
             queue = await declare_topology(channel, service_name="support-service")
             await consume(
-                queue, build_user_event_handler(session_factory), prefetch_count=1
+                queue,
+                build_user_event_handler(session_factory, board_signals),
+                prefetch_count=1,
             )
             logger.info("support-worker: user-event consumer started")
             if settings.support_outbox_enabled:
