@@ -40,6 +40,10 @@ _OWNER_REVISION = run_path(
     str(_VERSIONS_DIR / "66ba25aa78ad_payment_authorization_owner.py")
 )
 
+_WAKEUP_REVISION = run_path(
+    str(_VERSIONS_DIR / "a96351f7a285_payment_outbox_wakeup.py")
+)
+
 
 def _run_revision(connection: Connection, action: str) -> None:
     migration_context = MigrationContext.configure(connection)
@@ -53,9 +57,11 @@ def _run_outbox_inbox_revision(connection: Connection, action: str) -> None:
         _OUTBOX_INBOX_REVISION[action]()
 
 
-def _run_owner_revision(connection: Connection, action: str) -> None:
+def _run_extra_revision(
+    connection: Connection, revision: dict[str, Any], action: str
+) -> None:
     with Operations.context(MigrationContext.configure(connection)):
-        _OWNER_REVISION[action]()
+        revision[action]()
 
 
 def _diff_against_orm_metadata(connection: Connection) -> list[Any]:
@@ -82,7 +88,9 @@ async def test_alembic_upgrade_creates_payment_authorizations_and_downgrade_reve
                 await connection.execute(text(f"DROP TABLE IF EXISTS {table} CASCADE"))
 
             await connection.run_sync(lambda conn: _run_revision(conn, "upgrade"))
-            await connection.run_sync(lambda conn: _run_owner_revision(conn, "upgrade"))
+            await connection.run_sync(
+                lambda conn: _run_extra_revision(conn, _OWNER_REVISION, "upgrade")
+            )
 
             pk_columns = await connection.run_sync(_payment_authorizations_pk_columns)
             assert pk_columns == ["id"]
@@ -91,7 +99,7 @@ async def test_alembic_upgrade_creates_payment_authorizations_and_downgrade_reve
             assert diffs == []
 
             await connection.run_sync(
-                lambda conn: _run_owner_revision(conn, "downgrade")
+                lambda conn: _run_extra_revision(conn, _OWNER_REVISION, "downgrade")
             )
             await connection.run_sync(lambda conn: _run_revision(conn, "downgrade"))
 
@@ -130,9 +138,15 @@ async def test_alembic_upgrade_creates_outbox_and_inbox_tables_and_downgrade_rev
             )
             assert inbox_pk_columns == ["command_id"]
 
+            await connection.run_sync(
+                lambda conn: _run_extra_revision(conn, _WAKEUP_REVISION, "upgrade")
+            )
             diffs = await connection.run_sync(_diff_against_orm_metadata)
             assert diffs == []
 
+            await connection.run_sync(
+                lambda conn: _run_extra_revision(conn, _WAKEUP_REVISION, "downgrade")
+            )
             await connection.run_sync(
                 lambda conn: _run_outbox_inbox_revision(conn, "downgrade")
             )
