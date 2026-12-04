@@ -27,6 +27,7 @@ from websockets.typing import Origin
 
 from hosts.http_api.main import app
 from hosts.http_api.session import get_db_session
+from hosts.telegram_worker import dispatch_receipt
 from infrastructure.audio.storage import AudioStorage
 from infrastructure.audio.transcription import Whisper
 from infrastructure.db.engine import build_engine
@@ -34,6 +35,7 @@ from infrastructure.db.entity_configurations.models import (
     IntakeRow,
     TelegramGrantRow,
     TelegramLinkRow,
+    TelegramReceiptRow,
     TelegramUpdateRow,
     TicketMessageModel,
     TicketModel,
@@ -42,6 +44,7 @@ from infrastructure.db.intakes import claim, clean_audio, finish
 from infrastructure.db.telegram import process_update
 from infrastructure.db.user_projection import UserProjectionRow
 from infrastructure.settings import settings
+from infrastructure.telegram_bot import TelegramBot
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -567,8 +570,38 @@ async def test_telegram_webhook_persists_authenticated_private_text_once(
                 and stored.processed_at is not None
                 and stored.body is None
             )
+        confirmation_calls: list[dict] = []
+
+        def send_message(request: httpx.Request) -> httpx.Response:
+            assert request.url.host == "api.telegram.org"
+            assert request.url.path.endswith("/sendMessage")
+            confirmation_calls.append(json.loads(request.content))
+            return httpx.Response(200, json={"ok": True})
+
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(send_message)
+        ) as http:
+            bot = TelegramBot(http, "123:" + "a" * 24)
+            assert await dispatch_receipt(sessions, bot)
+            assert not await dispatch_receipt(sessions, bot)
+            assert len(confirmation_calls) == 1
+            assert confirmation_calls[0]["chat_id"] == chat
+            assert str(messages[0].ticket_id) in confirmation_calls[0]["text"]
+
+            job = await claim(sessions)
+            assert job and job.telegram_file_id == "voice_ref_1"
+            async with sessions.begin() as session:
+                await session.execute(
+                    delete(TelegramLinkRow).where(TelegramLinkRow.chat_id == chat)
+                )
+            assert await finish(sessions, job, "Verified transcript", retry=False)
+            assert await dispatch_receipt(sessions, bot)
+            assert len(confirmation_calls) == 1
     finally:
         async with sessions.begin() as session:
+            await session.execute(
+                delete(TelegramReceiptRow).where(TelegramReceiptRow.user_id == user_id)
+            )
             await session.execute(delete(IntakeRow).where(IntakeRow.user_id == user_id))
             await session.execute(
                 delete(TelegramUpdateRow).where(
@@ -703,3 +736,56 @@ async def test_voice_intake_is_idempotent_and_cleans_audio_after_ticket_commit(
                     UserProjectionRow.user_id.in_((owner, other))
                 )
             )
+
+
+async def test_v2_ticket_and_intake_resources(
+    support_api_client: httpx.AsyncClient,
+    support_private_key: bytes,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user_id = uuid4()
+    db_session.add(
+        UserProjectionRow(
+            user_id=user_id,
+            role="user",
+            is_active=True,
+            deleted=False,
+            last_applied_outbox_id=1,
+        )
+    )
+    await db_session.commit()
+    monkeypatch.setattr(settings, "support_intakes_enabled", True)
+    headers = {"Authorization": f"Bearer {_token(support_private_key, user_id)}"}
+    client = support_api_client
+    root = "/api/v2/tickets"
+    created = await client.post(
+        root, headers=headers, json={"subject": "Help", "first_message": "Need help"}
+    )
+    assert created.status_code == 201, created.text
+    assert created.headers["location"] == f"{root}/{created.json()['id']}"
+    assert created.headers["cache-control"] == "no-store"
+    collection = await client.get(root, headers=headers)
+    assert collection.status_code == 200, collection.text
+    assert collection.json()["items"][0]["id"] == created.json()["id"]
+    forbidden = await client.get(f"{root}/admin", headers=headers)
+    assert forbidden.status_code == 403
+    assert forbidden.headers["content-type"] == "application/problem+json"
+
+    intake = await client.post(
+        "/api/v2/support/intakes/text",
+        headers={**headers, "Idempotency-Key": str(uuid4())},
+        json={"subject": "Help", "body": "Need help"},
+    )
+    assert intake.status_code == 202, intake.text
+    assert (
+        intake.headers["location"] == f"/api/v2/support/intakes/{intake.json()['id']}"
+    )
+    status = await client.get(intake.headers["location"], headers=headers)
+    assert status.status_code == 200
+    assert status.json()["status"] == "queued"
+
+    schema = await client.get("/api/v2/support/openapi.json")
+    assert schema.status_code == 200
+    assert root in schema.json()["paths"]
+    assert all(path.startswith("/api/v2/") for path in schema.json()["paths"])

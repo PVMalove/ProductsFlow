@@ -29,10 +29,12 @@ _REVISION_FILES = [
     "0008_telegram_updates.py",
     "0009_voice_intakes.py",
     "0010_telegram_voice.py",
+    "0011_telegram_receipts.py",
 ]
 _REVISIONS = [run_path(str(_VERSIONS_DIR / name)) for name in _REVISION_FILES]
 
 _TABLES = (
+    "support_telegram_receipts",
     "support_intakes",
     "support_telegram_updates",
     "support_telegram_grants",
@@ -55,7 +57,7 @@ def _run_revision(
 
 
 def _upgrade_all(connection: Connection) -> None:
-    for revision in _REVISIONS[:-4]:
+    for revision in _REVISIONS[:-5]:
         _run_revision(connection, revision, "upgrade")
 
     ticket_id = uuid.uuid4()
@@ -68,12 +70,12 @@ def _upgrade_all(connection: Connection) -> None:
             occurred_at=datetime.now(UTC),
         )
     )
-    _run_revision(connection, _REVISIONS[-4], "upgrade")
+    _run_revision(connection, _REVISIONS[-5], "upgrade")
     assert connection.scalar(select(OutboxMessage.payload)) == {
         "ticket_id": str(ticket_id)
     }
 
-    for revision in _REVISIONS[-3:]:
+    for revision in _REVISIONS[-4:]:
         _run_revision(connection, revision, "upgrade")
 
 

@@ -9,9 +9,11 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import aliased
 
 from core.domain.entities.ticket import Ticket
+from infrastructure.db import telegram_receipts
 from infrastructure.db.entity_configurations.models import (
     TelegramGrantRow,
     TelegramLinkRow,
+    TelegramReceiptRow,
     TelegramUpdateRow,
 )
 from infrastructure.db.intakes import accept_telegram_voice
@@ -113,6 +115,9 @@ async def _apply(session: AsyncSession, chat: int, body: str) -> bool:
     if ticket.is_err:
         return False
     await TicketRepository(session).create(ticket.value)
+    telegram_receipts.enqueue(
+        session, user_id=user_id, chat_id=chat, ticket_id=ticket.value.id.value
+    )
     return True
 
 
@@ -159,6 +164,7 @@ async def process_update(
                     session,
                     user_id=user_id,
                     update_id=update.update_id,
+                    chat_id=update.chat_id,
                     file_id=update.voice_file_id,
                 )
         update.voice_file_id = None
@@ -177,6 +183,9 @@ async def prune_updates(sessions: async_sessionmaker[AsyncSession]) -> None:
         )
         await session.execute(
             delete(TelegramUpdateRow).where(TelegramUpdateRow.update_id.in_(stale))
+        )
+        await session.execute(
+            delete(TelegramReceiptRow).where(TelegramReceiptRow.created_at < cutoff)
         )
         await session.execute(
             delete(TelegramGrantRow).where(TelegramGrantRow.expires_at < func.now())

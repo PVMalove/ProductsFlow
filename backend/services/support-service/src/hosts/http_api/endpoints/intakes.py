@@ -11,6 +11,7 @@ from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
 from hosts.http_api.auth import UserProjectionDI, get_current_actor
+from hosts.http_api.problem_route import SupportProblemRoute
 from hosts.http_api.session import DbSessionDI
 from hosts.http_api.support_credentials import (
     credentials,
@@ -28,6 +29,9 @@ from infrastructure.db.intakes import IntakeConflict, accept
 from infrastructure.settings import settings
 
 router = APIRouter(prefix="/api/v1/support/intakes")
+router_v2 = APIRouter(
+    prefix="/api/v2/support/intakes", tags=["intakes"], route_class=SupportProblemRoute
+)
 IdempotencyKey = Annotated[UUID, Header(alias="Idempotency-Key")]
 
 
@@ -95,13 +99,15 @@ async def _wake(request: Request, intake_id: UUID) -> None:
             pass
 
 
-def _accepted(response: Response, view: IntakeView) -> IntakeView:
-    response.headers["Location"] = f"/api/v1/support/intakes/{view.id}"
+def _accepted(request: Request, response: Response, view: IntakeView) -> IntakeView:
+    parent = request.url.path.rsplit("/", 1)[0]
+    response.headers["Location"] = f"{parent}/{view.id}"
     response.headers["Cache-Control"] = "no-store"
     return view
 
 
 @router.post("/text", status_code=202)
+@router_v2.post("/text", status_code=202)
 async def text_intake(
     payload: TextInput,
     idempotency_key: IdempotencyKey,
@@ -139,10 +145,11 @@ async def text_intake(
     view = _view(row)
     await session.commit()
     await _wake(request, view.id)
-    return _accepted(response, view)
+    return _accepted(request, response, view)
 
 
 @router.post("/voice", status_code=202)
+@router_v2.post("/voice", status_code=202)
 async def voice_intake(
     idempotency_key: IdempotencyKey,
     actor: IntakeActor,
@@ -208,10 +215,11 @@ async def voice_intake(
                 updated.status = "queued"
             pending = _view(updated)
         await _wake(request, pending.id)
-    return _accepted(response, pending)
+    return _accepted(request, response, pending)
 
 
 @router.get("/{intake_id}")
+@router_v2.get("/{intake_id}")
 async def intake_status(
     intake_id: UUID,
     actor: IntakeActor,

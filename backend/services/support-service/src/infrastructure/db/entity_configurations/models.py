@@ -150,6 +150,7 @@ class IntakeRow(Base):
     body: Mapped[str | None] = mapped_column(Text)
     is_voice: Mapped[bool] = mapped_column(Boolean)
     telegram_file_id: Mapped[str | None] = mapped_column(String(256))
+    telegram_chat_id: Mapped[int | None] = mapped_column(BigInteger)
     status: Mapped[str] = mapped_column(String(20))
     ticket_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     failure_code: Mapped[str | None] = mapped_column(String(40))
@@ -160,5 +161,23 @@ class IntakeRow(Base):
         DateTime(timezone=True), server_default=func.now()
     )
     next_attempt_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class TelegramReceiptRow(Base):
+    __tablename__ = "support_telegram_receipts"
+    __table_args__ = (Index("ix_support_telegram_receipts_due", "available_at"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), index=True)
+    chat_id: Mapped[int] = mapped_column(BigInteger)
+    ticket_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    attempts: Mapped[int] = mapped_column(Integer, server_default="0")
+    lease: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    available_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

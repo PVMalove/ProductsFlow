@@ -25,6 +25,7 @@ from infrastructure.db.entity_configurations.models import (
     ProcessedMessage,
     TelegramGrantRow,
     TelegramLinkRow,
+    TelegramReceiptRow,
     TicketMessageModel,
     TicketModel,
 )
@@ -88,6 +89,9 @@ class TicketRepository:
         )
 
         await self._session.execute(
+            delete(TelegramReceiptRow).where(TelegramReceiptRow.user_id == user_id)
+        )
+        await self._session.execute(
             delete(IntakeRow).where(
                 IntakeRow.user_id == user_id,
                 IntakeRow.is_voice.is_(False),
@@ -101,6 +105,7 @@ class TicketRepository:
                 body=None,
                 status="failed",
                 telegram_file_id=None,
+                telegram_chat_id=None,
                 failure_code="author_inactive",
                 cleanup_pending=True,
                 next_attempt_at=func.now(),
