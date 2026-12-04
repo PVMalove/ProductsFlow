@@ -25,6 +25,9 @@ dependencies = [
 
 # path-зависимость на соседний пакет монорепо (ADR 0020) — editable в
 # dev-окружении, --no-editable при сборке production-образа.
+[project.optional-dependencies]
+grpc = ["grpcio>=1.86.0", "protobuf>=7.35.1,<8"]
+
 [tool.uv.sources]
 kernel-domain = { workspace = true }
 test-support = { workspace = true }
@@ -56,9 +59,10 @@ dev = [
 #  — этот пакет наследует его через extend, а не дублирует.
 [tool.ruff]
 extend = "../../pyproject.toml"
+extend-exclude = ["src/kernel_platform/grpc_contracts/*_pb2*.py*"]
 
 [tool.mypy]
-exclude = ["^whitelist\\.py$"]
+exclude = ["^whitelist\\.py$", "_pb2.*\\.pyi?$"]
 
 [[tool.mypy.overrides]]
 # asyncpg (OutboxListener's dedicated LISTEN connection, /issue #102)
@@ -70,5 +74,5 @@ ignore_missing_imports = true
 asyncio_mode = "auto"
 
 [tool.vulture]
-exclude = [".venv/"]
+exclude = [".venv/", "*_pb2*.py"]
 min_confidence = 80

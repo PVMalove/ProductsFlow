@@ -165,6 +165,29 @@ services:
     networks:
       - backend-network
 
+  catalog-grpc:
+    profiles: [grpc]
+    restart: unless-stopped
+    build:
+      context: .
+      dockerfile: services/catalog-service/Dockerfile
+      target: grpc_api
+    environment:
+      APP_ENV: ${APP_ENV}
+      CATALOG_DATABASE_URL: ${CATALOG_DATABASE_URL}
+      CATALOG_IDENTITY_BASE_URL: ${CATALOG_IDENTITY_BASE_URL}
+      CATALOG_GRPC_TLS_CERT_PATH: ${CATALOG_GRPC_TLS_CERT_PATH:-}
+      CATALOG_GRPC_TLS_KEY_PATH: ${CATALOG_GRPC_TLS_KEY_PATH:-}
+    volumes:
+      - ${CATALOG_GRPC_TLS_DIR:-./secrets/catalog-grpc}:/run/catalog-grpc-tls:ro
+    depends_on:
+      catalog-migrator:
+        condition: service_completed_successfully
+      identity-api:
+        condition: service_started
+    networks:
+      - backend-network
+
   catalog-worker:
     restart: unless-stopped
     build:

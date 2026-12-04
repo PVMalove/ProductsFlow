@@ -14,6 +14,7 @@ from core.application.ports import (
     ProductCommandPort,
     ProductQueryPort,
 )
+from core.application.queries.batch_checkout_quotes import CheckoutQuoteSnapshot
 from core.domain.entities.product import Product
 from core.domain.product_image import ProductImage
 from core.domain.repositories import (
@@ -126,6 +127,21 @@ class ProductRepository:
         )
         await drain_events_to_outbox(self.session, product)
         return result
+
+    async def get_checkout_snapshots(
+        self, product_ids: Sequence[uuid.UUID]
+    ) -> dict[uuid.UUID, CheckoutQuoteSnapshot]:
+        rows = await self.session.execute(
+            select(ProductModel, OwnerReadModelRow.is_active)
+            .outerjoin(
+                OwnerReadModelRow, OwnerReadModelRow.user_id == ProductModel.user_id
+            )
+            .where(ProductModel.id.in_(product_ids))
+        )
+        return {
+            product.id: CheckoutQuoteSnapshot(_to_domain(product), active is True)
+            for product, active in rows
+        }
 
     async def get_by_id(self, product_id: ProductId) -> Product | None:
         row = await self.session.get(ProductModel, product_id.value)
