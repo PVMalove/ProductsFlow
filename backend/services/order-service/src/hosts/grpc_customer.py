@@ -26,6 +26,7 @@ from kernel_platform.security.keycloak_access import (
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from contracts.order import OrderView
+from core.application.checkout_quote import MAX_TOTAL_MINOR
 from core.application.commands import (
     AddCartLineCommand,
     AddCartLineCommandHandler,
@@ -38,7 +39,6 @@ from core.application.commands import (
     UpdateCartLineQuantityCommandHandler,
 )
 from core.application.commands.confirmed_checkout import (
-    MAX_TOTAL_MINOR,
     CheckoutConfirmation,
     ConfirmedCheckoutHandler,
 )
