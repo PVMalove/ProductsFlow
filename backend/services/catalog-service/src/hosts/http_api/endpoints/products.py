@@ -37,6 +37,7 @@ from hosts.http_api.dependencies import (
     RequiredAuth,
     SearchProductsDI,
     UpdateProductDI,
+    WritableActor,
     to_actor,
 )
 from hosts.http_api.schemas import (
@@ -107,7 +108,7 @@ async def get_product(
 async def update_product(
     product_id: uuid.UUID,
     request: ProductUpdateRequest,
-    auth: RequiredAuth,
+    auth: WritableActor,
     handler: UpdateProductDI,
 ) -> ApiResponse[ProductView]:
     command: UpdateProductCommand = request.to_command(
@@ -120,7 +121,7 @@ async def update_product(
 @router.patch("/{product_id}/activate", response_model=ApiResponse[ProductView])
 async def activate_product(
     request: Annotated[ProductActivateRequest, Depends()],
-    auth: RequiredAuth,
+    auth: WritableActor,
     handler: ActivateProductDI,
 ) -> ApiResponse[ProductView]:
     command: ActivateProductCommand = request.to_command(actor=to_actor(auth))
@@ -131,7 +132,7 @@ async def activate_product(
 @router.patch("/{product_id}/deactivate", response_model=ApiResponse[ProductView])
 async def deactivate_product(
     request: Annotated[ProductDeactivateRequest, Depends()],
-    auth: RequiredAuth,
+    auth: WritableActor,
     handler: DeactivateProductDI,
 ) -> ApiResponse[ProductView]:
     command: DeactivateProductCommand = request.to_command(actor=to_actor(auth))
@@ -142,7 +143,7 @@ async def deactivate_product(
 @router.delete("/{product_id}", response_model=ApiResponse[None])
 async def delete_product(
     request: Annotated[ProductDeleteRequest, Depends()],
-    auth: RequiredAuth,
+    auth: WritableActor,
     handler: DeleteProductDI,
 ) -> ApiResponse[None]:
     command: DeleteProductCommand = request.to_command(actor=to_actor(auth))
