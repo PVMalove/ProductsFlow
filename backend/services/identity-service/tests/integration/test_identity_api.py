@@ -94,6 +94,26 @@ async def test_identity_http_flow_covers_auth_users_and_audit(
     assert me.status_code == 200
     assert me.json()["data"]["id"] == user["id"]
 
+    profile_v2 = await client.get("/api/v2/users/me", headers=authorized)
+    assert profile_v2.status_code == 200
+    assert profile_v2.json() == me.json()["data"]
+    assert profile_v2.headers["cache-control"] == "no-store"
+
+    for headers in ({}, {"Authorization": "Bearer invalid"}):
+        invalid_profile = await client.get("/api/v2/users/me", headers=headers)
+        assert invalid_profile.status_code == 401
+        assert invalid_profile.headers["content-type"] == "application/problem+json"
+        assert invalid_profile.headers["www-authenticate"] == "Bearer"
+        assert (
+            invalid_profile.json()["request_id"]
+            == invalid_profile.headers["x-request-id"]
+        )
+
+    spec_v1 = await client.get("/openapi.json")
+    spec_v2 = await client.get("/api/v2/identity/openapi.json")
+    assert "/api/v2/users/me" not in spec_v1.json()["paths"]
+    assert set(spec_v2.json()["paths"]) == {"/api/v2/users/me"}
+
     changed = await client.patch(
         "/api/v1/users/me/password",
         headers=authorized,

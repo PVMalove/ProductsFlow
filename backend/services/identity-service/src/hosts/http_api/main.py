@@ -17,6 +17,8 @@ from core.application.errors import ApplicationError
 from hosts.http_api.endpoints.auth import router as auth_router
 from hosts.http_api.endpoints.jwks import router as jwks_router
 from hosts.http_api.endpoints.users import router as users_router
+from hosts.http_api.endpoints.users_v2 import router as users_v2_router
+from hosts.http_api.endpoints.users_v2 import schema as users_v2_schema
 from hosts.logging_config import configure_logging
 from infrastructure.db.engine import build_engine
 from infrastructure.security.keys import validate_prod_key
@@ -56,3 +58,5 @@ instrument_httpx()
 app.include_router(jwks_router)
 app.include_router(auth_router)
 app.include_router(users_router)
+app.include_router(users_v2_router, include_in_schema=False)
+app.include_router(users_v2_schema)
