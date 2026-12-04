@@ -1,3 +1,4 @@
+import json
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
@@ -16,9 +17,16 @@ from kernel_platform.security.identity_client import IdentityClient
 from sqlalchemy import delete, insert, update
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
+from core.domain.value_objects.user_id import UserId
 from hosts.grpc_profile import PROFILE_AUDIENCE, ProfileService
-from infrastructure.db.entity_configurations.models import UserModel
+from hosts.keycloak_worker import synchronize_one
+from infrastructure.db.entity_configurations.models import (
+    KeycloakSyncJobModel,
+    UserModel,
+)
 from infrastructure.db.keycloak_links import bind_profile
+from infrastructure.db.unit_of_work import SqlIdentityUnitOfWork
+from infrastructure.keycloak.admin import KeycloakAdmin
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -143,3 +151,109 @@ async def test_profile_requires_delegated_token_and_reads_current_database_state
     finally:
         async with sessions.begin() as session:
             await session.execute(delete(UserModel).where(UserModel.id == owner))
+
+
+@pytest.mark.usefixtures("profile_schema")
+async def test_lifecycle_retries_and_revokes_before_queued_reactivation(
+    db_engine: AsyncEngine,
+) -> None:
+    buyer, subject, client, offline = (uuid.uuid4() for _ in range(4))
+    issuer = "https://keycloak.example.test/realms/productsflow"
+    sessions = async_sessionmaker(db_engine, expire_on_commit=False)
+    async with sessions.begin() as session:
+        await session.execute(
+            insert(UserModel).values(
+                id=buyer,
+                email=f"{buyer}@example.test",
+                password_hash="test",
+                role="user",
+            )
+        )
+        await bind_profile(session, issuer, subject, buyer)
+
+    for active in (False, True):
+        async with sessions() as session:
+            uow = SqlIdentityUnitOfWork(session)
+            async with uow:
+                domain = await uow.users.get_by_id(UserId.create(buyer))
+                assert domain is not None
+                changed = domain.activate() if active else domain.deactivate()
+                assert changed.is_ok
+                await uow.users.save(domain)
+                await uow.commit()
+
+    valid_binding = False
+    effects: list[str] = []
+
+    def keycloak(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith("/token"):
+            return httpx.Response(200, json={"access_token": "test-admin-bearer"})
+        if path.endswith(str(subject)) and request.method == "GET":
+            return httpx.Response(
+                200,
+                json={
+                    "id": str(subject),
+                    "enabled": True,
+                    "attributes": {
+                        "pf_user_id": [str(buyer if valid_binding else client)]
+                    },
+                },
+            )
+        if request.method == "PUT":
+            effects.append(
+                "enable" if json.loads(request.content)["enabled"] else "disable"
+            )
+            return httpx.Response(204)
+        if path.endswith("/logout"):
+            effects.append("logout")
+            return httpx.Response(204)
+        if path.endswith("/consents"):
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "additionalGrants": [
+                            {"key": "Offline Token", "client": str(client)}
+                        ]
+                    }
+                ],
+            )
+        if path.endswith(f"/offline-sessions/{client}"):
+            return httpx.Response(
+                200, json=[{"userId": str(subject), "id": str(offline)}]
+            )
+        if request.method == "DELETE":
+            assert path.endswith(f"/sessions/{offline}")
+            assert request.url.params["isOffline"] == "true"
+            effects.append("offline_session_removed")
+            return httpx.Response(204)
+        pytest.fail(f"Unexpected Keycloak route {request.method} {path}")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(keycloak)) as http:
+        admin = KeycloakAdmin(
+            http,
+            issuer=issuer,
+            client="test-service-account",
+            secret="test-secret",
+            production=True,
+        )
+        assert await synchronize_one(sessions, admin)
+        assert effects == []
+        async with sessions.begin() as session:
+            job = await session.get(KeycloakSyncJobModel, buyer)
+            assert job is not None
+            assert job.desired_enabled and job.revoke_pending and job.attempts == 1
+            assert job.last_failure == "binding_mismatch"
+            assert job.completed_at is None
+            job.next_attempt_at = datetime.now(UTC) - timedelta(seconds=5)
+
+        valid_binding = True
+        assert await synchronize_one(sessions, admin)
+        assert effects == ["disable", "logout", "offline_session_removed", "enable"]
+        assert not await synchronize_one(sessions, admin)
+        async with sessions() as session:
+            job = await session.get(KeycloakSyncJobModel, buyer)
+            assert job is not None
+            assert job.completed_at is not None and not job.revoke_pending
+            assert job.last_failure is None

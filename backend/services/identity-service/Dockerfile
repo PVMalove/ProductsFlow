@@ -43,6 +43,9 @@ STOPSIGNAL SIGINT
 EXPOSE 8081
 CMD ["python", "-m", "hosts.grpc_profile"]
 
+FROM runtime AS keycloak_worker
+CMD ["python", "-m", "hosts.keycloak_worker"]
+
 FROM runtime AS http_api
 EXPOSE 8000
 CMD ["uvicorn", "hosts.http_api.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]

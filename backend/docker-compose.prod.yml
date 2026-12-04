@@ -12,6 +12,10 @@ services:
     environment:
       APP_ENV: prod
 
+  identity-keycloak-worker:
+    environment:
+      APP_ENV: prod
+
   identity-worker:
     environment:
       APP_ENV: prod

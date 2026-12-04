@@ -6,10 +6,13 @@ from sqlalchemy import (
     Boolean,
     DateTime,
     ForeignKey,
+    Index,
+    Integer,
     String,
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -51,3 +54,27 @@ class KeycloakProfileLinkModel(Base):
     )
     issuer: Mapped[str] = mapped_column(Text)
     subject: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+
+
+class KeycloakSyncJobModel(Base):
+    __tablename__ = "keycloak_sync_jobs"
+    __table_args__ = (
+        Index(
+            "ix_keycloak_sync_jobs_due",
+            "next_attempt_at",
+            postgresql_where=text("completed_at IS NULL"),
+        ),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("keycloak_profile_links.user_id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    desired_enabled: Mapped[bool] = mapped_column(Boolean)
+    revoke_pending: Mapped[bool] = mapped_column(Boolean)
+    attempts: Mapped[int] = mapped_column(Integer, server_default="0")
+    next_attempt_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_failure: Mapped[str | None] = mapped_column(Text)

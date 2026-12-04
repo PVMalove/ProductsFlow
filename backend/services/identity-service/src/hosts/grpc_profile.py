@@ -20,6 +20,7 @@ from core.application.queries.get_current_user import (
 )
 from core.domain.value_objects.user_id import UserId
 from infrastructure.db.engine import build_engine
+from infrastructure.db.entity_configurations.models import KeycloakSyncJobModel
 from infrastructure.db.keycloak_links import find_profile_id
 from infrastructure.db.user_repository import SqlUserQueryRepository
 from settings import settings
@@ -84,13 +85,21 @@ class ProfileService:
                 )
             handler = GetCurrentUserHandler(SqlUserQueryRepository(session))
             result = await handler.execute(GetCurrentUserQuery(UserId.create(user_id)))
+            synchronization = await session.get(KeycloakSyncJobModel, user_id)
         if result.is_err:
             await _abort(context, grpc.StatusCode.NOT_FOUND, "profile_not_found")
         user = result.value
         return messages.UserProfile(
             user_id=str(user.id),
             role=user.role.value,
-            is_active=user.is_active,
+            is_active=user.is_active
+            and (
+                synchronization is None
+                or (
+                    synchronization.desired_enabled
+                    and synchronization.completed_at is not None
+                )
+            ),
         )
 
 

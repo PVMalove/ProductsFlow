@@ -78,6 +78,27 @@ services:
     networks:
       - backend-network
 
+  identity-keycloak-worker:
+    profiles: [identity-keycloak]
+    restart: unless-stopped
+    build:
+      context: .
+      dockerfile: services/identity-service/Dockerfile
+      target: keycloak_worker
+    environment:
+      APP_ENV: ${APP_ENV}
+      IDENTITY_DATABASE_URL: ${IDENTITY_DATABASE_URL}
+      IDENTITY_PROFILE_KEYCLOAK_ISSUER: ${IDENTITY_PROFILE_KEYCLOAK_ISSUER:-}
+      IDENTITY_KEYCLOAK_ADMIN_CLIENT: ${IDENTITY_KEYCLOAK_ADMIN_CLIENT:-}
+      IDENTITY_KEYCLOAK_ADMIN_SECRET_FILE: ${IDENTITY_KEYCLOAK_ADMIN_SECRET_FILE:-}
+    volumes:
+      - ${IDENTITY_KEYCLOAK_ADMIN_SECRET_DIR:-./secrets/identity-keycloak}:/run/identity-keycloak:ro
+    depends_on:
+      identity-bootstrap:
+        condition: service_completed_successfully
+    networks:
+      - backend-network
+
   identity-worker:
     restart: unless-stopped
     stop_signal: SIGINT
