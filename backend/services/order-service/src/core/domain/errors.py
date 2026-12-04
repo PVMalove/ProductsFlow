@@ -48,6 +48,16 @@ class OrderErrors:
         )
 
     @staticmethod
+    def cart_version_conflict() -> Error:
+        return Error.conflict(
+            "cart_version_conflict", "Состав или состояние корзины изменилось"
+        )
+
+    @staticmethod
+    def checkout_total_changed() -> Error:
+        return Error.conflict("checkout_total_changed", "Стоимость корзины изменилась")
+
+    @staticmethod
     def idempotency_key_conflict() -> Error:
         """Повтор `Idempotency-Key` с изменившимся составом корзины
         (issue #372, D2 — буквальная HTTP Idempotency-Key семантика)."""

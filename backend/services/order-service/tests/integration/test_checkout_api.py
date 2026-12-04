@@ -231,3 +231,83 @@ async def test_checkout_rejects_a_second_fresh_key_while_cart_is_still_locked(
     )
     assert update.status_code == 409
     assert update.json()["error"]["code"] == "line_locked"
+
+
+async def test_confirmed_checkout_rechecks_quote_and_recovers_after_cart_changes(
+    cart_client: httpx.AsyncClient,
+    identity_client: FakeIdentityClient,
+    catalog_client: FakeCatalogClient,
+) -> None:
+    identity_client.register("confirmed-buyer", user_id=uuid.uuid4())
+    identity_client.register("other-buyer", user_id=uuid.uuid4())
+    product_id = uuid.uuid4()
+    buyer = {"Authorization": "Bearer confirmed-buyer"}
+    key = str(uuid.uuid4())
+    authorized = {**buyer, "Idempotency-Key": key}
+
+    await _add_line(cart_client, buyer, product_id)
+    cart = (await cart_client.get("/api/v2/cart", headers=buyer)).json()
+    version = cart["cart_version"]
+    quote = await cart_client.get(
+        "/api/v2/orders/checkout-quote",
+        params={"cart_version": version},
+        headers=buyer,
+    )
+    assert quote.status_code == 200
+    assert quote.json() == {
+        "cart_version": version,
+        "total": {"amount_minor": 2000, "currency": "RUB"},
+    }
+    body = {
+        "cart_version": version,
+        "expected_total": quote.json()["total"],
+        "payment_method_token": "decline",
+    }
+
+    catalog_client.set_price(product_id, 1200)
+    changed = await cart_client.post("/api/v2/orders", headers=authorized, json=body)
+    assert changed.status_code == 409
+    assert changed.json()["code"] == "checkout_total_changed"
+    assert changed.headers["content-type"] == "application/problem+json"
+
+    stale = await cart_client.post(
+        "/api/v2/orders",
+        headers=authorized,
+        json={**body, "cart_version": str(uuid.uuid4())},
+    )
+    assert stale.status_code == 409
+    assert stale.json()["code"] == "cart_version_conflict"
+
+    catalog_client.set_price(product_id, 1000)
+    created = await cart_client.post("/api/v2/orders", headers=authorized, json=body)
+    assert created.status_code == 201
+    assert created.headers["location"] == f"/api/v2/orders/{created.json()['id']}"
+    assert "payment_method_token" not in created.json()
+    locked = (await cart_client.get("/api/v2/cart", headers=buyer)).json()
+    assert locked["cart_version"] != version
+
+    call_count = len(catalog_client.calls)
+    replayed = await cart_client.post("/api/v2/orders", headers=authorized, json=body)
+    assert replayed.status_code == 200
+    assert replayed.json()["id"] == created.json()["id"]
+    assert len(catalog_client.calls) == call_count
+
+    recovered = await cart_client.get(
+        "/api/v2/orders/checkout-result", headers=authorized
+    )
+    assert recovered.status_code == 200
+    assert recovered.json() == replayed.json()
+
+    forbidden = await cart_client.get(
+        "/api/v2/orders/checkout-result",
+        headers={"Authorization": "Bearer other-buyer", "Idempotency-Key": key},
+    )
+    assert forbidden.status_code == 404
+
+    changed_payment = await cart_client.post(
+        "/api/v2/orders",
+        headers=authorized,
+        json={**body, "payment_method_token": "success"},
+    )
+    assert changed_payment.status_code == 409
+    assert changed_payment.json()["code"] == "idempotency_key_conflict"

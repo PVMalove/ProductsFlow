@@ -39,3 +39,9 @@ PostgreSQL уведомляет издателей команд и событи�
 использует TLS. Для собственного CA укажите `ORDER_CATALOG_GRPC_ROOT_CERT_PATH`
 внутри тома `/run/catalog-grpc-ca`. При пустом target используется
 существующий HTTP-клиент.
+
+## Подтверждение заказа в REST v2
+
+Получите `cart_version` через `GET /api/v2/cart` и сумму через `GET /api/v2/orders/checkout-quote?cart_version=UUID`. Передайте версию, ожидаемую сумму и метод оплаты в `POST /api/v2/orders` с заголовком `Idempotency-Key` формата UUID. Первый запрос возвращает `201` и `Location`, точный повтор возвращает сохранённый заказ с `200`. После сбоя ответа `GET /api/v2/orders/checkout-result` с тем же ключом возвращает текущий статус заказа владельцу.
+
+В этом пилоте `POST` доступен в локальном и тестовом окружении. Он передаёт выбранный сценарий оплаты тестовому PSP. OpenAPI доступен по `/api/v2/order/openapi.json`.

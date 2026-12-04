@@ -102,6 +102,7 @@ class OrderModel(Base):
     saga_step: Mapped[str] = mapped_column(Text, nullable=False)
     saga_deadline_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     failure_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    payment_method_token: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

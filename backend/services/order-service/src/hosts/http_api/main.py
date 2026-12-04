@@ -20,6 +20,8 @@ from observability.tracing import (
 from core.application.errors import ApplicationError
 from hosts.http_api.endpoints.cart import router as cart_router
 from hosts.http_api.endpoints.checkout import router as checkout_router
+from hosts.http_api.endpoints.checkout_v2 import router as checkout_v2_router
+from hosts.http_api.endpoints.checkout_v2 import schema as checkout_v2_schema
 from hosts.http_api.endpoints.orders import router as orders_router
 from hosts.http_api.session import build_sessionmaker
 from infrastructure.http.catalog_client import CatalogClient
@@ -87,3 +89,5 @@ instrument_httpx()
 app.include_router(cart_router)
 app.include_router(checkout_router)
 app.include_router(orders_router)
+app.include_router(checkout_v2_router, include_in_schema=False)
+app.include_router(checkout_v2_schema)
