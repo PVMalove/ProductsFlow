@@ -1,0 +1,21 @@
+# Support · PostgreSQL
+
+Хранит обращения, пользовательскую проекцию, приём Telegram и очереди обработки.
+
+## Состав
+
+- [`alembic`](alembic)
+- [`engine.py`](engine.py)
+- [`entity_configurations`](entity_configurations)
+- [`intakes.py`](intakes.py)
+- [`telegram.py`](telegram.py)
+- [`telegram_receipts.py`](telegram_receipts.py)
+- [`ticket_repository.py`](ticket_repository.py)
+- [`unit_of_work.py`](unit_of_work.py)
+- [`user_projection.py`](user_projection.py)
+
+## Правило слоя
+
+ORM и миграции описывают локальную схему сервиса. Репозитории фиксируют изменения через Unit of Work. Прикладные сценарии используют порты.
+
+[Описание родительского слоя](../README.md)

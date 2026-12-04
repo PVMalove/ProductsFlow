@@ -83,3 +83,12 @@ Redis Pub/Sub распределяет сигнал между репликам�
 ## REST v2
 
 `/api/v2/tickets` публикует обращения, историю переписки, сообщения и изменения статуса. `/api/v2/support/intakes` публикует текстовые и голосовые обращения и ресурс их состояния. Ответы с данными обращений помечены `Cache-Control: no-store`, ошибки описаны в формате Problem Details. Отдельная схема доступна по `/api/v2/support/openapi.json`.
+
+## Слои сервиса
+
+- [Ядро](src/core/README.md)
+- [Прикладной слой](src/core/application/README.md)
+- [Доменный слой](src/core/domain/README.md)
+- [Контракты](src/contracts/README.md)
+- [Хосты](src/hosts/README.md)
+- [Инфраструктура](src/infrastructure/README.md)
