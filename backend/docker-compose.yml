@@ -825,12 +825,18 @@ services:
       STOREFRONT_KEYCLOAK_ISSUER: ${STOREFRONT_KEYCLOAK_ISSUER:-}
       STOREFRONT_KEYCLOAK_JWKS_URL: ${STOREFRONT_KEYCLOAK_JWKS_URL:-}
       STOREFRONT_KEYCLOAK_SECRET_FILE: ${STOREFRONT_KEYCLOAK_SECRET_FILE:-}
+      STOREFRONT_WEB_PUBLIC_ORIGIN: ${STOREFRONT_WEB_PUBLIC_ORIGIN:-}
+      STOREFRONT_WEB_REDIS_URL: ${STOREFRONT_WEB_REDIS_URL:-}
+      STOREFRONT_WEB_SECRET_FILE: ${STOREFRONT_WEB_SECRET_FILE:-}
+      STOREFRONT_WEB_CIPHER_FILE: ${STOREFRONT_WEB_CIPHER_FILE:-}
+      STOREFRONT_WEB_PREVIOUS_CIPHER_FILES: ${STOREFRONT_WEB_PREVIOUS_CIPHER_FILES:-}
     volumes:
       - ${CATALOG_GRPC_READ_DIR:-./secrets/catalog-grpc-read}:/run/catalog-grpc-read:ro
       - ${STOREFRONT_CATALOG_CA_DIR:-./secrets/catalog-grpc-ca}:/run/catalog-grpc-ca:ro
       - ${STOREFRONT_PROFILE_CA_DIR:-./secrets/identity-profile-ca}:/run/identity-profile-ca:ro
       - ${STOREFRONT_KEYCLOAK_SECRET_DIR:-./secrets/storefront-keycloak}:/run/storefront-keycloak:ro
       - ${STOREFRONT_ORDER_CA_DIR:-./secrets/order-customer-ca}:/run/order-customer-ca:ro
+      - ${STOREFRONT_WEB_SECRET_DIR:-./secrets/storefront-web}:/run/storefront-web:ro
     ports:
       - "127.0.0.1:${STOREFRONT_PORT:-8088}:8000"
     depends_on:

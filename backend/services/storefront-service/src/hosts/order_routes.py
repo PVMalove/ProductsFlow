@@ -8,12 +8,22 @@ from pydantic import BaseModel, Field, SecretStr
 from contracts.catalog import MAX_MONEY_MINOR, Money
 from contracts.order import Cart, CheckoutQuote, Order
 from core.application.order import CheckoutConfirmation, OrderFailure, OrderGateway
+from hosts.web_auth import browser_session
 
-router = APIRouter(prefix="/api/ios/v1")
+router = APIRouter()
 IdempotencyKey = Annotated[UUID, Header(alias="Idempotency-Key")]
 
 
-def bearer_token(request: Request) -> str:
+def is_web(request: Request) -> bool:
+    return request.url.path.startswith("/api/web/v1/")
+
+
+async def bearer_token(request: Request) -> str:
+    if is_web(request):
+        _, session = await browser_session(
+            request, require_csrf=request.method in {"POST", "PUT", "PATCH", "DELETE"}
+        )
+        return session.access_token
     headers = request.headers.getlist("authorization")
     if len(headers) == 1:
         scheme, _, token = headers[0].partition(" ")
@@ -23,7 +33,8 @@ def bearer_token(request: Request) -> str:
 
 
 def order_gateway(request: Request) -> OrderGateway:
-    gateway: OrderGateway | None = getattr(request.app.state, "orders", None)
+    channel = "web_orders" if is_web(request) else "orders"
+    gateway: OrderGateway | None = getattr(request.app.state, channel, None)
     if gateway is None:
         raise OrderFailure("order_unavailable", 503)
     return gateway
@@ -116,6 +127,7 @@ async def checkout(
     token: BuyerToken,
     orders: Orders,
     response: Response,
+    request: Request,
 ) -> ApiResponse[Order]:
     payment_method = body.payment_method_token.get_secret_value()
     if not payment_method.strip():
@@ -130,7 +142,8 @@ async def checkout(
         payment_method,
     )
     order, _ = await orders.checkout(token, confirmation)
-    response.headers["Location"] = f"/api/ios/v1/orders/{order.order_id}"
+    channel = "web" if is_web(request) else "ios"
+    response.headers["Location"] = f"/api/{channel}/v1/orders/{order.order_id}"
     return _private(response, order)
 
 

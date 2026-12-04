@@ -31,12 +31,14 @@ class KeycloakProfileGateway:
         jwks_url: str,
         client_secret: str,
         timeout: float,
+        authorized_party: str = _IOS_CLIENT,
     ) -> None:
         self._http = http
         self._token_url = issuer.rstrip("/") + "/protocol/openid-connect/token"
         self._secret = client_secret
         self._stub = services.IdentityProfileServiceStub(channel)
         self._timeout = timeout
+        self._authorized_party = authorized_party
         self._source = IdentityClient(
             http,
             jwks_path=jwks_url,
@@ -56,7 +58,7 @@ class KeycloakProfileGateway:
         try:
             source = await self._source.verify_token(subject_token)
             user_id = _profile_id(source)
-            if source["azp"] != _IOS_CLIENT or not user_id.int:
+            if source["azp"] != self._authorized_party or not user_id.int:
                 raise ValueError("invalid iOS subject")
         except httpx.HTTPError:
             raise ProfileFailure("profile_unavailable", 503) from None

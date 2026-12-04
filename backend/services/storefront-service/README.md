@@ -25,3 +25,9 @@ FastAPI BFF для публичной витрины Web и iOS. Оба кана
 Параметр `STOREFRONT_ORDER_GRPC_TARGET=order-customer:8081` подключает Order Customer. Запускайте его вместе с профилями `storefront`, `identity-profile` и `order-customer`. Storefront проверяет актуальную активность пользователя через отдельный токен профиля, а команды и запросы Order вызывает с аудиторией `order-api`. При частном центре сертификации задайте `STOREFRONT_ORDER_CA_FILE`.
 
 iOS выполняет `GET /cart`, операции со строками корзины, `GET /orders/checkout-quote` и `POST /orders/checkout` под префиксом `/api/ios/v1`. Если ответ на оформление потерян, `GET /orders/checkout-result` восстанавливает заказ по заголовку `Idempotency-Key`. Все ответы профиля и заказов передаются с `Cache-Control: no-store`.
+
+## Web-сессии
+
+Настройте `STOREFRONT_WEB_PUBLIC_ORIGIN` как HTTPS-origin, совпадающий с callback клиента `productsflow-web` в Keycloak. Задайте `STOREFRONT_WEB_REDIS_URL`, `STOREFRONT_WEB_SECRET_FILE` и `STOREFRONT_WEB_CIPHER_FILE`. Файл ключа содержит 32 байта в base64. Для ротации добавьте прежние ключи в `STOREFRONT_WEB_PREVIOUS_CIPHER_FILES` через запятую. Все файлы Web монтируются из `STOREFRONT_WEB_SECRET_DIR` в `/run/storefront-web`.
+
+Вход начинается с `GET /api/web/v1/auth/login`. После callback `GET /api/web/v1/auth/session` возвращает CSRF-токен. Передавайте его в `X-CSRF-Token` для изменений корзины, оформления заказа, отмены и выхода. Запросы изменений также проверяют `Origin`. Web использует те же маршруты профиля и заказов под `/api/web/v1`, а состояние входа и токены хранятся в Redis.

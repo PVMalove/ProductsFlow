@@ -1,5 +1,7 @@
+import base64
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
 from urllib.parse import urlsplit
@@ -16,6 +18,7 @@ from kernel_platform.security.keycloak_access import (
 )
 from observability.middleware import RequestContextMiddleware
 from pydantic import BaseModel, Field
+from redis.asyncio import Redis
 
 from contracts.catalog import (
     MAX_MONEY_MINOR,
@@ -33,10 +36,13 @@ from core.application.catalog import (
 from core.application.order import OrderFailure
 from core.application.profile import Profile, ProfileFailure, ProfileGateway
 from hosts.order_routes import router as order_router
+from hosts.web_auth import browser_session, clear_session_cookie
+from hosts.web_auth import router as web_auth_router
 from infrastructure.catalog_rpc import GrpcCatalogGateway, open_channel
 from infrastructure.order_rpc import GrpcOrderGateway
 from infrastructure.profile_rpc import KeycloakProfileGateway
 from infrastructure.settings import Settings
+from infrastructure.web_sessions import EncryptedSessions, WebAuthFailure, WebSessions
 
 
 @asynccontextmanager
@@ -59,20 +65,99 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             token,
             settings.storefront_catalog_timeout_seconds,
         )
-        app.state.profile, app.state.orders = await _customer_gateways(
-            stack, settings, production
-        )
+        customer = await _customer_gateways(stack, settings, production)
+        app.state.profile = customer.ios_profile
+        app.state.orders = customer.ios_orders
+        app.state.web_profile = customer.web_profile
+        app.state.web_orders = customer.web_orders
+        app.state.web_sessions = customer.web_sessions
         yield
+
+
+@dataclass(frozen=True)
+class CustomerGateways:
+    ios_profile: ProfileGateway | None = None
+    ios_orders: GrpcOrderGateway | None = None
+    web_profile: ProfileGateway | None = None
+    web_orders: GrpcOrderGateway | None = None
+    web_sessions: WebSessions | None = None
+
+
+async def _open_web_sessions(
+    stack: AsyncExitStack, http: httpx.AsyncClient, settings: Settings
+) -> WebSessions | None:
+    origin = settings.storefront_web_public_origin
+    sources = (
+        origin,
+        settings.storefront_web_redis_url,
+        settings.storefront_web_secret_file,
+        settings.storefront_web_cipher_file,
+        settings.storefront_web_previous_cipher_files,
+    )
+    if not any(sources):
+        return None
+    url = urlsplit(origin)
+    if (
+        url.scheme != "https"
+        or not url.hostname
+        or url.username is not None
+        or url.query
+        or url.fragment
+        or url.path not in ("", "/")
+        or not all(sources[:4])
+    ):
+        raise RuntimeError(
+            "Web requires a trusted HTTPS origin, Redis, and secret files"
+        )
+    secret = Path(settings.storefront_web_secret_file).read_text().strip()
+    if not secret:
+        raise RuntimeError("Storefront Web client secret is empty")
+
+    def cipher_key(path: str) -> bytes:
+        key = base64.b64decode(Path(path).read_bytes().strip(), validate=True)
+        if len(key) != 32:
+            raise RuntimeError("Storefront Web requires 32-byte AES keys")
+        return key
+
+    previous = tuple(
+        cipher_key(path)
+        for value in settings.storefront_web_previous_cipher_files.split(",")
+        if (path := value.strip())
+    )
+    redis = Redis.from_url(settings.storefront_web_redis_url, socket_timeout=3)
+    stack.push_async_callback(redis.aclose)
+    storage = EncryptedSessions(
+        redis, cipher_key(settings.storefront_web_cipher_file), previous
+    )
+    return WebSessions(
+        http,
+        storage,
+        issuer=settings.storefront_keycloak_issuer,
+        jwks_url=settings.storefront_keycloak_jwks_url,
+        public_origin=origin,
+        web_secret=secret,
+    )
 
 
 async def _customer_gateways(
     stack: AsyncExitStack, settings: Settings, production: bool
-) -> tuple[ProfileGateway | None, GrpcOrderGateway | None]:
+) -> CustomerGateways:
     issuer = settings.storefront_keycloak_issuer
     jwks = settings.storefront_keycloak_jwks_url
     secret_file = settings.storefront_keycloak_secret_file
-    if not any((issuer, jwks, secret_file, settings.storefront_order_grpc_target)):
-        return None, None
+    if not any(
+        (
+            issuer,
+            jwks,
+            secret_file,
+            settings.storefront_order_grpc_target,
+            settings.storefront_web_public_origin,
+            settings.storefront_web_redis_url,
+            settings.storefront_web_secret_file,
+            settings.storefront_web_cipher_file,
+        )
+    ):
+        return CustomerGateways()
     schemes = {"https"} if production else {"https", "http"}
     if not secret_file or any(
         (url := urlsplit(value)).scheme not in schemes
@@ -82,7 +167,9 @@ async def _customer_gateways(
         or url.query
         for value in (issuer, jwks)
     ):
-        raise RuntimeError("Storefront profile requires trusted Keycloak configuration")
+        raise RuntimeError(
+            "Storefront customer APIs require trusted Keycloak configuration"
+        )
     secret = Path(secret_file).read_text().strip()
     if not secret:
         raise RuntimeError("Storefront Keycloak client secret is empty")
@@ -96,31 +183,31 @@ async def _customer_gateways(
             production=production,
         )
     )
-    profile = KeycloakProfileGateway(
-        http,
-        channel,
-        issuer=issuer,
-        jwks_url=jwks,
-        client_secret=secret,
-        timeout=settings.storefront_profile_timeout_seconds,
-    )
 
+    def profile_for(client: str) -> ProfileGateway:
+        return KeycloakProfileGateway(
+            http,
+            channel,
+            issuer=issuer,
+            jwks_url=jwks,
+            client_secret=secret,
+            timeout=settings.storefront_profile_timeout_seconds,
+            authorized_party=client,
+        )
+
+    ios_profile = profile_for("productsflow-ios")
+    web = await _open_web_sessions(stack, http, settings)
+    web_profile = profile_for("productsflow-web") if web else None
     if not settings.storefront_order_grpc_target:
-        return profile, None
+        return CustomerGateways(
+            ios_profile=ios_profile, web_profile=web_profile, web_sessions=web
+        )
     order_channel = await stack.enter_async_context(
         open_channel(
             settings.storefront_order_grpc_target,
             settings.storefront_order_ca_file,
             production=production,
         )
-    )
-    source = KeycloakAccessVerifier(
-        http,
-        issuer=issuer,
-        jwks_url=jwks,
-        audience="productsflow-bff",
-        authorized_party="productsflow-ios",
-        scope="bff-access",
     )
     order_exchange = KeycloakExchange(
         http,
@@ -131,12 +218,30 @@ async def _customer_gateways(
         audience="order-api",
         scope="order-access",
     )
-    return profile, GrpcOrderGateway(
-        order_channel,
-        source,
-        order_exchange,
-        profile,
-        settings.storefront_order_timeout_seconds,
+
+    def orders_for(client: str, profile: ProfileGateway) -> GrpcOrderGateway:
+        source = KeycloakAccessVerifier(
+            http,
+            issuer=issuer,
+            jwks_url=jwks,
+            audience="productsflow-bff",
+            authorized_party=client,
+            scope="bff-access",
+        )
+        return GrpcOrderGateway(
+            order_channel,
+            source,
+            order_exchange,
+            profile,
+            settings.storefront_order_timeout_seconds,
+        )
+
+    return CustomerGateways(
+        ios_profile=ios_profile,
+        ios_orders=orders_for("productsflow-ios", ios_profile),
+        web_profile=web_profile,
+        web_sessions=web,
+        web_orders=orders_for("productsflow-web", web_profile) if web_profile else None,
     )
 
 
@@ -244,7 +349,14 @@ async def catalog_error(_request: Request, error: CatalogFailure) -> JSONRespons
 async def invalid_request(
     request: Request, error: RequestValidationError
 ) -> JSONResponse:
-    if request.url.path.startswith(("/api/ios/v1/orders", "/api/ios/v1/cart")):
+    if request.url.path.startswith(
+        (
+            "/api/ios/v1/orders",
+            "/api/ios/v1/cart",
+            "/api/web/v1/orders",
+            "/api/web/v1/cart",
+        )
+    ):
         if any(item["loc"][0] == "body" for item in error.errors()):
             return await order_error(request, OrderFailure("invalid_body", 422))
         return await order_error(request, OrderFailure("invalid_request", 400))
@@ -271,6 +383,20 @@ async def order_error(_request: Request, error: OrderFailure) -> JSONResponse:
             }
         },
     )
+
+
+@app.exception_handler(WebAuthFailure)
+async def web_auth_error(_request: Request, error: WebAuthFailure) -> JSONResponse:
+    response = JSONResponse(
+        status_code=error.status,
+        headers={"Cache-Control": "no-store"},
+        content={
+            "error": {"code": error.code, "message": "Сессия веб-витрины недоступна."}
+        },
+    )
+    if error.code == "logout_upstream_unavailable":
+        clear_session_cookie(response)
+    return response
 
 
 @app.exception_handler(ProfileFailure)
@@ -302,4 +428,18 @@ async def get_profile(request: Request, response: Response) -> ApiResponse[Profi
 
 app.include_router(router, prefix="/api/web/v1")
 app.include_router(router, prefix="/api/ios/v1")
-app.include_router(order_router)
+
+
+@app.get("/api/web/v1/me")
+async def web_profile(request: Request, response: Response) -> ApiResponse[Profile]:
+    _, session = await browser_session(request, require_csrf=False)
+    gateway: ProfileGateway | None = getattr(request.app.state, "web_profile", None)
+    if gateway is None:
+        raise ProfileFailure("profile_unavailable", 503)
+    response.headers["Cache-Control"] = "no-store"
+    return ApiResponse(data=await gateway.get_current(session.access_token))
+
+
+app.include_router(order_router, prefix="/api/ios/v1")
+app.include_router(order_router, prefix="/api/web/v1")
+app.include_router(web_auth_router)
