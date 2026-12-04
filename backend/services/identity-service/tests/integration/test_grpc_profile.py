@@ -319,7 +319,9 @@ async def test_historical_reconciliation_retries_and_respects_reactivation(
         assert report is not None and report.status == "superseded"
         job = await session.get(KeycloakSyncJobModel, restored_user)
         assert job is not None and job.desired_enabled and job.revoke_pending
-        job.next_attempt_at = datetime.now(UTC) + timedelta(hours=1)
+        historical_job = await session.get(KeycloakSyncJobModel, old_user)
+        assert historical_job is not None
+        historical_job.next_attempt_at = datetime.now(UTC) - timedelta(minutes=10)
 
     available = False
     effects: list[str] = []
@@ -360,6 +362,14 @@ async def test_historical_reconciliation_retries_and_respects_reactivation(
             secret="test-secret",
             production=True,
         )
+        assert await synchronize_one(sessions, admin)
+        async with sessions.begin() as session:
+            live_job = await session.get(KeycloakSyncJobModel, restored_user)
+            historical_job = await session.get(KeycloakSyncJobModel, old_user)
+            assert live_job is not None and live_job.attempts == 1
+            assert historical_job is not None and historical_job.attempts == 0
+            live_job.next_attempt_at = datetime.now(UTC) + timedelta(hours=1)
+
         assert await synchronize_one(sessions, admin)
         assert not await synchronize_one(sessions, admin)
         assert effects == [] and await enqueue() == []
