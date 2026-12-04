@@ -21,3 +21,9 @@ class Settings(BaseSettings):
     storefront_order_grpc_target: str = ""
     storefront_order_ca_file: str = ""
     storefront_order_timeout_seconds: PositiveFloat = 5.0
+
+    storefront_web_public_origin: str = ""
+    storefront_web_secret_file: str = ""
+    storefront_web_redis_url: str = ""
+    storefront_web_cipher_file: str = ""
+    storefront_web_previous_cipher_files: str = ""
