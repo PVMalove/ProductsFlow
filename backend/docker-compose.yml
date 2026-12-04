@@ -262,8 +262,11 @@ services:
       target: owner_worker
     environment:
       APP_ENV: ${APP_ENV}
+      CATALOG_OWNER_BARRIER_KEY_FILE: ${CATALOG_OWNER_BARRIER_KEY_FILE:-}
       CATALOG_DATABASE_URL: ${CATALOG_DATABASE_URL}
       CATALOG_AMQP_URL: ${CATALOG_AMQP_URL}
+    volumes:
+      - ${CATALOG_OWNER_BARRIER_KEY_DIR:-./secrets/owner-barrier}:/run/owner-barrier:ro
     depends_on:
       catalog-migrator:
         condition: service_completed_successfully

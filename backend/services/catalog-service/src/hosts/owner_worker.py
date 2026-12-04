@@ -8,11 +8,17 @@ from dataclasses import dataclass
 import aio_pika
 from aio_pika.abc import AbstractIncomingMessage
 from kernel_platform.consumer import consume
+from kernel_platform.owner_barrier import (
+    REQUEST_EVENT,
+    REQUEST_QUEUE,
+    OwnerBarrierProof,
+)
 from kernel_platform.topology import declare_topology
 from observability.tracing import configure_tracing
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from hosts.owner_barrier_worker import commit_owner_barrier
 from infrastructure.db.engine import build_engine
 from infrastructure.db.owner_read_model import upsert_owner_read_model
 from infrastructure.db.processed_messages import ProcessedMessage
@@ -147,6 +153,16 @@ async def main() -> None:
     engine = build_engine(settings.catalog_database_url)
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
 
+    proof = (
+        OwnerBarrierProof.from_file(settings.catalog_owner_barrier_key_file)
+        if settings.catalog_owner_barrier_key_file
+        else None
+    )
+    if proof is not None:
+
+        async def apply_barrier(message: AbstractIncomingMessage) -> None:
+            await commit_owner_barrier(session_factory, proof, message)
+
     try:
         async with await aio_pika.connect_robust(
             settings.catalog_amqp_url
@@ -156,6 +172,15 @@ async def main() -> None:
             await consume(
                 queue, build_user_event_handler(session_factory), prefetch_count=1
             )
+            if proof is not None:
+                barrier_channel = await connection.channel()
+                barriers = await declare_topology(
+                    barrier_channel,
+                    service_name="catalog-owner-barrier",
+                    queue_name=REQUEST_QUEUE,
+                    routing_keys=(REQUEST_EVENT,),
+                )
+                await consume(barriers, apply_barrier, prefetch_count=1)
             logger.info("catalog-worker: user-event consumer started")
             await asyncio.Future()
     finally:
