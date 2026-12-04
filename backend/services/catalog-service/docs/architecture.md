@@ -172,3 +172,7 @@ uv run --with grpcio-tools==1.86.0 python -m grpc_tools.protoc \
 `CATALOG_KAFKA_BOOTSTRAP_SERVERS` подключает Catalog к топику `productsflow.order.events.v1` параллельно с RabbitMQ на время миграции. Оба транспорта обновляют одну PostgreSQL-проекцию. Дедупликация выполняется по идентификатору заказа внутри транзакции. Kafka-offset фиксируется после успешной записи проекции. Для повреждённого сообщения offset фиксируется после подтверждения публикации в `productsflow.order.events.v1.dlq.v1`.
 
 Перед включением создайте оба топика и предоставьте доступ брокеру от Order и Catalog. TLS включён по умолчанию. Для частного центра сертификации укажите `CATALOG_KAFKA_CA_FILE` под `/run/catalog-kafka-ca`. Локальный тест с отдельным Kafka запускается с `PRODUCTSFLOW_TEST_KAFKA_BROKER`.
+
+### Делегированные котировки для Order
+
+Пара `CATALOG_CHECKOUT_KEYCLOAK_ISSUER` и `CATALOG_CHECKOUT_KEYCLOAK_JWKS_URL` включает проверку делегированных токенов для gRPC-котировок. Требуются аудитория `catalog-checkout`, клиент `order-api` и scope `checkout-quote`. Текущие вызовы котировок с токеном Identity продолжают использовать существующие ключи Identity.
