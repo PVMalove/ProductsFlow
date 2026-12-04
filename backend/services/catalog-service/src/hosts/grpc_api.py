@@ -6,13 +6,20 @@ from collections.abc import Iterable
 from contextlib import AsyncExitStack
 from pathlib import Path
 from typing import NoReturn, Protocol
+from urllib.parse import urlsplit
 
 import grpc
 import httpx
+import jwt
 from kernel_platform.grpc_contracts import catalog_quote_pb2 as messages
 from kernel_platform.grpc_contracts import catalog_quote_pb2_grpc as services
 from kernel_platform.grpc_contracts import catalog_read_pb2_grpc
 from kernel_platform.security.identity_client import IdentityClient
+from kernel_platform.security.keycloak_access import (
+    InvalidAccessToken,
+    KeycloakAccessVerifier,
+    KeycloakUnavailable,
+)
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from contracts.checkout_quote import CheckoutQuoteView
@@ -54,9 +61,14 @@ class CatalogQuoteService:
         self,
         sessions: async_sessionmaker[AsyncSession],
         verifier: TokenVerifier,
+        *,
+        delegated_issuer: str = "",
+        delegated_verifier: KeycloakAccessVerifier | None = None,
     ) -> None:
         self._sessions = sessions
         self._verifier = verifier
+        self._delegated_issuer = delegated_issuer
+        self._delegated_verifier = delegated_verifier
 
     async def GetCheckoutQuote(
         self,
@@ -119,9 +131,25 @@ class CatalogQuoteService:
         if scheme.lower() != "bearer" or not token:
             await self._abort(context, grpc.StatusCode.UNAUTHENTICATED, "invalid_token")
         try:
+            if self._delegated_verifier is not None:
+                unverified = jwt.decode(token, options={"verify_signature": False})
+                if unverified.get("iss") == self._delegated_issuer:
+                    await self._delegated_verifier.verify(token)
+                    return
             claims = await self._verifier.verify_token(token)
             uuid.UUID(str(claims["sub"]))
-        except Exception:
+        except KeycloakUnavailable:
+            await self._abort(
+                context, grpc.StatusCode.UNAVAILABLE, "keycloak_unavailable"
+            )
+        except (
+            InvalidAccessToken,
+            jwt.PyJWTError,
+            ValueError,
+            TypeError,
+            KeyError,
+            httpx.HTTPError,
+        ):
             await self._abort(context, grpc.StatusCode.UNAUTHENTICATED, "invalid_token")
 
     @staticmethod
@@ -144,6 +172,30 @@ def bind_server(server: grpc.aio.Server) -> int:
     return server.add_insecure_port(settings.catalog_grpc_bind)
 
 
+def _delegated_verifier(http: httpx.AsyncClient) -> KeycloakAccessVerifier | None:
+    issuer = settings.catalog_checkout_keycloak_issuer
+    jwks = settings.catalog_checkout_keycloak_jwks_url
+    if not issuer and not jwks:
+        return None
+    production = settings.app_env.lower() in {"prod", "production"}
+    schemes = {"https"} if production else {"https", "http"}
+    if any(
+        (url := urlsplit(value)).scheme not in schemes or not url.hostname
+        for value in (issuer, jwks)
+    ):
+        raise RuntimeError(
+            "Catalog checkout requires a trusted Keycloak issuer and JWKS"
+        )
+    return KeycloakAccessVerifier(
+        http,
+        issuer=issuer,
+        jwks_url=jwks,
+        audience="catalog-checkout",
+        authorized_party="order-api",
+        scope="checkout-quote",
+    )
+
+
 async def main() -> None:
     engine = build_engine(settings.catalog_database_url)
     sessions = async_sessionmaker(engine, expire_on_commit=False)
@@ -158,7 +210,13 @@ async def main() -> None:
                 options=(("grpc.max_receive_message_length", 256 * 1024),)
             )
             services.add_CatalogQuoteServiceServicer_to_server(
-                CatalogQuoteService(sessions, identity), server
+                CatalogQuoteService(
+                    sessions,
+                    identity,
+                    delegated_issuer=settings.catalog_checkout_keycloak_issuer,
+                    delegated_verifier=_delegated_verifier(http),
+                ),
+                server,
             )
             search = OpenSearchProductSearch(
                 base_url=settings.catalog_opensearch_url,

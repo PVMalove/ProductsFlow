@@ -1,9 +1,15 @@
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import grpc
+import httpx
+import jwt
 import pytest
+from cryptography.hazmat.primitives.asymmetric import rsa
+from jwt.algorithms import RSAAlgorithm
 from kernel_platform.grpc_contracts import catalog_quote_pb2 as messages
 from kernel_platform.grpc_contracts import catalog_quote_pb2_grpc as services
+from kernel_platform.security.keycloak_access import KeycloakAccessVerifier
 from sqlalchemy import delete, insert, update
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
@@ -101,3 +107,74 @@ async def test_grpc_batch_quotes_use_catalog_data_and_owner_visibility(
             await session.execute(
                 delete(OwnerReadModelRow).where(OwnerReadModelRow.user_id == owner)
             )
+
+
+async def test_catalog_quote_accepts_only_the_order_delegated_token(
+    db_engine: AsyncEngine,
+) -> None:
+    issuer = "https://keycloak.example.test/realms/productsflow"
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    key = RSAAlgorithm.to_jwk(private_key.public_key(), as_dict=True)
+    key["kid"] = "quote-test-key"
+    valid = {
+        "iss": issuer,
+        "aud": "catalog-checkout",
+        "azp": "order-api",
+        "scope": "checkout-quote",
+        "sub": str(uuid.uuid4()),
+        "pf_user_id": str(uuid.uuid4()),
+        "exp": datetime.now(UTC) + timedelta(minutes=1),
+    }
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(
+            lambda _request: httpx.Response(200, json={"keys": [key]})
+        )
+    ) as http:
+        verifier = KeycloakAccessVerifier(
+            http,
+            issuer=issuer,
+            jwks_url=issuer + "/protocol/openid-connect/certs",
+            audience="catalog-checkout",
+            authorized_party="order-api",
+            scope="checkout-quote",
+        )
+        server = grpc.aio.server()
+        services.add_CatalogQuoteServiceServicer_to_server(
+            CatalogQuoteService(
+                async_sessionmaker(db_engine),
+                QuoteVerifier(),
+                delegated_issuer=issuer,
+                delegated_verifier=verifier,
+            ),
+            server,
+        )
+        port = server.add_insecure_port("127.0.0.1:0")
+        await server.start()
+        try:
+            async with grpc.aio.insecure_channel(f"127.0.0.1:{port}") as channel:
+                stub = services.CatalogQuoteServiceStub(channel)
+                for overrides, expected in (
+                    ({"aud": "order-api"}, grpc.StatusCode.UNAUTHENTICATED),
+                    ({"azp": "productsflow-bff"}, grpc.StatusCode.UNAUTHENTICATED),
+                    ({"scope": "order-access"}, grpc.StatusCode.UNAUTHENTICATED),
+                    ({}, grpc.StatusCode.NOT_FOUND),
+                ):
+                    token = jwt.encode(
+                        valid | overrides,
+                        private_key,
+                        algorithm="RS256",
+                        headers={"kid": "quote-test-key"},
+                    )
+                    with pytest.raises(grpc.aio.AioRpcError) as result:
+                        await stub.GetCheckoutQuote(
+                            messages.GetCheckoutQuoteRequest(
+                                product_id=str(uuid.uuid4()),
+                                quantity=1,
+                            ),
+                            metadata=(("authorization", "Bearer " + token),),
+                            timeout=5,
+                        )
+                    assert result.value.code() is expected
+        finally:
+            await server.stop(grace=0)
