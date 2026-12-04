@@ -9,3 +9,11 @@ from dataclasses import dataclass
 class InventoryView:
     product_id: uuid.UUID
     quantity: int
+
+
+@dataclass(frozen=True)
+class StockView:
+    product_id: uuid.UUID
+    quantity: int
+    reserved: int
+    available: int

@@ -130,3 +130,46 @@ async def test_adjust_inventory_stock_returns_404_for_unknown_product(
     )
 
     assert response.status_code == 404
+
+
+async def test_v2_stock_representation_and_audited_adjustment(
+    inventory_client: httpx.AsyncClient,
+    identity_client: FakeIdentityClient,
+    db_session: AsyncSession,
+) -> None:
+    product_id = uuid.uuid4()
+    db_session.add(InventoryModel(product_id=product_id, quantity=8, reserved=2))
+    await db_session.flush()
+    root = f"/api/v2/inventory/{product_id}"
+    response = await inventory_client.get(root)
+    assert response.json() == {
+        "product_id": str(product_id),
+        "quantity": 8,
+        "reserved": 2,
+        "available": 6,
+    }
+    etag = response.headers["etag"]
+    assert (
+        await inventory_client.get(
+            root, headers={"If-None-Match": f' "known", W/{etag}'}
+        )
+    ).status_code == 304
+
+    adjustment = {"delta": 4, "reason": "приход"}
+    rejected = await inventory_client.post(f"{root}/adjustments", json=adjustment)
+    assert rejected.status_code == 401
+    assert rejected.headers["content-type"] == "application/problem+json"
+    identity_client.register("admin-token", user_id=uuid.uuid4(), role="admin")
+    changed = await inventory_client.post(
+        f"{root}/adjustments",
+        headers={"Authorization": "Bearer admin-token"},
+        json=adjustment,
+    )
+    assert changed.json() == {"product_id": str(product_id), "quantity": 12}
+    refreshed = await inventory_client.get(root, headers={"If-None-Match": etag})
+    assert refreshed.status_code == 200
+    assert refreshed.json()["available"] == 10
+    assert refreshed.headers["etag"] != etag
+    absent = await inventory_client.get(f"/api/v2/inventory/{uuid.uuid4()}")
+    assert absent.status_code == 404
+    assert absent.headers["content-type"] == "application/problem+json"

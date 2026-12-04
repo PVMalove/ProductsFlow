@@ -604,6 +604,7 @@ services:
     environment:
       APP_ENV: ${APP_ENV}
       INVENTORY_DATABASE_URL: ${INVENTORY_DATABASE_URL}
+      INVENTORY_READ_DATABASE_URL: ${INVENTORY_READ_DATABASE_URL:-}
       INVENTORY_IDENTITY_BASE_URL: ${INVENTORY_IDENTITY_BASE_URL}
     depends_on:
       inventory-bootstrap:
