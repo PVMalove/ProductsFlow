@@ -5,9 +5,11 @@ description = "Storefront BFF for Web and iOS"
 requires-python = ">=3.14"
 dependencies = [
     "fastapi>=0.141.1",
+    "httpx>=0.28.1",
     "kernel-platform[grpc]",
     "observability",
     "pydantic-settings>=2.0.0",
+    "pyjwt>=2.13.0",
     "uvicorn>=0.35.0",
 ]
 
@@ -16,7 +18,7 @@ kernel-platform = { workspace = true }
 observability = { workspace = true }
 
 [dependency-groups]
-dev = ["httpx", "mypy", "pytest", "pytest-asyncio", "ruff", "vulture"]
+dev = [ "mypy", "pytest", "pytest-asyncio", "ruff", "vulture"]
 
 [tool.ruff]
 extend = "../../pyproject.toml"

@@ -11,3 +11,11 @@ FastAPI BFF для публичной витрины Web и iOS. Оба кана
 Для локального запуска задайте `COMPOSE_PROFILES=storefront` и укажите каталог с сервисным секретом в `CATALOG_GRPC_READ_DIR`. Укажите путь к файлу секрета внутри обоих контейнеров в `CATALOG_GRPC_READ_TOKEN_FILE`, например `/run/catalog-grpc-read/token`. Docker Compose использует один и тот же каталог для Catalog и Storefront. Storefront слушает на `127.0.0.1:8088` по умолчанию. Порт можно изменить переменной `STOREFRONT_PORT`.
 
 В production Storefront подключается к Catalog по TLS. Используйте внутренний сертификат Catalog и задайте `STOREFRONT_CATALOG_CA_FILE`, если сертификат выдан частным центром сертификации.
+
+## Профиль iOS
+
+`GET /api/ios/v1/me` принимает access token клиента `productsflow-ios` с аудиторией `productsflow-bff`. Storefront запрашивает через Standard Token Exchange V2 токен для `identity-profile` и получает профиль по gRPC.
+
+Чтобы включить маршрут, запустите профиль Compose `identity-profile` и задайте `STOREFRONT_KEYCLOAK_ISSUER`, `STOREFRONT_KEYCLOAK_JWKS_URL` и `STOREFRONT_KEYCLOAK_SECRET_FILE`. Секрет конфиденциального клиента `productsflow-bff` монтируется из `STOREFRONT_KEYCLOAK_SECRET_DIR` в `/run/storefront-keycloak`. При частном центре сертификации для Identity задайте `STOREFRONT_PROFILE_CA_FILE` внутри `/run/identity-profile-ca`.
+
+В realm задайте клиенту `productsflow-bff` отдельный короткий срок жизни access token. Storefront проверяет, что срок делегированного токена укладывается в срок исходного. Для запроса с истекающим исходным токеном iOS обновляет токен перед повтором.
