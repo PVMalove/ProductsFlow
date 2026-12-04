@@ -10,6 +10,7 @@ import grpc
 import httpx
 from kernel_platform.grpc_contracts import catalog_quote_pb2 as messages
 from kernel_platform.grpc_contracts import catalog_quote_pb2_grpc as services
+from kernel_platform.grpc_contracts import catalog_read_pb2_grpc
 from kernel_platform.security.identity_client import IdentityClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -25,9 +26,12 @@ from core.application.queries.batch_checkout_quotes import (
     CheckoutQuoteItem,
     InvalidCheckoutQuoteBatch,
 )
+from hosts.grpc_read import CatalogReadService
 from infrastructure.db.engine import build_engine
 from infrastructure.db.product_repository import ProductRepository
+from infrastructure.search.opensearch import OpenSearchProductSearch
 from infrastructure.settings import settings
+from infrastructure.storage import get_storage
 
 
 class TokenVerifier(Protocol):
@@ -154,12 +158,32 @@ async def main() -> None:
             services.add_CatalogQuoteServiceServicer_to_server(
                 CatalogQuoteService(sessions, identity), server
             )
-            bind_server(server)
-            await server.start()
+            search = OpenSearchProductSearch(
+                base_url=settings.catalog_opensearch_url,
+                index_name=settings.catalog_search_index_name,
+            )
             try:
-                await server.wait_for_termination()
+                token_file = settings.catalog_grpc_read_token_file
+                token = Path(token_file).read_text().strip() if token_file else ""
+                if token:
+                    catalog_read_pb2_grpc.add_CatalogReadServiceServicer_to_server(
+                        CatalogReadService(
+                            sessions,
+                            get_storage(),
+                            settings.minio_bucket_name_product,
+                            search,
+                            token,
+                        ),
+                        server,
+                    )
+                bind_server(server)
+                await server.start()
+                try:
+                    await server.wait_for_termination()
+                finally:
+                    await server.stop(grace=5)
             finally:
-                await server.stop(grace=5)
+                await search.close()
     finally:
         await engine.dispose()
 
