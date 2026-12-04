@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import Depends
+from fastapi import Depends, Request
 
 from core.application.commands import (
     AddTicketMessageCommandHandler,
@@ -16,12 +16,14 @@ from core.application.queries import (
 )
 from core.domain.unit_of_work import SupportUnitOfWork
 from hosts.http_api.session import DbSessionDI, TicketListSessionDI
+from infrastructure.board_signals import BoardSignals
 from infrastructure.db.ticket_repository import TicketRepository
 from infrastructure.db.unit_of_work import SqlSupportUnitOfWork
 
 
-def get_support_uow(session: DbSessionDI) -> SupportUnitOfWork:
-    return SqlSupportUnitOfWork(session)
+def get_support_uow(session: DbSessionDI, request: Request) -> SupportUnitOfWork:
+    signals: BoardSignals | None = getattr(request.app.state, "board_signals", None)
+    return SqlSupportUnitOfWork(session, on_commit=signals.changed if signals else None)
 
 
 SupportUnitOfWorkDI = Annotated[SupportUnitOfWork, Depends(get_support_uow)]

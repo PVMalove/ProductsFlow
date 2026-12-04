@@ -5,6 +5,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     app_env: str = "dev"
     support_database_url: str = ""
+    support_redis_url: str = ""
+    support_public_origin: str = ""
+    support_board_channel: str = "productsflow:support:board"
     support_read_database_url: str = ""
     support_amqp_url: str = "amqp://guest:guest@localhost:5672/"
     support_outbox_enabled: bool = False

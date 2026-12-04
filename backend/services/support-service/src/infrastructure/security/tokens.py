@@ -18,8 +18,12 @@ def _public_key() -> str:
     )
 
 
-def verified_user_id(token: str) -> uuid.UUID:
+def verified_user_id(token: str, *, require_expiration: bool = False) -> uuid.UUID:
     payload = jwt.decode(
-        token, _public_key(), algorithms=["RS256"], issuer=settings.support_jwt_issuer
+        token,
+        _public_key(),
+        algorithms=["RS256"],
+        issuer=settings.support_jwt_issuer,
+        options={"require": ["exp", "iss", "sub"]} if require_expiration else None,
     )
     return uuid.UUID(str(payload["sub"]))

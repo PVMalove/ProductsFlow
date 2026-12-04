@@ -440,7 +440,10 @@ services:
     environment:
       APP_ENV: ${APP_ENV}
       SUPPORT_DATABASE_URL: ${SUPPORT_DATABASE_URL}
+      SUPPORT_REDIS_URL: ${SUPPORT_REDIS_URL:-}
+      SUPPORT_BOARD_CHANNEL: ${SUPPORT_BOARD_CHANNEL:-productsflow:support:board}
       SUPPORT_READ_DATABASE_URL: ${SUPPORT_READ_DATABASE_URL:-}
+      SUPPORT_PUBLIC_ORIGIN: ${SUPPORT_PUBLIC_ORIGIN:-}
       SUPPORT_JWT_PUBLIC_KEY_PATH: secrets/identity_jwt_public_key.pem
     volumes:
       - ./secrets:/srv/secrets:ro
@@ -459,6 +462,8 @@ services:
     environment:
       APP_ENV: ${APP_ENV}
       SUPPORT_DATABASE_URL: ${SUPPORT_DATABASE_URL}
+      SUPPORT_REDIS_URL: ${SUPPORT_REDIS_URL:-}
+      SUPPORT_BOARD_CHANNEL: ${SUPPORT_BOARD_CHANNEL:-productsflow:support:board}
       SUPPORT_AMQP_URL: ${SUPPORT_AMQP_URL}
       SUPPORT_OUTBOX_ENABLED: ${SUPPORT_OUTBOX_ENABLED:-false}
       SUPPORT_JWT_PUBLIC_KEY_PATH: secrets/identity_jwt_public_key.pem
