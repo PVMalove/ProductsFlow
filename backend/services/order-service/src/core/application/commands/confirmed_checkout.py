@@ -5,23 +5,18 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from kernel_domain.errors import Error
 from kernel_domain.result import Result
 
 from contracts.order import OrderView
+from core.application.checkout_quote import cart_error, quote_lines, total_minor
 from core.application.commands.checkout import (
     CheckoutCommand,
     commit_checkout,
-    quote_lines,
 )
 from core.application.ports import CatalogQuotePort
 from core.application.views import order_view
-from core.domain.entities.cart import Cart
-from core.domain.entities.order import OrderLine
-from core.domain.errors import CartErrors, OrderErrors
+from core.domain.errors import OrderErrors
 from core.domain.unit_of_work import CheckoutUnitOfWork
-
-MAX_TOTAL_MINOR = (1 << 53) - 1
 
 
 @dataclass(frozen=True)
@@ -44,20 +39,6 @@ class CheckoutConfirmation:
 class CheckoutExecution:
     order: OrderView
     replayed: bool = False
-
-
-def total_minor(lines: list[OrderLine]) -> int:
-    return sum(line.quantity * line.unit_price_kopecks for line in lines)
-
-
-def cart_error(cart: Cart | None, expected_version: uuid.UUID) -> Error | None:
-    if cart is None or cart.version != expected_version:
-        return OrderErrors.cart_version_conflict()
-    if not cart.lines:
-        return OrderErrors.empty_cart()
-    if cart.has_locked_lines():
-        return CartErrors.line_locked()
-    return None
 
 
 class ConfirmedCheckoutHandler:

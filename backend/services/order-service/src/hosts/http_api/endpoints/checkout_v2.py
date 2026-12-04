@@ -11,9 +11,9 @@ from kernel_platform.security import Actor, ActorRole
 from pydantic import BaseModel, Field
 
 from contracts.order import OrderView
+from core.application.checkout_quote import MAX_TOTAL_MINOR
 from core.application.commands import CheckoutCommand, RemoveCartLineCommand
 from core.application.commands.confirmed_checkout import (
-    MAX_TOTAL_MINOR,
     CheckoutConfirmation,
     ConfirmedCheckoutHandler,
 )
