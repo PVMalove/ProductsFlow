@@ -5,10 +5,14 @@ FakeCatalogClient (issue #372, Seams for TDD #10): CATALOG_UNAVAILABLE ->
 503/403."""
 
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
+from sqlalchemy import update
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from infrastructure.db.entity_configurations.models import IdempotencyKeyModel
 from tests.integration.fake_identity_client import FakeIdentityClient
 from tests.unit.fake_catalog_client import FakeCatalogClient
 
@@ -237,6 +241,7 @@ async def test_confirmed_checkout_rechecks_quote_and_recovers_after_cart_changes
     cart_client: httpx.AsyncClient,
     identity_client: FakeIdentityClient,
     catalog_client: FakeCatalogClient,
+    db_session: AsyncSession,
 ) -> None:
     identity_client.register("confirmed-buyer", user_id=uuid.uuid4())
     identity_client.register("other-buyer", user_id=uuid.uuid4())
@@ -311,3 +316,17 @@ async def test_confirmed_checkout_rechecks_quote_and_recovers_after_cart_changes
     )
     assert changed_payment.status_code == 409
     assert changed_payment.json()["code"] == "idempotency_key_conflict"
+
+    await db_session.execute(
+        update(IdempotencyKeyModel)
+        .where(IdempotencyKeyModel.key == key)
+        .values(created_at=datetime.now(UTC) - timedelta(days=7))
+    )
+    expired = await cart_client.post("/api/v2/orders", headers=authorized, json=body)
+    assert (
+        expired.status_code == 409
+        and expired.json()["code"] == "idempotency_key_expired"
+    )
+    assert len(catalog_client.calls) == call_count
+    result = await cart_client.get("/api/v2/orders/checkout-result", headers=authorized)
+    assert result.status_code == 200 and result.json()["id"] == created.json()["id"]

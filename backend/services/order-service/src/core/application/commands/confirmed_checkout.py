@@ -3,7 +3,7 @@ import json
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from kernel_domain.result import Result
 
@@ -17,6 +17,8 @@ from core.application.ports import CatalogQuotePort
 from core.application.views import order_view
 from core.domain.errors import OrderErrors
 from core.domain.unit_of_work import CheckoutUnitOfWork
+
+_REPLAY_WINDOW = timedelta(days=7)
 
 
 @dataclass(frozen=True)
@@ -99,6 +101,11 @@ class ConfirmedCheckoutHandler:
         )
         if row is None:
             return None
+        if (
+            row.request_fingerprint.startswith("v2:")
+            and self._clock() >= row.created_at + _REPLAY_WINDOW
+        ):
+            return Result[CheckoutExecution].fail(OrderErrors.idempotency_key_expired())
         if row.request_fingerprint != fingerprint:
             return Result[CheckoutExecution].fail(
                 OrderErrors.idempotency_key_conflict()
