@@ -90,3 +90,12 @@ Swagger сервиса будет доступен по адресу: [http://lo
 Профиль Compose `identity-keycloak` запускает отдельный worker Admin REST. Укажите идентификатор сервисного клиента в `IDENTITY_KEYCLOAK_ADMIN_CLIENT` и путь к его секрету в `IDENTITY_KEYCLOAK_ADMIN_SECRET_FILE`. Secret монтируется из `IDENTITY_KEYCLOAK_ADMIN_SECRET_DIR` в `/run/identity-keycloak`. Сервисному аккаунту нужны права чтения и изменения пользователей, завершения их сессий и чтения клиентских согласий.
 
 Изменение активности привязанной учётной записи создаёт задачу PostgreSQL в той же транзакции. Воркер сверяет субъект и защищённый `pf_user_id`, отключает профиль, отзывает online и offline-сессии, затем фиксирует результат. При реактивации ожидающий отзыв выполняется до включения профиля. Пока синхронизация ожидает повтора, Storefront получает неактивный статус.
+
+## Слои сервиса
+
+- [Ядро](src/core/README.md)
+- [Прикладной слой](src/core/application/README.md)
+- [Доменный слой](src/core/domain/README.md)
+- [Контракты](src/contracts/README.md)
+- [Хосты](src/hosts/README.md)
+- [Инфраструктура](src/infrastructure/README.md)
