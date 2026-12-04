@@ -1,0 +1,19 @@
+# Storefront · Хосты
+
+Собирает HTTP-маршруты витрины и подключает канал пользователя.
+
+## Структура
+
+- [`http_api.py`](http_api.py). FastAPI, публичный каталог и профиль.
+- [`order_routes.py`](order_routes.py). Маршруты checkout и восстановления результата.
+- [`web_auth.py`](web_auth.py). Web login, callback и logout.
+
+## Границы
+
+Web использует защищённую cookie-сессию, проверку Origin и CSRF для изменений. iOS предъявляет access token. Оба канала обращаются в Order через делегирование.
+
+## Проверка
+
+Из `backend/` выполните `make check pkg=storefront-service` и `make test pkg=storefront-service`.
+
+[README сервиса](../../README.md)
