@@ -55,10 +55,16 @@ class IdentityClient:
         users_me_path: str = DEFAULT_USERS_ME_PATH,
         ttl_seconds: float = DEFAULT_TTL_SECONDS,
         unknown_kid_throttle_seconds: float = DEFAULT_UNKNOWN_KID_THROTTLE_SECONDS,
+        issuer: str | None = None,
+        audience: str | None = None,
+        required_claims: tuple[str, ...] = (),
     ) -> None:
         """Инициализирует HTTP-клиент для похода в identity сервис."""
         self._http_client = http_client
         self._jwks_path = jwks_path
+        self._issuer = issuer
+        self._audience = audience
+        self._required_claims = required_claims
         self._users_me_path = users_me_path
         self._ttl_seconds = ttl_seconds
         self._unknown_kid_throttle_seconds = unknown_kid_throttle_seconds
@@ -90,7 +96,14 @@ class IdentityClient:
             jwt.InvalidTokenError: Если токен протух, подпись не сошлась или `kid` так и не найден."""
         kid = jwt.get_unverified_header(token).get("kid")
         key = await self._resolve_key(kid)
-        result: dict[str, Any] = jwt.decode(token, key=key, algorithms=[ALGORITHM])
+        result: dict[str, Any] = jwt.decode(
+            token,
+            key=key,
+            algorithms=[ALGORITHM],
+            issuer=self._issuer,
+            audience=self._audience,
+            options={"require": list(self._required_claims)},
+        )
         return result
 
     async def fetch_current_user(self, token: str) -> CurrentUserInfo:
@@ -158,7 +171,11 @@ class IdentityClient:
         response = await self._http_client.get(self._jwks_path)
         response.raise_for_status()
         keys: dict[str, Any] = {
-            jwk["kid"]: RSAAlgorithm.from_jwk(jwk) for jwk in response.json()["keys"]
+            jwk["kid"]: RSAAlgorithm.from_jwk(jwk)
+            for jwk in response.json()["keys"]
+            if jwk.get("kty") == "RSA"
+            and jwk.get("use", "sig") == "sig"
+            and jwk.get("alg", ALGORITHM) == ALGORITHM
         }
         self._keys = keys
         self._fetched_at = time.monotonic()

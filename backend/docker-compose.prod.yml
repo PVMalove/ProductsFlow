@@ -4,6 +4,10 @@ services:
       APP_ENV: prod
     restart: unless-stopped
 
+  identity-profile:
+    environment:
+      APP_ENV: prod
+
   identity-worker:
     environment:
       APP_ENV: prod
