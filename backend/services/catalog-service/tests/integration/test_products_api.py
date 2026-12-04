@@ -838,3 +838,35 @@ async def test_get_checkout_quote_denies_even_the_owner_for_their_deactivated_pr
 
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "CHECKOUT_QUOTE_PRODUCT_INACTIVE"
+
+
+async def test_v2_exposes_public_resources_and_problem_details(
+    catalog_client: httpx.AsyncClient, identity_gateway: FakeIdentityGateway
+) -> None:
+    root = "/api/v2/products"
+    token, _ = _register_owner(identity_gateway)
+    product = await catalog_client.post(
+        root, headers=_auth(token), json=_PRODUCT_PAYLOAD
+    )
+
+    assert product.status_code == 201, product.text
+    location = product.headers["Location"]
+    assert location == f"{root}/{product.json()['id']}"
+    assert (await catalog_client.get(location)).json() == product.json()
+
+    page = await catalog_client.get(root)
+    assert page.status_code == 200, page.text
+    assert set(page.json()) == {"items", "next_cursor"}
+
+    unknown = await catalog_client.get(f"{root}/{_UNKNOWN_PRODUCT_ID}")
+    assert unknown.status_code == 404
+    assert unknown.headers["content-type"] == "application/problem+json"
+    assert unknown.json()["status"] == 404
+
+    schema = await catalog_client.get("/api/v2/catalog/openapi.json")
+    assert schema.status_code == 200
+    assert set(schema.json()["paths"]) == {
+        root,
+        f"{root}/search",
+        f"{root}/{{product_id}}",
+    }

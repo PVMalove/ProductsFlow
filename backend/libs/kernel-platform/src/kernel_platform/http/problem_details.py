@@ -33,15 +33,15 @@ class ProblemRoute(APIRoute):
             try:
                 return await handle(request)
             except ApiError as error:
-                return _problem(
+                return problem_response(
                     request, error.status_code, error.code, detail=error.message
                 )
             except RequestValidationError as error:
                 if any(item["type"] == "json_invalid" for item in error.errors()):
-                    return _problem(request, 400, "invalid_json")
-                return _problem(request, 422, "invalid_request")
+                    return problem_response(request, 400, "invalid_json")
+                return problem_response(request, 422, "invalid_request")
             except HTTPException as error:
-                return _problem(
+                return problem_response(
                     request,
                     error.status_code,
                     f"http_{error.status_code}",
@@ -51,7 +51,7 @@ class ProblemRoute(APIRoute):
         return route
 
 
-def _problem(
+def problem_response(
     request: Request,
     status: int,
     code: str,
