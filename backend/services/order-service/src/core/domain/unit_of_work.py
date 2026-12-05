@@ -6,6 +6,7 @@ from kernel_platform.unit_of_work import UnitOfWork
 
 from core.domain.repositories import (
     CartRepository,
+    CustomerPrivacyRepository,
     IdempotencyKeyRepository,
     OrderRepository,
     SagaCommandOutboxRepository,
@@ -23,6 +24,7 @@ class CheckoutUnitOfWork(UnitOfWork, Protocol):
     handler'ом воркера (`orders`+`carts`, issue #372 D7)."""
 
     carts: CartRepository
+    customers: CustomerPrivacyRepository
     orders: OrderRepository
     idempotency_keys: IdempotencyKeyRepository
     saga_command_outbox: SagaCommandOutboxRepository
@@ -35,3 +37,7 @@ class OrderCancellationUnitOfWork(UnitOfWork, Protocol):
 
     orders: OrderRepository
     saga_command_outbox: SagaCommandOutboxRepository
+
+
+class CustomerDeletionUnitOfWork(OrderCancellationUnitOfWork, Protocol):
+    customers: CustomerPrivacyRepository

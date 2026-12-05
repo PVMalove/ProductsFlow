@@ -127,6 +127,16 @@ class OrderRepository:
             return None
         return await self._hydrate_locked_order(row)
 
+    async def get_locked_for_customer(self, customer_id: uuid.UUID) -> list[Order]:
+        rows = await self.session.scalars(
+            select(OrderModel)
+            .where(OrderModel.user_id == customer_id)
+            .order_by(OrderModel.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        return [await self._hydrate_locked_order(row) for row in rows]
+
     async def _hydrate_locked_order(self, row: OrderModel) -> Order:
         line_rows = await self.session.scalars(
             select(OrderLineModel)
@@ -144,6 +154,7 @@ class OrderRepository:
                 OrderModel(
                     id=order.id,
                     user_id=order.user_id,
+                    anonymized_at=order.anonymized_at,
                     status=order.status.value,
                     saga_step=order.saga_step.value,
                     saga_deadline_at=self._deadline(order.saga_step, order.created_at),
@@ -165,12 +176,16 @@ class OrderRepository:
                     order.saga_step, occurred_at
                 )
                 self._journal_transition(order, occurred_at=occurred_at)
+            existing_row.user_id = order.user_id
+            existing_row.anonymized_at = order.anonymized_at
             existing_row.status = order.status.value
             existing_row.saga_step = order.saga_step.value
             existing_row.failure_reason = order.failure_reason
             existing_row.payment_authorization_id = order.payment_authorization_id
-            if order.status is not OrderStatus.PENDING or (
-                order.saga_step is not OrderSagaStep.AWAITING_RESERVATION
+            if (
+                order.user_id is None
+                or order.status is not OrderStatus.PENDING
+                or order.saga_step is not OrderSagaStep.AWAITING_RESERVATION
             ):
                 existing_row.payment_method_token = None
 
@@ -223,6 +238,7 @@ class OrderRepository:
         return Order.reconstitute(
             row.id,
             user_id=row.user_id,
+            anonymized_at=row.anonymized_at,
             status=OrderStatus(row.status),
             saga_step=OrderSagaStep(row.saga_step),
             lines=[

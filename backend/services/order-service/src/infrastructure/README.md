@@ -20,6 +20,8 @@
 
 Outbox и изменения заказа сохраняются в одной транзакции. Опубликованное событие допускает повтор доставки.
 
+Адаптер PostgreSQL сериализует обработку удаления и checkout одного аккаунта. RabbitMQ хранит `user.deleted.v1` в отдельной durable-очереди `order.customer-events`.
+
 ## Проверка
 
 Из `backend/` выполните `make check pkg=order-service` и `make test pkg=order-service`.

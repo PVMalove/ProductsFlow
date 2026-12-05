@@ -14,7 +14,10 @@ from observability.formatters import configure_logging
 from observability.tracing import configure_tracing
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from infrastructure.amqp.reply_topology import declare_order_reply_queues
+from infrastructure.amqp.reply_topology import (
+    declare_customer_deletion_queue,
+    declare_order_reply_queues,
+)
 from infrastructure.amqp.reservation_outbox_publisher import ReservationOutboxPublisher
 from infrastructure.db.engine import build_engine
 from infrastructure.db.kafka_outbox import publish_kafka_once
@@ -82,6 +85,7 @@ async def main() -> None:
 
             # Ответ может прийти раньше запуска consumer-процесса.
             await declare_order_reply_queues(command_channel)
+            await declare_customer_deletion_queue(command_channel)
             for command_type in COMMAND_TYPES:
                 await declare_command_topology(command_channel, command_type)
             commands = await command_channel.declare_exchange(

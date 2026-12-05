@@ -223,7 +223,9 @@ async def read_order(
     if not order_id.int:
         raise _invalid_uuid()
     response.headers["Cache-Control"] = "no-store"
-    return unwrap_result(await handler.execute(GetOrderQuery(order_id, auth.user_id)))
+    return unwrap_result(
+        await handler.execute(GetOrderQuery(order_id, auth.user_id, auth.role))
+    )
 
 
 @schema.get("/api/v2/order/openapi.json", include_in_schema=False)

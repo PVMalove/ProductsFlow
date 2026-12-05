@@ -27,6 +27,9 @@ class FakeOrderRepository:
         self.locked_reads.append(order_id)
         return self._by_id.get(order_id)
 
+    async def get_locked_for_customer(self, customer_id: uuid.UUID) -> list[Order]:
+        return [order for order in self._by_id.values() if order.user_id == customer_id]
+
     async def save(self, order: Order) -> None:
         self.save_calls.append(order)
         self._by_id[order.id] = order

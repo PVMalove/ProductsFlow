@@ -58,10 +58,24 @@ class OrderRepository(Protocol):
         второго видит зафиксированное состояние первого."""
         ...
 
+    async def get_locked_for_customer(self, customer_id: uuid.UUID) -> list[Order]: ...
+
     async def save(self, order: Order) -> None:
         """Персистит `lines` по diff (мирует `CartRepository.save`) — набор
         строк только сокращается после создания (D7), никогда не растёт."""
         ...
+
+
+class CustomerPrivacyRepository(Protocol):
+    async def allow_checkout(self, customer_id: uuid.UUID) -> bool:
+        """Сериализует checkout и удаление аккаунта до конца транзакции."""
+        ...
+
+    async def record_deletion(self, customer_id: uuid.UUID) -> bool:
+        """Фиксирует факт удаления под той же блокировкой."""
+        ...
+
+    async def forget_checkout_keys(self, customer_id: uuid.UUID) -> None: ...
 
 
 @runtime_checkable

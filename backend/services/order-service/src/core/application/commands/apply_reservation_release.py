@@ -91,6 +91,8 @@ class ApplyReservationReleaseCommandHandler:
             )
 
     async def _return_lines_to_cart(self, order: Order) -> None:
+        if order.user_id is None:
+            return
         assert order.failure_reason is not None, (
             "every terminal compensation sets a reason (failure, cancel or expiry)"
         )

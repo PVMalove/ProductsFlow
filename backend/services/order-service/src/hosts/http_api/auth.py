@@ -1,10 +1,11 @@
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Annotated
 
 import httpx
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from kernel_platform.security import ActorRole
 from kernel_platform.security.identity_client import IdentityClient
 
 # `auto_error=False`: обрабатываем отсутствие токена сами (401 через
@@ -36,6 +37,7 @@ class AuthContext:
 
     token: str
     user_id: uuid.UUID
+    role: ActorRole = ActorRole.USER
 
 
 def get_identity_client(request: Request) -> IdentityClient:
@@ -82,17 +84,23 @@ RequiredAuth = Annotated[AuthContext, Depends(get_required_auth)]
 async def require_active_user(
     auth: RequiredAuth, identity: IdentityClientDI
 ) -> AuthContext:
-    """Синхронная сверка активности пользователя в identity — только для
-    checkout (issue #372, ADR 0016:11), в отличие от Cart CRUD, где issue
-    #369's D2 явно это отложил. Fail-closed 503 при недоступности identity
-    (зеркалит inventory's `require_admin_actor`, issue #367)."""
+    """Сверяет активность и роль в Identity для checkout и доступа к заказу."""
     try:
         info = await identity.fetch_current_user(auth.token)
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code == status.HTTP_401_UNAUTHORIZED:
+            raise _INVALID_TOKEN from exc
+        if exc.response.status_code == status.HTTP_403_FORBIDDEN:
+            raise _INACTIVE_USER from exc
+        raise _IDENTITY_UNAVAILABLE from exc
     except httpx.HTTPError as exc:
         raise _IDENTITY_UNAVAILABLE from exc
+    if info.id != auth.user_id:
+        raise _INVALID_TOKEN
     if not info.is_active:
         raise _INACTIVE_USER
-    return auth
+    role = ActorRole.ADMIN if info.role == ActorRole.ADMIN.value else ActorRole.USER
+    return replace(auth, role=role)
 
 
 RequiredActiveUser = Annotated[AuthContext, Depends(require_active_user)]

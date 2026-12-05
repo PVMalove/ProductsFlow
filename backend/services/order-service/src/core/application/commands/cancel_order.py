@@ -13,9 +13,9 @@ from kernel_domain.result import Result
 from kernel_platform.security import Actor
 
 from contracts.order import OrderView
-from core.application.saga_compensation import void_stored_authorization
+from core.application.saga_compensation import compensate_cancelled_order
 from core.application.views import order_view
-from core.domain.entities.order import OrderSagaStep, OrderStatus
+from core.domain.entities.order import OrderStatus
 from core.domain.errors import OrderErrors
 from core.domain.unit_of_work import OrderCancellationUnitOfWork
 
@@ -73,9 +73,7 @@ class CancelOrderCommandHandler:
                 return Result[OrderView].fail(OrderErrors.order_not_cancellable())
 
             await self._uow.orders.save(order)
-            await void_stored_authorization(order, self._uow.saga_command_outbox)
-            if order.saga_step is OrderSagaStep.COMPENSATING:
-                await self._uow.saga_command_outbox.enqueue_release(order_id=order.id)
+            await compensate_cancelled_order(order, self._uow.saga_command_outbox)
             await self._uow.commit()
 
         logger.info(

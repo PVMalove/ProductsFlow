@@ -19,7 +19,7 @@ router = APIRouter(prefix="/api/v1/orders", tags=["orders"])
 async def get_order(
     order_id: uuid.UUID, auth: RequiredActiveUser, handler: GetOrderDI
 ) -> ApiResponse[OrderView]:
-    query = GetOrderQuery(order_id=order_id, user_id=auth.user_id)
+    query = GetOrderQuery(order_id=order_id, user_id=auth.user_id, role=auth.role)
     result: Result[OrderView] = await handler.execute(query)
     return match_result(result)
 

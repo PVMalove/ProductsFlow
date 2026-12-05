@@ -59,6 +59,10 @@ class ConfirmedCheckoutHandler:
     ) -> Result[CheckoutExecution]:
         fingerprint = confirmation.fingerprint()
         async with self._uow:
+            if not await self._uow.customers.allow_checkout(command.actor.id):
+                return Result[CheckoutExecution].fail(
+                    OrderErrors.checkout_customer_deleted()
+                )
             replay = await self._replay(command, fingerprint)
             if replay is not None:
                 return replay
@@ -70,6 +74,10 @@ class ConfirmedCheckoutHandler:
 
         lines = await quote_lines(self._catalog, snapshot, command.bearer_token)
         async with self._uow:
+            if not await self._uow.customers.allow_checkout(command.actor.id):
+                return Result[CheckoutExecution].fail(
+                    OrderErrors.checkout_customer_deleted()
+                )
             cart = await self._uow.carts.get_locked_for_user(command.actor.id)
             replay = await self._replay(command, fingerprint)
             if replay is not None:

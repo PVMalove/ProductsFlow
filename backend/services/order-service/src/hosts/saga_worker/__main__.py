@@ -9,12 +9,18 @@ from observability.formatters import configure_logging
 from observability.tracing import configure_tracing
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from hosts.saga_worker.commands.customer_event_handler import (
+    build_customer_event_handler,
+)
 from hosts.saga_worker.commands.inventory_event_handler import (
     build_inventory_event_handler,
 )
 from hosts.saga_worker.commands.payment_event_handler import build_payment_event_handler
 from hosts.saga_worker.saga_watchdog import watch_saga_deadlines
-from infrastructure.amqp.reply_topology import declare_order_reply_queues
+from infrastructure.amqp.reply_topology import (
+    declare_customer_deletion_queue,
+    declare_order_reply_queues,
+)
 from infrastructure.db.engine import build_engine
 from settings import settings
 
@@ -41,6 +47,12 @@ async def main() -> None:
             await consume(
                 payment,
                 build_payment_event_handler(session_factory),
+                prefetch_count=1,
+            )
+            customer_events = await declare_customer_deletion_queue(channel)
+            await consume(
+                customer_events,
+                build_customer_event_handler(session_factory),
                 prefetch_count=1,
             )
             logger.info("Order saga consumers started")
