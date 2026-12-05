@@ -3,10 +3,12 @@ import uuid
 from kernel_platform.outbox.models import Base
 from sqlalchemy import BigInteger, Boolean, Text, select
 from sqlalchemy.dialects.postgresql import UUID, insert
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import Mapped, mapped_column
 
+from core.application.owner_lifecycle import OwnerLifecycleEvent
 from core.application.ports import OwnerReadModel, OwnerSnapshot
+from infrastructure.db.processed_messages import ProcessedMessage
 
 # Сентинел синхронного добора (ADR 0011): реальные события несут
 # `outbox_messages.id >= 1` (bigserial), поэтому строка с версией 0 всегда
@@ -91,6 +93,29 @@ async def upsert_owner_read_model(
     await session.execute(stmt)
     if commit:
         await session.commit()
+
+
+async def project_owner_read_model(
+    sessions: async_sessionmaker[AsyncSession], event: OwnerLifecycleEvent
+) -> bool:
+    async with sessions.begin() as session:
+        claimed = await session.scalar(
+            insert(ProcessedMessage)
+            .values(message_id=event.version)
+            .on_conflict_do_nothing()
+            .returning(ProcessedMessage.message_id)
+        )
+        if claimed is None:
+            return False
+        await upsert_owner_read_model(
+            session,
+            user_id=event.user_id,
+            role=event.role,
+            is_active=event.is_active,
+            last_applied_outbox_id=event.version,
+            commit=False,
+        )
+    return True
 
 
 class SqlOwnerReadModel:

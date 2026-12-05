@@ -1,4 +1,6 @@
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from kernel_platform.outbox.models import Base
 from sqlalchemy import BigInteger, Boolean
@@ -85,10 +87,11 @@ class SqlOwnerSearchStateStore:
             last_applied_outbox_id=row.last_applied_outbox_id,
         )
 
-    async def upsert(self, state: OwnerSearchState) -> bool:
+    @asynccontextmanager
+    async def apply(self, state: OwnerSearchState) -> AsyncIterator[bool]:
         async with self._session_factory() as session:
             async with session.begin():
-                return await upsert_search_owner_state(
+                yield await upsert_search_owner_state(
                     session,
                     user_id=state.user_id,
                     is_active=state.is_active,

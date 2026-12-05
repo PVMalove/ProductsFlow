@@ -13,8 +13,12 @@ from observability.tracing import configure_tracing
 from prometheus_client import start_http_server
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from core.application.owner_lifecycle import (
+    SEARCH_OWNER_EVENT_TYPES,
+    parse_owner_lifecycle,
+    project_owner_search_state,
+)
 from core.application.ports import (
-    OwnerSearchState,
     OwnerSearchStateStore,
     ProductSearchIndexer,
 )
@@ -31,7 +35,6 @@ from infrastructure.metrics.search_metrics import (
 )
 from infrastructure.search.opensearch import OpenSearchProductSearch
 from infrastructure.search.topology import (
-    OWNER_EVENT_TYPES,
     SEARCH_EVENTS_QUEUE_NAME,
     declare_search_events_queue,
 )
@@ -49,14 +52,7 @@ PRODUCT_EVENT_TYPES = frozenset(
     }
 )
 
-_SEARCH_EVENT_TYPES = PRODUCT_EVENT_TYPES | OWNER_EVENT_TYPES
-
-# A brand-new owner is active but never receives an explicit
-# `user.activated.v1` (that event only fires on reactivation from a prior
-# deactivation) — without seeding Owner Search State from registration too,
-# a new owner's first products would stay hidden forever under
-# deny-by-default.
-_ACTIVE_OWNER_EVENT_TYPES = frozenset({"user.registered.v1", "user.activated.v1"})
+_SEARCH_EVENT_TYPES = PRODUCT_EVENT_TYPES | SEARCH_OWNER_EVENT_TYPES
 
 
 def _event_type(message: AbstractIncomingMessage) -> str:
@@ -124,20 +120,6 @@ def _parse_product_snapshot(body: bytes) -> ProductSearchSnapshot:
         search_revision=search_revision,
         created_at=created_at,
     )
-
-
-def _parse_owner_user_id(body: bytes) -> uuid.UUID:
-    try:
-        payload: object = json.loads(body)
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise ValueError("Owner event payload is not valid JSON") from exc
-    if not isinstance(payload, dict):
-        raise ValueError("Owner event payload must be a JSON object")
-    raw_user_id = payload.get("user_id", payload.get("id"))
-    try:
-        return uuid.UUID(str(raw_user_id))
-    except (AttributeError, ValueError) as exc:
-        raise ValueError(f"Invalid owner user id: {raw_user_id!r}") from exc
 
 
 def _parse_product_tombstone(body: bytes) -> ProductSearchTombstone:
@@ -208,24 +190,15 @@ async def handle_owner_event(
     indexer: ProductSearchIndexer,
     owner_states: OwnerSearchStateStore,
 ) -> None:
-    event_type = _event_type(message)
-    user_id = _parse_owner_user_id(message.body)
-    message_id = _message_id(message)
-    is_active = event_type in _ACTIVE_OWNER_EVENT_TYPES
-
-    applied = await owner_states.upsert(
-        OwnerSearchState(
-            user_id=user_id, is_active=is_active, last_applied_outbox_id=message_id
-        )
-    )
-    if applied:
-        await indexer.set_owner_active(user_id, is_active=is_active)
+    event_type = message.type or message.routing_key
+    event = parse_owner_lifecycle(event_type, message.message_id, message.body)
+    applied = await project_owner_search_state(event, owner_states, indexer)
     logger.info(
-        "catalog-search-worker: applied %s for owner %s at outbox version %s "
+        "catalog-search-worker: received %s for user %s at outbox version %s "
         "(applied=%s)",
         event_type,
-        user_id,
-        message_id,
+        event.user_id,
+        event.version,
         applied,
     )
 

@@ -2,6 +2,7 @@
 import enum
 import uuid
 from collections.abc import AsyncIterator, Sequence
+from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
@@ -256,10 +257,8 @@ class OwnerSearchState:
 class OwnerSearchStateStore(Protocol):
     async def get(self, user_id: uuid.UUID) -> OwnerSearchState | None: ...
 
-    async def upsert(self, state: OwnerSearchState) -> bool:
-        """Returns whether `state` was actually applied — `False` for a
-        stale/duplicate event (see `last_applied_outbox_id` versioning,
-        ADR 0011)."""
+    def apply(self, state: OwnerSearchState) -> AbstractAsyncContextManager[bool]:
+        """Yield whether the version was accepted. Roll back if projection fails."""
         ...
 
 
