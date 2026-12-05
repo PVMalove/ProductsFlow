@@ -1,6 +1,5 @@
 import uuid
 
-from kernel_domain import PRIVATE_MARKER
 from kernel_domain.entity import Entity
 from kernel_domain.result import Result
 
@@ -20,7 +19,7 @@ class Inventory(Entity[uuid.UUID]):
         quantity: int = 0,
         reserved: int = 0,
     ) -> None:
-        super().__init__(PRIVATE_MARKER, id=id)
+        super().__init__(id)
         if not 0 <= reserved <= quantity:
             raise ValueError("inventory must satisfy 0 <= reserved <= quantity")
         self.quantity = quantity

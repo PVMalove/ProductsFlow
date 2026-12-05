@@ -18,7 +18,6 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum, StrEnum
 
-from kernel_domain import PRIVATE_MARKER
 from kernel_domain.entity import Entity
 
 from core.domain.events.order_domain_event import OrderCompleted, SoldOrderItem
@@ -155,7 +154,7 @@ class Order(Entity[uuid.UUID]):
         payment_authorization_id: uuid.UUID | None,
         payment_method_token: str | None = None,
     ) -> None:
-        super().__init__(PRIVATE_MARKER, id=id)
+        super().__init__(id)
         if any(line.quantity <= 0 or line.unit_price_kopecks < 0 for line in lines):
             raise ValueError(
                 "order line requires a positive quantity and non-negative price"

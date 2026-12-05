@@ -2,7 +2,6 @@ import uuid
 from datetime import UTC, datetime
 from typing import TypedDict
 
-from kernel_domain import PRIVATE_MARKER
 from kernel_domain.entity import Entity
 from kernel_domain.errors import Error, ErrorList
 from kernel_domain.result import Result
@@ -68,7 +67,7 @@ class Product(Entity[ProductId]):
         search_revision: int = 1,
         created_at: datetime | None = None,
     ) -> None:
-        super().__init__(PRIVATE_MARKER, id=id)
+        super().__init__(id)
         if price < 0:
             raise ValueError("product price must be non-negative")
         self.name = name

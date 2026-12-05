@@ -1,7 +1,6 @@
 import uuid
 from datetime import datetime
 
-from kernel_domain import PRIVATE_MARKER
 from kernel_domain.entity import Entity
 from kernel_domain.errors import Error, ErrorList
 from kernel_domain.result import Result
@@ -72,7 +71,7 @@ class Ticket(Entity[TicketId]):
         messages: list[TicketMessage],
         created_at: datetime | None = None,
     ) -> None:
-        super().__init__(PRIVATE_MARKER, id=id)
+        super().__init__(id)
         self.author_id = author_id
         self.subject = subject
         self.status = status
