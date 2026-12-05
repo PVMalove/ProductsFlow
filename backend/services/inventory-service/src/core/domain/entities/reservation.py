@@ -3,7 +3,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import Enum
-from typing import Literal, cast
+from typing import Literal
 
 from kernel_domain import PRIVATE_MARKER
 from kernel_domain.entity import Entity
@@ -20,8 +20,6 @@ from core.domain.reservation_status import ReservationStatus
 _LIVE_RESERVATION_STATUSES = frozenset(
     {ReservationStatus.ACTIVE, ReservationStatus.ALLOCATED}
 )
-
-_MISSING = object()
 
 
 class ReservationLineStatus(Enum):
@@ -47,24 +45,22 @@ class Reservation(Entity[uuid.UUID]):
     """Агрегат резерва остатка под заказ (issue #370, ADR 0016). PK =
     `order_id` (D3) — закрепляет «один активный резерв на заказ» уже на
     уровне схемы, тот же прецедент, что `Inventory` (issue #367, находка 10)
-    и `Cart` (issue #369, D3).
-
-    Конструктор вызывается только через `create()` (новый резерв) или
-    `reconstitute()` (гидратация из БД)."""
+    и `Cart` (issue #369, D3)."""
 
     def __init__(
         self,
-        marker: object = _MISSING,
-        id: uuid.UUID = cast("uuid.UUID", _MISSING),
+        id: uuid.UUID,
         *,
         status: ReservationStatus,
         lines: list[ReservationLine],
         expires_at: datetime,
         created_at: datetime,
     ) -> None:
-        super().__init__(marker, id=id)
+        super().__init__(PRIVATE_MARKER, id=id)
+        if any(line.quantity <= 0 for line in lines):
+            raise ValueError("reservation line quantity must be positive")
         self.status = status
-        self.lines = lines
+        self.lines = list(lines)
         self.expires_at = expires_at
         self.created_at = created_at
 
@@ -83,7 +79,6 @@ class Reservation(Entity[uuid.UUID]):
         нормальный результат (AC2), не ошибка."""
         expires_at = now + timedelta(minutes=ttl_minutes)
         reservation = cls(
-            PRIVATE_MARKER,
             order_id,
             status=ReservationStatus.ACTIVE,
             lines=lines,
@@ -119,7 +114,6 @@ class Reservation(Entity[uuid.UUID]):
         created_at: datetime,
     ) -> "Reservation":
         return cls(
-            PRIVATE_MARKER,
             order_id,
             status=status,
             lines=lines,
