@@ -2,7 +2,6 @@ import enum
 import uuid
 from datetime import UTC, datetime
 
-from kernel_domain import PRIVATE_MARKER
 from kernel_domain.entity import Entity
 from kernel_domain.result import Result
 
@@ -62,7 +61,7 @@ class PaymentAuthorization(Entity[uuid.UUID]):
         capture_idempotency_key: str | None = None,
         owner_id: uuid.UUID | None = None,
     ) -> None:
-        super().__init__(PRIVATE_MARKER, id=id)
+        super().__init__(id)
         if amount <= 0:
             raise ValueError("payment amount must be positive")
         self.idempotency_key = idempotency_key

@@ -1,6 +1,6 @@
 # Kernel Domain · Доменное ядро
 
-- [Entity](src/kernel_domain/entity.py) задаёт идентичность и хранение доменных событий.
+- [Entity](src/kernel_domain/entity.py) принимает идентификатор в обычном конструкторе и хранит доменные события.
 - [ValueObject](src/kernel_domain/value_object.py) задаёт сравнение доменных значений.
 - [Result](src/kernel_domain/result.py) и [ошибки](src/kernel_domain/errors.py) описывают ожидаемые исходы.
 - [DomainEvent](src/kernel_domain/domain_event.py) определяет контракт события.

@@ -2,7 +2,6 @@ import uuid
 from collections.abc import Sequence
 from datetime import UTC, datetime
 
-from kernel_domain import PRIVATE_MARKER
 from kernel_domain.entity import Entity
 from kernel_domain.result import Result
 
@@ -36,7 +35,7 @@ class Cart(Entity[CartId]):
         created_at: datetime | None = None,
         version: uuid.UUID | None = None,
     ) -> None:
-        super().__init__(PRIVATE_MARKER, id=id)
+        super().__init__(id)
         self.user_id = user_id
         self.lines = list(lines) if lines is not None else []
         if any(not 0 < line.quantity <= _MAX_QUANTITY for line in self.lines):

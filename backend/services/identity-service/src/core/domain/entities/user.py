@@ -1,4 +1,3 @@
-from kernel_domain import PRIVATE_MARKER
 from kernel_domain.entity import Entity
 from kernel_domain.result import Result
 
@@ -34,7 +33,7 @@ class User(Entity[UserId]):
         is_active: bool,
         is_deleted: bool = False,
     ) -> None:
-        super().__init__(PRIVATE_MARKER, id=id)
+        super().__init__(id)
         if is_active and is_deleted:
             raise ValueError("deleted user cannot be active")
         self.email = email

@@ -5,7 +5,6 @@ from datetime import datetime, timedelta
 from enum import Enum
 from typing import Literal
 
-from kernel_domain import PRIVATE_MARKER
 from kernel_domain.entity import Entity
 from kernel_domain.result import Result
 
@@ -56,7 +55,7 @@ class Reservation(Entity[uuid.UUID]):
         expires_at: datetime,
         created_at: datetime,
     ) -> None:
-        super().__init__(PRIVATE_MARKER, id=id)
+        super().__init__(id)
         if any(line.quantity <= 0 for line in lines):
             raise ValueError("reservation line quantity must be positive")
         self.status = status
