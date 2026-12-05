@@ -102,6 +102,7 @@ jobs:
   backend-lint:
     name: Lint (${{ matrix.member }})
     needs: changes
+    if: needs.changes.outputs.members != '[]'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -122,6 +123,7 @@ jobs:
   backend-test:
     name: Test (${{ matrix.member }})
     needs: changes
+    if: needs.changes.outputs.members != '[]'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -163,6 +165,7 @@ jobs:
   backend-build:
     name: Build (${{ matrix.service }})
     needs: changes
+    if: needs.changes.outputs.services != '[]'
     runs-on: ubuntu-latest
     defaults:
       run:
