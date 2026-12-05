@@ -4,6 +4,7 @@ from core.domain.entities.user import User
 from core.domain.events import UserRegistered
 from core.domain.role import Role
 from core.domain.value_objects.email import Email
+from core.domain.value_objects.user_id import UserId
 
 
 def _email(value: str) -> Email:
@@ -49,11 +50,23 @@ def test_user_registered_event_implements_the_outbox_contract() -> None:
     assert event.email == _email("user@example.com")
 
 
-def test_direct_construction_raises_runtime_error() -> None:
-    with pytest.raises(RuntimeError):
+def test_public_constructor_builds_a_snapshot_without_registration_event() -> None:
+    email = _email("user@example.com")
+    user_id = UserId.new_id()
+    user = User(
+        user_id, email=email, password_hash="hash", role=Role.USER, is_active=True
+    )
+
+    assert user.id == user_id
+    assert user.email == email
+    assert user.pull_events() == []
+
+    with pytest.raises(ValueError, match="deleted user"):
         User(
-            email=_email("user@example.com"),
-            password_hash="some-password-hash",
+            user_id,
+            email=email,
+            password_hash="hash",
             role=Role.USER,
             is_active=True,
+            is_deleted=True,
         )
