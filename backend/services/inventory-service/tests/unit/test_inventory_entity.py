@@ -4,6 +4,8 @@ API-границе (issue #367, риск 3)."""
 
 import uuid
 
+import pytest
+
 from core.domain.entities.inventory import Inventory
 from core.domain.events.inventory_domain_event import InventoryAdjusted
 
@@ -146,3 +148,13 @@ def test_adjust_rejects_a_delta_below_reserved_covers_allocated_too() -> None:
     assert result.is_err
     assert result.error.code == "negative_stock_adjustment"
     assert inventory.quantity == 10
+
+
+def test_public_inventory_constructor_guards_stock() -> None:
+    product = uuid.uuid4()
+    stock = Inventory(product)
+    assert stock.quantity == stock.reserved == 0
+    assert stock.reserve(-1).is_err and stock.release(-1).is_err
+    assert stock.pull_events() == []
+    with pytest.raises(ValueError, match="reserved"):
+        Inventory(product, quantity=1, reserved=2)

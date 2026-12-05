@@ -1,7 +1,6 @@
 import enum
 import uuid
 from datetime import UTC, datetime
-from typing import cast
 
 from kernel_domain import PRIVATE_MARKER
 from kernel_domain.entity import Entity
@@ -13,8 +12,6 @@ from core.domain.psp_client import (
     PspCaptureLookupOutcome,
     PspCaptureOutcome,
 )
-
-_MISSING = object()
 
 
 class PaymentAuthorizationStatus(enum.StrEnum):
@@ -50,26 +47,24 @@ class PaymentAuthorization(Entity[uuid.UUID]):
     `uuid.uuid4()` (не сам idempotency-ключ — произвольная клиентская строка,
     не заранее существующий системный GUID; ADR 0006 требует, чтобы
     идентификаторы агрегатов всегда были GUID). Никаких доменных событий
-    сегодня (архитектурный бриф D1) — RabbitMQ/outbox-обвязка вне скоупа #368.
-
-    Конструктор вызывается только через `create()` (новая авторизация) или
-    `reconstitute()` (гидратация из БД)."""
+    сегодня (архитектурный бриф D1) — RabbitMQ/outbox-обвязка вне скоупа #368."""
 
     def __init__(
         self,
-        marker: object = _MISSING,
-        id: uuid.UUID = cast("uuid.UUID", _MISSING),
+        id: uuid.UUID,
         *,
         idempotency_key: str,
         amount: int,
         payment_method_token: str,
         status: PaymentAuthorizationStatus,
-        void_idempotency_key: str | None,
-        capture_idempotency_key: str | None,
         created_at: datetime,
-        owner_id: uuid.UUID | None,
+        void_idempotency_key: str | None = None,
+        capture_idempotency_key: str | None = None,
+        owner_id: uuid.UUID | None = None,
     ) -> None:
-        super().__init__(marker, id=id)
+        super().__init__(PRIVATE_MARKER, id=id)
+        if amount <= 0:
+            raise ValueError("payment amount must be positive")
         self.idempotency_key = idempotency_key
         self.amount = amount
         self.payment_method_token = payment_method_token
@@ -94,14 +89,11 @@ class PaymentAuthorization(Entity[uuid.UUID]):
 
         return Result["PaymentAuthorization"].ok(
             cls(
-                PRIVATE_MARKER,
                 uuid.uuid4(),
                 idempotency_key=idempotency_key,
                 amount=amount,
                 payment_method_token=payment_method_token,
                 status=_AUTHORIZE_STATUS_BY_OUTCOME[outcome],
-                void_idempotency_key=None,
-                capture_idempotency_key=None,
                 created_at=datetime.now(UTC),
                 owner_id=owner_id,
             )
@@ -122,7 +114,6 @@ class PaymentAuthorization(Entity[uuid.UUID]):
         owner_id: uuid.UUID | None = None,
     ) -> "PaymentAuthorization":
         return cls(
-            PRIVATE_MARKER,
             id,
             idempotency_key=idempotency_key,
             amount=amount,

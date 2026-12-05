@@ -1,5 +1,4 @@
 import uuid
-from typing import cast
 
 from kernel_domain import PRIVATE_MARKER
 from kernel_domain.entity import Entity
@@ -8,27 +7,22 @@ from kernel_domain.result import Result
 from core.domain.errors import InventoryErrors
 from core.domain.events.inventory_domain_event import InventoryAdjusted
 
-_MISSING = object()
-
 
 class Inventory(Entity[uuid.UUID]):
     """Агрегат остатка товара (ADR 0016, issue #367). PK = `product_id` —
     не отдельный синтетический id: закрепляет инвариант «один Inventory
-    Pool на продукт» уже на уровне схемы, не только в бизнес-логике.
-
-    Конструктор вызывается только через `create_zero()` (product lifecycle)
-    или `reconstitute()` (гидратация из БД) — маркер приватности проверяется
-    централизованно в `Entity.__init__`."""
+    Pool на продукт» уже на уровне схемы, не только в бизнес-логике."""
 
     def __init__(
         self,
-        marker: object = _MISSING,
-        id: uuid.UUID = cast("uuid.UUID", _MISSING),
+        id: uuid.UUID,
         *,
-        quantity: int,
+        quantity: int = 0,
         reserved: int = 0,
     ) -> None:
-        super().__init__(marker, id=id)
+        super().__init__(PRIVATE_MARKER, id=id)
+        if not 0 <= reserved <= quantity:
+            raise ValueError("inventory must satisfy 0 <= reserved <= quantity")
         self.quantity = quantity
         self.reserved = reserved
 
@@ -38,13 +32,13 @@ class Inventory(Entity[uuid.UUID]):
         консьюмером. Без доменного события — намеренная асимметрия с
         `ProductCreated`: сегодня никто не должен знать «у товара появился
         inventory pool» как отдельный факт (Trade-offs брифа #367)."""
-        return cls(PRIVATE_MARKER, product_id, quantity=0)
+        return cls(product_id)
 
     @classmethod
     def reconstitute(
         cls, product_id: uuid.UUID, *, quantity: int, reserved: int = 0
     ) -> "Inventory":
-        return cls(PRIVATE_MARKER, product_id, quantity=quantity, reserved=reserved)
+        return cls(product_id, quantity=quantity, reserved=reserved)
 
     def adjust(self, delta: int) -> Result[None]:
         """Always-Valid Domain: неотрицательность ДОСТУПНОГО остатка — это
@@ -75,7 +69,7 @@ class Inventory(Entity[uuid.UUID]):
         Trade-offs): интересный внешнему миру факт живёт на уровне
         `Reservation` (что случилось с ЗАКАЗОМ), не отдельного товара."""
         available = self.quantity - self.reserved
-        if quantity > available:
+        if not 0 <= quantity <= available:
             return Result[None].fail(InventoryErrors.insufficient_available_stock())
 
         self.reserved += quantity
@@ -86,7 +80,7 @@ class Inventory(Entity[uuid.UUID]):
         `quantity > reserved` не ожидается в нормальном потоке (releases
         всегда releases то, что сам же reserve() до этого зарезервировал) —
         защитный инвариант, не исключение."""
-        if quantity > self.reserved:
+        if not 0 <= quantity <= self.reserved:
             return Result[None].fail(InventoryErrors.insufficient_available_stock())
 
         self.reserved -= quantity

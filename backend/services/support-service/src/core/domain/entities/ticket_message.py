@@ -1,62 +1,34 @@
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from kernel_domain.errors import Error
 from kernel_domain.result import Result
 
 from core.domain.errors import SupportErrors
-from core.domain.value_objects import PRIVATE_MARKER
 from core.domain.value_objects.ticket_id import TicketId
 
 DELETED_MESSAGE_MARKER = "[Сообщение удалено]"
 
-_MISSING = object()
 
-
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class TicketMessage:
     """Дочерняя сущность агрегата `Ticket`. Не эмитит собственных доменных
     событий — `Ticket` остаётся единственным источником событий агрегата и
     сам решает, какое событие добавить после успешной мутации `edit()`/
-    `delete()`.
-
-    Конструктор вызывается только через `create()` (новое сообщение) или
-    `reconstitute()` (гидратация из БД) — прямой вызов `TicketMessage(...)`
-    бросает `RuntimeError`."""
+    `delete()`."""
 
     id: uuid.UUID
     ticket_id: TicketId
     author_id: uuid.UUID | None
     body: str
-    created_at: datetime
-    is_system: bool
-    is_deleted: bool
+    created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    is_system: bool = False
+    is_deleted: bool = False
 
-    def __init__(
-        self,
-        marker: object = _MISSING,
-        *,
-        id: uuid.UUID,
-        ticket_id: TicketId,
-        author_id: uuid.UUID | None,
-        body: str,
-        created_at: datetime | None = None,
-        is_system: bool = False,
-        is_deleted: bool = False,
-    ) -> None:
-        if marker is not PRIVATE_MARKER:
-            raise RuntimeError(
-                "TicketMessage instances must be created through "
-                "TicketMessage.create()/reconstitute()"
-            )
-        object.__setattr__(self, "id", id)
-        object.__setattr__(self, "ticket_id", ticket_id)
-        object.__setattr__(self, "author_id", author_id)
-        object.__setattr__(self, "body", body)
-        object.__setattr__(self, "created_at", created_at or datetime.now(UTC))
-        object.__setattr__(self, "is_system", is_system)
-        object.__setattr__(self, "is_deleted", is_deleted)
+    def __post_init__(self) -> None:
+        if not self.body.strip() or len(self.body.strip()) > 10_000:
+            raise ValueError("message body is empty or exceeds 10000 characters")
 
     @classmethod
     def create(
@@ -75,7 +47,6 @@ class TicketMessage:
             return Result[TicketMessage].fail(body_result.error)
         return Result[TicketMessage].ok(
             cls(
-                PRIVATE_MARKER,
                 id=id,
                 ticket_id=ticket_id,
                 author_id=author_id,
@@ -97,7 +68,6 @@ class TicketMessage:
         is_deleted: bool,
     ) -> "TicketMessage":
         return cls(
-            PRIVATE_MARKER,
             id=id,
             ticket_id=ticket_id,
             author_id=author_id,

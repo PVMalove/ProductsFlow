@@ -248,14 +248,24 @@ def test_mark_deleted_raises_product_deleted_event() -> None:
     }
 
 
-def test_product_direct_construction_raises_runtime_error() -> None:
-    with pytest.raises(RuntimeError):
-        Product(
-            ProductId.new_id(),
+def test_public_product_constructor_preserves_snapshot_and_checks_price() -> None:
+    product_id = ProductId.new_id()
+    owner = uuid.uuid4()
+
+    def snapshot(price: float) -> Product:
+        return Product(
+            product_id,
             name="Название товара",
             description="Описание",
-            price=10.0,
             category="Категория",
-            user_id=uuid.uuid4(),
+            user_id=owner,
             is_active=True,
+            price=price,
         )
+
+    product = snapshot(10.0)
+    assert product.id == product_id
+    assert product.pull_events() == []
+
+    with pytest.raises(ValueError, match="non-negative"):
+        snapshot(-1.0)
