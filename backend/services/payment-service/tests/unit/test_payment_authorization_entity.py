@@ -1,6 +1,11 @@
 """Domain-агрегат PaymentAuthorization (ADR 0016, issue #368) — Always-Valid
 Domain state machine, зеркалит test_inventory_entity.py."""
 
+import uuid
+from datetime import UTC, datetime
+
+import pytest
+
 from core.domain.entities.payment_authorization import (
     PaymentAuthorization,
     PaymentAuthorizationStatus,
@@ -214,3 +219,27 @@ def test_reconcile_capture_of_an_already_final_capture_is_a_noop_ok() -> None:
 
     assert result.is_ok
     assert payment.status is PaymentAuthorizationStatus.CAPTURED
+
+
+def test_public_payment_constructor_checks_amount() -> None:
+    created_at = datetime.now(UTC)
+    payment = PaymentAuthorization(
+        uuid.uuid4(),
+        idempotency_key="key",
+        amount=10,
+        payment_method_token="test",
+        status=PaymentAuthorizationStatus.AUTHORIZED,
+        created_at=created_at,
+    )
+    assert payment.amount == 10
+    assert payment.pull_events() == []
+
+    with pytest.raises(ValueError, match="amount"):
+        PaymentAuthorization(
+            payment.id,
+            idempotency_key="key",
+            amount=0,
+            payment_method_token="test",
+            status=payment.status,
+            created_at=created_at,
+        )
