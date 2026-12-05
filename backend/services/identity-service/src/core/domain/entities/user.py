@@ -1,5 +1,3 @@
-from typing import cast
-
 from kernel_domain import PRIVATE_MARKER
 from kernel_domain.entity import Entity
 from kernel_domain.result import Result
@@ -17,8 +15,6 @@ from core.domain.role import Role
 from core.domain.value_objects.email import Email
 from core.domain.value_objects.user_id import UserId
 
-_MISSING = object()
-
 
 class User(Entity[UserId]):
     """Агрегат учётной записи (ADR TD-01 Фаза 1). Не видит plaintext-пароль
@@ -26,16 +22,11 @@ class User(Entity[UserId]):
     от вызывающего слоя (`PasswordHasher`-порт). Стойкость исходного пароля
     проверяется раньше, доменным VO `RawPassword`, не здесь — `password_hash`
     как таковой не несёт признаков, по которым эту стойкость можно было бы
-    осмысленно перепроверить.
-
-    Конструктор вызывается только через `register()` (новый пользователь) или
-    `reconstitute()` (гидратация из БД) — маркер приватности проверяется
-    централизованно в `Entity.__init__`."""
+    осмысленно перепроверить."""
 
     def __init__(
         self,
-        marker: object = _MISSING,
-        id: UserId = cast("UserId", _MISSING),
+        id: UserId,
         *,
         email: Email,
         password_hash: str,
@@ -43,7 +34,9 @@ class User(Entity[UserId]):
         is_active: bool,
         is_deleted: bool = False,
     ) -> None:
-        super().__init__(marker, id=id)
+        super().__init__(PRIVATE_MARKER, id=id)
+        if is_active and is_deleted:
+            raise ValueError("deleted user cannot be active")
         self.email = email
         self.password_hash = password_hash
         self.role = role
@@ -53,7 +46,6 @@ class User(Entity[UserId]):
     @classmethod
     def register(cls, email: Email, password_hash: str) -> Result["User"]:
         user = cls(
-            PRIVATE_MARKER,
             UserId.new_id(),
             email=email,
             password_hash=password_hash,
@@ -75,7 +67,6 @@ class User(Entity[UserId]):
         is_deleted: bool = False,
     ) -> "User":
         return cls(
-            PRIVATE_MARKER,
             id,
             email=email,
             password_hash=password_hash,
