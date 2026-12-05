@@ -37,9 +37,25 @@ def test_ticket_id_direct_construction_raises_runtime_error() -> None:
         TicketId(uuid.uuid4())
 
 
-def test_ticket_direct_construction_raises_runtime_error() -> None:
-    with pytest.raises(RuntimeError):
-        Ticket(TicketId.new_id(), author_id=uuid.uuid4(), subject="Subject")
+def test_public_ticket_constructor_requires_messages_of_the_same_ticket() -> None:
+    source = _create()
+    (message,) = source.messages
+    ticket = Ticket(
+        source.id,
+        author_id=source.author_id,
+        subject=source.subject,
+        messages=[message],
+    )
+    assert ticket.pull_events() == []
+    assert ticket.created_at == message.created_at
+
+    with pytest.raises(ValueError, match="must belong to the ticket"):
+        Ticket(
+            TicketId.new_id(),
+            author_id=source.author_id,
+            subject=source.subject,
+            messages=[message],
+        )
 
 
 def test_ticket_creation_builds_open_ticket_and_first_message() -> None:
