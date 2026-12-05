@@ -1,6 +1,5 @@
 import uuid
 from datetime import datetime
-from typing import cast
 
 from kernel_domain import PRIVATE_MARKER
 from kernel_domain.entity import Entity
@@ -20,8 +19,6 @@ from core.domain.events.ticket_domain_event import (
 from core.domain.value_objects.ticket_id import TicketId
 
 USER_DELETED_MESSAGE = "[Пользователь удалён]"
-
-_MISSING = object()
 
 
 class TicketClosedError(ValueError):
@@ -63,34 +60,29 @@ class Ticket(Entity[TicketId]):
     (`add_message`, `change_status`, `edit_message`, `delete_message`,
     `anonymize_deleted_user`) не бросают исключений на бизнес-условиях,
     возвращают `Result`; трансляцию обратно в типизированные исключения
-    делает `TicketRepository` на границе с БД.
-
-    Конструктор вызывается только через `create()` (новый тикет) или
-    `reconstitute()` (гидратация из БД) — маркер приватности проверяется
-    централизованно в `Entity.__init__`."""
+    делает `TicketRepository` на границе с БД."""
 
     def __init__(
         self,
-        marker: object = _MISSING,
-        id: TicketId = cast("TicketId", _MISSING),
+        id: TicketId,
         *,
         author_id: uuid.UUID | None,
         subject: str,
         status: TicketStatus = TicketStatus.OPEN,
-        messages: list[TicketMessage] | None = None,
+        messages: list[TicketMessage],
         created_at: datetime | None = None,
     ) -> None:
-        super().__init__(marker, id=id)
+        super().__init__(PRIVATE_MARKER, id=id)
         self.author_id = author_id
         self.subject = subject
         self.status = status
-        self.messages = messages or []
+        self.messages = list(messages)
         if not self.messages:
             raise ValueError("ticket must have a first message")
         first = self.messages[0]
-        if first.ticket_id != self.id or (
-            self.author_id is not None and first.author_id != self.author_id
-        ):
+        if any(message.ticket_id != self.id for message in self.messages):
+            raise ValueError("all messages must belong to the ticket")
+        if self.author_id is not None and first.author_id != self.author_id:
             raise ValueError("first message must belong to the ticket author")
         self.created_at = created_at or first.created_at
 
@@ -122,7 +114,6 @@ class Ticket(Entity[TicketId]):
         )
         assert message.is_ok, "first_message already validated above"
         ticket = cls(
-            PRIVATE_MARKER,
             ticket_id,
             author_id=author_id,
             subject=subject_result.value,
@@ -144,7 +135,6 @@ class Ticket(Entity[TicketId]):
         created_at: datetime,
     ) -> "Ticket":
         return cls(
-            PRIVATE_MARKER,
             id,
             author_id=author_id,
             subject=subject,

@@ -19,13 +19,21 @@ def _message(**overrides: object) -> TicketMessage:
     return result.value
 
 
-def test_ticket_message_direct_construction_raises_runtime_error() -> None:
-    with pytest.raises(RuntimeError):
+def test_public_message_constructor_checks_body() -> None:
+    message = TicketMessage(
+        id=uuid.uuid4(),
+        ticket_id=TicketId.new_id(),
+        author_id=None,
+        body="Hello",
+    )
+    assert message.body == "Hello"
+
+    with pytest.raises(ValueError, match="message body"):
         TicketMessage(
             id=uuid.uuid4(),
-            ticket_id=TicketId.new_id(),
-            author_id=uuid.uuid4(),
-            body="Hello",
+            ticket_id=message.ticket_id,
+            author_id=None,
+            body=" ",
         )
 
 
