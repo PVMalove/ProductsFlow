@@ -105,3 +105,5 @@ API и фоновые процессы публикуют структуриро
 ## Лицензия
 
 [MIT](LICENSE)
+
+<!-- Documentation-only CI verification. -->
