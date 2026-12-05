@@ -14,7 +14,6 @@ from core.application.ports import (
     IdentityGateway,
 )
 from core.domain.unit_of_work import CatalogUnitOfWork
-from core.domain.value_objects.product_id import ProductId
 
 logger = logging.getLogger(__name__)
 
@@ -42,16 +41,9 @@ class DeleteProductCommandHandler:
 
     async def execute(self, command: DeleteProductCommand) -> Result[None]:
         async with self._uow:
-            product = await self._uow.products.get_by_id(
-                ProductId.create(command.product_id)
+            product = await self._authorizer.load_for_mutation(
+                self._uow.products, command.actor, command.product_id
             )
-            if product is None:
-                logger.warning(
-                    "Удаление товара отклонено: товар не найден product_id=%s",
-                    command.product_id,
-                )
-                raise ProductNotFoundError
-            await self._authorizer.require_owner_or_admin(command.actor, product)
             deleted = await self._uow.products.delete(product.id)
             if deleted is None:
                 raise ProductNotFoundError

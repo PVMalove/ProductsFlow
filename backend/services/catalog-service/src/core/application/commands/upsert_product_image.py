@@ -9,14 +9,12 @@ from kernel_domain.result import Result
 
 from contracts.product_image import ProductImageMutation
 from core.application.authorization import ProductAuthorizer
-from core.application.errors import ProductNotFoundError
 from core.application.ports import (
     Actor,
     IdentityGateway,
     ProductImageStorage,
 )
 from core.domain.unit_of_work import CatalogUnitOfWork
-from core.domain.value_objects.product_id import ProductId
 
 logger = logging.getLogger(__name__)
 
@@ -59,16 +57,9 @@ class UpsertProductImageCommandHandler:
         self, command: UpsertProductImageCommand
     ) -> Result[ProductImageMutation]:
         async with self._uow:
-            product = await self._uow.products.get_by_id(
-                ProductId.create(command.product_id)
+            product = await self._authorizer.load_for_mutation(
+                self._uow.products, command.actor, command.product_id
             )
-            if product is None:
-                logger.warning(
-                    "Загрузка изображения отклонена: товар не найден product_id=%s",
-                    command.product_id,
-                )
-                raise ProductNotFoundError
-            await self._authorizer.require_owner_or_admin(command.actor, product)
             existing = await self._uow.products.get_product_image(product.id)
             key = IMAGE_KEY_TEMPLATE.format(product_id=product.id.value)
 

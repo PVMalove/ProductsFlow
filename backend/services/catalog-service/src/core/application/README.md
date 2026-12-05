@@ -7,6 +7,7 @@
 - [`commands/create_product.py`](commands/create_product.py). Создание карточки и добор владельца на холодном кеше.
 - [`queries/search_products.py`](queries/search_products.py). Поиск, пагинация и сборка карточек.
 - [`queries/batch_checkout_quotes.py`](queries/batch_checkout_quotes.py). Текущая цена, видимость и доступность для checkout.
+- [`authorization.py`](authorization.py). Загрузка товара и проверка Owner/Admin для его мутаций.
 - [`owner_lifecycle.py`](owner_lifecycle.py). Контракт событий Identity и применение версии к поисковой проекции.
 - [`public_cards.py`](public_cards.py). Чтение и сборка публичного представления.
 
