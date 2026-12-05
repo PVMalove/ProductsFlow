@@ -1,7 +1,6 @@
 import uuid
 from collections.abc import Sequence
 from datetime import UTC, datetime
-from typing import cast
 
 from kernel_domain import PRIVATE_MARKER
 from kernel_domain.entity import Entity
@@ -26,24 +25,24 @@ class Cart(Entity[CartId]):
     (`UNIQUE(user_id)`, обеспечивается на уровне БД/репозитория, D3). Владеет
     своими `CartLine` — все мутации строк идут только через методы этого
     агрегата. Никаких доменных событий сегодня (архитектурный бриф D1) —
-    RabbitMQ/outbox-обвязка вне скоупа #369.
-
-    Конструктор вызывается только через `create()` (новая пустая корзина) или
-    `reconstitute()` (гидратация из БД)."""
+    RabbitMQ/outbox-обвязка вне скоупа #369."""
 
     def __init__(
         self,
-        marker: object = _MISSING,
-        id: CartId = cast("CartId", _MISSING),
+        id: CartId,
         *,
         user_id: uuid.UUID,
         lines: list[CartLine] | None = None,
         created_at: datetime | None = None,
         version: uuid.UUID | None = None,
     ) -> None:
-        super().__init__(marker, id=id)
+        super().__init__(PRIVATE_MARKER, id=id)
         self.user_id = user_id
-        self.lines = lines if lines is not None else []
+        self.lines = list(lines) if lines is not None else []
+        if any(not 0 < line.quantity <= _MAX_QUANTITY for line in self.lines):
+            raise ValueError("cart line quantity is outside the supported range")
+        if len({line.product_id for line in self.lines}) != len(self.lines):
+            raise ValueError("a cart may contain only one line per product")
         self.created_at = created_at or datetime.now(UTC)
         self.version = version or uuid.uuid4()
 
@@ -51,7 +50,7 @@ class Cart(Entity[CartId]):
     def create(cls, id: CartId, *, user_id: uuid.UUID) -> "Cart":
         # Без Result — создание пустой корзины не может провалиться по
         # бизнес-правилу (архитектурный бриф D3/domain design).
-        return cls(PRIVATE_MARKER, id, user_id=user_id)
+        return cls(id, user_id=user_id)
 
     @classmethod
     def reconstitute(
@@ -64,7 +63,6 @@ class Cart(Entity[CartId]):
         version: uuid.UUID,
     ) -> "Cart":
         return cls(
-            PRIVATE_MARKER,
             id,
             user_id=user_id,
             lines=lines,
