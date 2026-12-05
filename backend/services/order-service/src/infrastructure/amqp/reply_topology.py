@@ -3,6 +3,8 @@
 from aio_pika.abc import AbstractChannel, AbstractQueue
 from kernel_platform.topology import declare_topology
 
+CUSTOMER_DELETED_EVENT_TYPE = "user.deleted.v1"
+
 RESERVED_EVENT_TYPE = "inventory.reserved.v1"
 RELEASED_EVENT_TYPE = "inventory.released.v1"
 ALLOCATED_EVENT_TYPE = "inventory.allocated.v1"
@@ -42,3 +44,12 @@ async def declare_order_reply_queues(
         routing_keys=PAYMENT_EVENT_TYPES,
     )
     return inventory, payment
+
+
+async def declare_customer_deletion_queue(channel: AbstractChannel) -> AbstractQueue:
+    return await declare_topology(
+        channel,
+        service_name="order",
+        queue_name="order.customer-events",
+        routing_keys=(CUSTOMER_DELETED_EVENT_TYPE,),
+    )

@@ -80,6 +80,10 @@ class OrderErrors:
         )
 
     @staticmethod
+    def checkout_customer_deleted() -> Error:
+        return Error.forbidden("checkout_customer_deleted", "Аккаунт удалён")
+
+    @staticmethod
     def order_not_found() -> Error:
         """`order_id` не существует вовсе (issue #377, D5)."""
         return Error.not_found("order_not_found", "Заказ не найден")

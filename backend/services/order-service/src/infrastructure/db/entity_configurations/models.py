@@ -10,6 +10,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     Text,
     UniqueConstraint,
     column,
@@ -87,6 +88,10 @@ class OrderModel(Base):
 
     __tablename__ = "orders"
     __table_args__ = (
+        CheckConstraint(
+            "(customer_id IS NULL) = (anonymized_at IS NOT NULL)",
+            name="ck_orders_customer_anonymized",
+        ),
         Index(
             "ix_orders_saga_deadline_at",
             "saga_deadline_at",
@@ -95,9 +100,10 @@ class OrderModel(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
-    user_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), nullable=False, index=True
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        "customer_id", UUID(as_uuid=True), nullable=True, index=True
     )
+    anonymized_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     status: Mapped[str] = mapped_column(Text, nullable=False)
     saga_step: Mapped[str] = mapped_column(Text, nullable=False)
     saga_deadline_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -111,6 +117,12 @@ class OrderModel(Base):
     payment_authorization_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), nullable=True
     )
+
+
+class DeletedCustomerModel(Base):
+    __tablename__ = "deleted_customers"
+
+    customer_key: Mapped[bytes] = mapped_column(LargeBinary(32), primary_key=True)
 
 
 class OrderLineModel(Base):

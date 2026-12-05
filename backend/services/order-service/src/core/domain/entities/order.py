@@ -145,7 +145,7 @@ class Order(Entity[uuid.UUID]):
         self,
         id: uuid.UUID,
         *,
-        user_id: uuid.UUID,
+        user_id: uuid.UUID | None,
         status: OrderStatus,
         saga_step: OrderSagaStep,
         lines: list[OrderLine],
@@ -153,13 +153,19 @@ class Order(Entity[uuid.UUID]):
         created_at: datetime,
         payment_authorization_id: uuid.UUID | None,
         payment_method_token: str | None = None,
+        anonymized_at: datetime | None = None,
     ) -> None:
         super().__init__(id)
         if any(line.quantity <= 0 or line.unit_price_kopecks < 0 for line in lines):
             raise ValueError(
                 "order line requires a positive quantity and non-negative price"
             )
+        if (user_id is None) != (anonymized_at is not None):
+            raise ValueError(
+                "order requires either a customer or its anonymization date"
+            )
         self.user_id = user_id
+        self.anonymized_at = anonymized_at
         self._status = status
         self._saga_step = saga_step
         self._lines = tuple(lines)
@@ -215,7 +221,7 @@ class Order(Entity[uuid.UUID]):
         cls,
         id: uuid.UUID,
         *,
-        user_id: uuid.UUID,
+        user_id: uuid.UUID | None,
         status: OrderStatus,
         saga_step: OrderSagaStep,
         lines: list[OrderLine],
@@ -223,6 +229,7 @@ class Order(Entity[uuid.UUID]):
         created_at: datetime,
         payment_authorization_id: uuid.UUID | None = None,
         payment_method_token: str | None = None,
+        anonymized_at: datetime | None = None,
     ) -> "Order":
         return cls(
             id,
@@ -234,6 +241,7 @@ class Order(Entity[uuid.UUID]):
             created_at=created_at,
             payment_authorization_id=payment_authorization_id,
             payment_method_token=payment_method_token,
+            anonymized_at=anonymized_at,
         )
 
     def authorization_amount_kopecks(self) -> int:
@@ -413,6 +421,16 @@ class Order(Entity[uuid.UUID]):
         if self._saga_step is not OrderSagaStep.AWAITING_RESERVATION:
             self._saga_step = OrderSagaStep.COMPENSATING
         return True
+
+    def anonymize(self, *, at: datetime) -> bool:
+        """Удаляет связь с покупателем и возвращает признак отмены до capture."""
+        if self.user_id is None:
+            return False
+        cancelled = self.cancel()
+        self.user_id = None
+        self.anonymized_at = at
+        self.payment_method_token = None
+        return cancelled
 
     def time_out_before_capture(self) -> bool:
         """Завершает ожидание до списания и сохраняет путь для поздних ответов."""

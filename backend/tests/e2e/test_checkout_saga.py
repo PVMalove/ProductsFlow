@@ -138,3 +138,69 @@ async def test_confirmed_checkout_recovers_failed_payment_result(
         recovery_url, headers={**admin, "Idempotency-Key": idempotency_key}
     )
     assert foreign.status_code == 404
+
+
+async def test_catalog_lifecycle_and_customer_deletion_preserve_anonymous_order(
+    gateway_client: httpx.AsyncClient,
+) -> None:
+    buyer, admin = await _seed_cart(gateway_client)
+    placed = await gateway_client.post(
+        "/api/v1/checkout", headers={**buyer, "Idempotency-Key": uuid.uuid4().hex}
+    )
+    assert placed.status_code == 201, placed.text
+    order = placed.json()["data"]
+    order_url = f"/api/v1/orders/{order['id']}"
+    product_url = f"/api/v1/products/{order['lines'][0]['product_id']}"
+    deactivated = await gateway_client.patch(f"{product_url}/deactivate", headers=admin)
+    assert deactivated.status_code == 200, deactivated.text
+
+    async with asyncio.timeout(35):
+        while True:
+            response = await gateway_client.get(order_url, headers=buyer)
+            assert response.status_code == 200, response.text
+            snapshot = response.json()["data"]
+            if snapshot["status"] == "completed":
+                break
+            assert snapshot["status"] == "pending", snapshot
+            await asyncio.sleep(0.4)
+    assert snapshot["lines"] == order["lines"]
+    assert (await gateway_client.get(order_url, headers=admin)).status_code == 404
+
+    token = await register_and_login(
+        gateway_client, email=f"lifecycle-{uuid.uuid4().hex}@example.test"
+    )
+    another = {"Authorization": f"Bearer {token}"}
+    added = await gateway_client.post(
+        "/api/v1/cart/lines",
+        headers=another,
+        json={"product_id": order["lines"][0]["product_id"], "quantity": 1},
+    )
+    assert added.status_code == 201, added.text
+    for resource_deleted in (False, True):
+        if resource_deleted:
+            removed = await gateway_client.delete(product_url, headers=admin)
+            assert removed.status_code == 200, removed.text
+        refused = await gateway_client.post(
+            "/api/v1/checkout", headers={**another, "Idempotency-Key": uuid.uuid4().hex}
+        )
+        assert refused.status_code == 503, refused.text
+        assert refused.json()["error"]["code"] == "CATALOG_UNAVAILABLE"
+
+    deleted = await gateway_client.delete("/api/v1/users/me", headers=buyer)
+    assert deleted.status_code == 200, deleted.text
+    async with asyncio.timeout(35):
+        while True:
+            response = await gateway_client.get(order_url, headers=admin)
+            if response.status_code == 200:
+                break
+            assert response.status_code == 404, response.text
+            await asyncio.sleep(0.4)
+
+    anonymized = response.json()["data"]
+    assert set(anonymized) == {"id", "status", "failure_reason", "lines", "created_at"}
+    assert anonymized == snapshot
+    assert (await gateway_client.get(order_url, headers=buyer)).status_code in {
+        401,
+        403,
+    }
+    assert (await gateway_client.get(order_url, headers=another)).status_code == 404

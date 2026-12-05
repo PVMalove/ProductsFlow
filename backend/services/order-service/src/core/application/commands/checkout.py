@@ -58,6 +58,8 @@ class CheckoutCommandHandler:
 
     async def execute(self, command: CheckoutCommand) -> Result[OrderView]:
         async with self._uow:
+            if not await self._uow.customers.allow_checkout(command.actor.id):
+                return Result[OrderView].fail(OrderErrors.checkout_customer_deleted())
             cart = await self._uow.carts.get_locked_for_user(command.actor.id)
             if cart is None or not cart.lines:
                 logger.warning(

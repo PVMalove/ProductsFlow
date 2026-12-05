@@ -19,6 +19,7 @@ from alembic.operations import Operations
 from kernel_platform.outbox.listener import OutboxListener, to_asyncpg_dsn
 from kernel_platform.outbox.models import OutboxMessage
 from sqlalchemy import Connection, delete, insert, inspect, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from testcontainers.community.postgres import PostgresContainer
 
@@ -60,6 +61,9 @@ _PAYMENT_METHOD_REVISION = run_path(
     str(_VERSIONS_DIR / "240412c5d0e1_checkout_payment_method.py")
 )
 _KAFKA_REVISION = run_path(str(_VERSIONS_DIR / "fe1ccf225460_kafka_delivery.py"))
+_CUSTOMER_ANONYMIZATION_REVISION = run_path(
+    str(_VERSIONS_DIR / "b3c6a3488a70_customer_anonymization.py")
+)
 _TABLES = ("cart_lines", "carts")
 _CHECKOUT_TABLES = (
     "orders",
@@ -71,6 +75,7 @@ _CHECKOUT_TABLES = (
 _SAGA_TRANSITIONS_TABLES = ("order_saga_transitions",)
 _DOMAIN_OUTBOX_TABLES = ("order_kafka_delivery", "outbox_messages", "inbox_messages")
 _ALL_TABLES = (
+    "deleted_customers",
     *_DOMAIN_OUTBOX_TABLES,
     *_SAGA_TRANSITIONS_TABLES,
     *_CHECKOUT_TABLES,
@@ -147,12 +152,16 @@ async def test_alembic_upgrade_to_head_matches_orm_metadata_and_downgrade_revert
             without_history = uuid.uuid4()
             completed = uuid.uuid4()
             orders = _models.OrderModel.__table__
+            customer_id = uuid.uuid4()
             await connection.execute(
-                insert(_models.OrderModel),
+                text(
+                    "INSERT INTO orders (id, user_id, status, saga_step, created_at) "
+                    "VALUES (:id, :user_id, :status, :saga_step, :created_at)"
+                ),
                 [
                     {
                         "id": order_id,
-                        "user_id": uuid.uuid4(),
+                        "user_id": customer_id,
                         "status": status,
                         "saga_step": step,
                         "created_at": created_at,
@@ -282,9 +291,36 @@ async def test_alembic_upgrade_to_head_matches_orm_metadata_and_downgrade_revert
                 select(OrderKafkaDeliveryModel.outbox_id)
             )
             assert set(queued_ids) == {existing_message_id, new_message_id}
+            await connection.run_sync(
+                lambda conn: _run(_CUSTOMER_ANONYMIZATION_REVISION, conn, "upgrade")
+            )
+            customers = await connection.scalars(select(orders.c.customer_id))
+            assert customers.all() == [customer_id] * 3
+            assert all(
+                value is None
+                for value in await connection.scalars(select(orders.c.anonymized_at))
+            )
             diffs = await connection.run_sync(_diff_against_orm_metadata)
             assert diffs == []
 
+            async with connection.begin_nested() as rollback_probe:
+                await connection.execute(
+                    text(
+                        "UPDATE orders SET customer_id = NULL, anonymized_at = :at "
+                        "WHERE id = :id"
+                    ),
+                    {"at": created_at, "id": completed},
+                )
+                with pytest.raises(IntegrityError):
+                    await connection.run_sync(
+                        lambda conn: _run(
+                            _CUSTOMER_ANONYMIZATION_REVISION, conn, "downgrade"
+                        )
+                    )
+                await rollback_probe.rollback()
+            await connection.run_sync(
+                lambda conn: _run(_CUSTOMER_ANONYMIZATION_REVISION, conn, "downgrade")
+            )
             await connection.run_sync(
                 lambda conn: _run(_KAFKA_REVISION, conn, "downgrade")
             )
