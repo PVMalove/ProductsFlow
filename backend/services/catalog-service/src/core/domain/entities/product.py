@@ -1,6 +1,6 @@
 import uuid
 from datetime import UTC, datetime
-from typing import TypedDict, cast
+from typing import TypedDict
 
 from kernel_domain import PRIVATE_MARKER
 from kernel_domain.entity import Entity
@@ -21,8 +21,6 @@ NAME_MIN_LENGTH = 3
 NAME_MAX_LENGTH = 100
 CATEGORY_MIN_LENGTH = 3
 CATEGORY_MAX_LENGTH = 100
-
-_MISSING = object()
 
 
 class _SnapshotEventFields(TypedDict):
@@ -55,16 +53,11 @@ def _validate(*, name: str, category: str, price: float) -> Error | None:
 class Product(Entity[ProductId]):
     """Агрегат Товара (issue #148, ADR 0011). `user_id` — идентификатор
     Владельца из identity-service (`UserId`, GUID); больше не FK в БД catalog
-    (Владелец резолвится через `OwnerReadModel`, TD §4.2).
-
-    Конструктор вызывается только через `create()` (новый товар) или
-    `reconstitute()` (гидратация из БД) — маркер приватности проверяется
-    централизованно в `Entity.__init__`."""
+    (Владелец резолвится через `OwnerReadModel`, TD §4.2)."""
 
     def __init__(
         self,
-        marker: object = _MISSING,
-        id: ProductId = cast("ProductId", _MISSING),
+        id: ProductId,
         *,
         name: str,
         description: str,
@@ -73,9 +66,11 @@ class Product(Entity[ProductId]):
         user_id: uuid.UUID,
         is_active: bool,
         search_revision: int = 1,
-        created_at: datetime = cast("datetime", _MISSING),
+        created_at: datetime | None = None,
     ) -> None:
-        super().__init__(marker, id=id)
+        super().__init__(PRIVATE_MARKER, id=id)
+        if price < 0:
+            raise ValueError("product price must be non-negative")
         self.name = name
         self.description = description
         self.price = price
@@ -83,7 +78,11 @@ class Product(Entity[ProductId]):
         self.user_id = user_id
         self.is_active = is_active
         self.search_revision = search_revision
-        self.created_at = created_at
+        self.created_at = (
+            created_at
+            if created_at is not None
+            else datetime.now(UTC).replace(tzinfo=None)
+        )
 
     @classmethod
     def create(
@@ -101,7 +100,6 @@ class Product(Entity[ProductId]):
             return Result[Product].fail(error)
 
         product = cls(
-            PRIVATE_MARKER,
             id,
             name=name,
             description=description,
@@ -109,8 +107,6 @@ class Product(Entity[ProductId]):
             category=category,
             user_id=user_id,
             is_active=True,
-            search_revision=1,
-            created_at=datetime.now(UTC).replace(tzinfo=None),
         )
         product.add_domain_event(
             ProductCreated(
@@ -134,7 +130,6 @@ class Product(Entity[ProductId]):
         created_at: datetime,
     ) -> "Product":
         return cls(
-            PRIVATE_MARKER,
             id,
             name=name,
             description=description,
