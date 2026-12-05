@@ -14,7 +14,6 @@ import jwt
 from kernel_platform.grpc_contracts import catalog_quote_pb2 as messages
 from kernel_platform.grpc_contracts import catalog_quote_pb2_grpc as services
 from kernel_platform.grpc_contracts import catalog_read_pb2_grpc
-from kernel_platform.security.identity_client import IdentityClient
 from kernel_platform.security.keycloak_access import (
     InvalidAccessToken,
     KeycloakAccessVerifier,
@@ -34,12 +33,10 @@ from core.application.queries.batch_checkout_quotes import (
     CheckoutQuoteItem,
     InvalidCheckoutQuoteBatch,
 )
+from core.container import Container, build_container, resolve, resources
 from hosts.grpc_read import CatalogReadService
-from infrastructure.db.engine import build_engine
 from infrastructure.db.product_repository import ProductRepository
-from infrastructure.search.opensearch import OpenSearchProductSearch
 from infrastructure.settings import settings
-from infrastructure.storage import get_storage
 
 
 class TokenVerifier(Protocol):
@@ -196,15 +193,19 @@ def _delegated_verifier(http: httpx.AsyncClient) -> KeycloakAccessVerifier | Non
     )
 
 
-async def main() -> None:
-    engine = build_engine(settings.catalog_database_url)
-    sessions = async_sessionmaker(engine, expire_on_commit=False)
-    try:
-        async with AsyncExitStack() as resources:
-            http = await resources.enter_async_context(
-                httpx.AsyncClient(base_url=settings.catalog_identity_base_url)
-            )
-            identity = IdentityClient(http)
+async def main(container: Container | None = None) -> None:
+    graph = container if container is not None else build_container(settings)
+    async with resources(
+        graph.engine,
+        graph.sessionmaker,
+        graph.identity_http,
+        graph.identity,
+        graph.open_search,
+    ):
+        async with AsyncExitStack() as contexts:
+            sessions = await resolve(graph.sessionmaker)
+            http = await resolve(graph.identity_http)
+            identity = await resolve(graph.identity)
             await identity.preload()
             server = grpc.aio.server(
                 options=(("grpc.max_receive_message_length", 256 * 1024),)
@@ -218,16 +219,12 @@ async def main() -> None:
                 ),
                 server,
             )
-            search = OpenSearchProductSearch(
-                base_url=settings.catalog_opensearch_url,
-                index_name=settings.catalog_search_index_name,
-            )
-            resources.push_async_callback(search.close)
+            search = await resolve(graph.open_search)
             token_file = settings.catalog_grpc_read_token_file
             token = Path(token_file).read_text().strip() if token_file else ""
             if token:
-                signer = await resources.enter_async_context(
-                    get_storage().image_url_signer()
+                signer = await contexts.enter_async_context(
+                    (await resolve(graph.storage)).image_url_signer()
                 )
                 catalog_read_pb2_grpc.add_CatalogReadServiceServicer_to_server(
                     CatalogReadService(
@@ -245,8 +242,6 @@ async def main() -> None:
                 await server.wait_for_termination()
             finally:
                 await server.stop(grace=5)
-    finally:
-        await engine.dispose()
 
 
 if __name__ == "__main__":

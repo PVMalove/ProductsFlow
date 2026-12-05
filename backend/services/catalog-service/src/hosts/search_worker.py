@@ -3,15 +3,13 @@ import json
 import logging
 import uuid
 from collections.abc import Awaitable, Callable
-from contextlib import AsyncExitStack, suppress
+from contextlib import suppress
 from datetime import UTC, datetime
 
-import aio_pika
 from aio_pika.abc import AbstractIncomingMessage
 from kernel_platform.consumer import consume
 from observability.tracing import configure_tracing
 from prometheus_client import start_http_server
-from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from core.application.owner_lifecycle import (
     SEARCH_OWNER_EVENT_TYPES,
@@ -26,14 +24,13 @@ from core.application.search_snapshot import (
     ProductSearchSnapshot,
     ProductSearchTombstone,
 )
-from infrastructure.db.engine import build_engine
+from core.container import Container, build_container, resolve, resources
 from infrastructure.db.search_owner_state import SqlOwnerSearchStateStore
 from infrastructure.metrics.search_metrics import (
     SEARCH_INDEXING_LAG,
     PendingEventTracker,
     poll_dlq_depth,
 )
-from infrastructure.search.opensearch import OpenSearchProductSearch
 from infrastructure.search.topology import (
     SEARCH_EVENTS_QUEUE_NAME,
     declare_search_events_queue,
@@ -256,34 +253,29 @@ def build_search_event_handler(
     return _handler
 
 
-async def main() -> None:
+async def main(container: Container | None = None) -> None:
     """Runs the dedicated Catalog Product-to-OpenSearch projection worker."""
     configure_tracing("catalog-search-worker")
-    engine = build_engine(settings.catalog_database_url)
-    async with AsyncExitStack() as resources:
-        resources.push_async_callback(engine.dispose)
-        session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    graph = container if container is not None else build_container(settings)
+    async with resources(
+        graph.engine, graph.sessionmaker, graph.open_search, graph.rabbitmq
+    ):
+        session_factory = await resolve(graph.sessionmaker)
         owner_states = SqlOwnerSearchStateStore(session_factory)
-        indexer = OpenSearchProductSearch(
-            base_url=settings.catalog_opensearch_url,
-            index_name=settings.catalog_search_index_name,
-        )
-        resources.push_async_callback(indexer.close)
-        connection = await resources.enter_async_context(
-            await aio_pika.connect_robust(settings.catalog_amqp_url)
-        )
+        indexer = await resolve(graph.open_search)
+        connection = await resolve(graph.rabbitmq)
         tracker = PendingEventTracker()
         metrics_server, _ = start_http_server(
-            settings.catalog_search_worker_metrics_port
+            graph.config.catalog_search_worker_metrics_port()
         )
         try:
             dlq_poll_task = asyncio.create_task(
                 poll_dlq_depth(
-                    management_url=settings.catalog_rabbitmq_management_url,
-                    username=settings.catalog_rabbitmq_management_user,
-                    password=settings.catalog_rabbitmq_management_password,
+                    management_url=graph.config.catalog_rabbitmq_management_url(),
+                    username=graph.config.catalog_rabbitmq_management_user(),
+                    password=graph.config.catalog_rabbitmq_management_password(),
                     queue_name=SEARCH_EVENTS_QUEUE_NAME,
-                    interval_seconds=settings.catalog_search_dlq_poll_interval_seconds,
+                    interval_seconds=graph.config.catalog_search_dlq_poll_interval_seconds(),
                 )
             )
             try:

@@ -6,14 +6,11 @@ import time
 import uuid
 from pathlib import Path
 
-import httpx
 from alembic import command
 from alembic.config import Config
 from kernel_platform.security import ActorRole
-from kernel_platform.security.identity_client import IdentityClient
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import (
-    AsyncEngine,
     AsyncSession,
     async_sessionmaker,
 )
@@ -31,14 +28,12 @@ from core.application.ports import (
     ProductImageStorage,
 )
 from core.application.product_image_lifecycle import ProductImageLifecycle
+from core.container import Container, build_container, resolve, resources
 from hosts.seed_factories import generate_products
-from infrastructure.db.engine import build_engine
 from infrastructure.db.entity_configurations.models import ProductModel
 from infrastructure.db.owner_read_model import SqlOwnerReadModel
 from infrastructure.db.unit_of_work import SqlCatalogUnitOfWork
-from infrastructure.identity_gateway import IdentityGatewayAdapter
 from infrastructure.settings import settings
-from infrastructure.storage import ensure_minio_bucket, get_storage
 
 logger = logging.getLogger(__name__)
 
@@ -137,7 +132,7 @@ async def _seed_products(
 
 
 async def seed_catalog_demo_data(
-    engine: AsyncEngine,
+    session_factory: async_sessionmaker[AsyncSession],
     *,
     identity: IdentityGateway,
     image_storage: ProductImageStorage,
@@ -147,7 +142,6 @@ async def seed_catalog_demo_data(
         ADMIN_DISCOVERY_POLL_INTERVAL_SECONDS
     ),
 ) -> None:
-    session_factory = async_sessionmaker(engine, expire_on_commit=False)
     async with session_factory() as session:
         admin_user_id = await wait_for_admin_user_id(
             SqlOwnerReadModel(session),
@@ -163,26 +157,26 @@ async def seed_catalog_demo_data(
         )
 
 
-async def bootstrap_storage_and_demo() -> None:
-    await ensure_minio_bucket()
+async def bootstrap_storage_and_demo(container: Container | None = None) -> None:
+    graph = container if container is not None else build_container(settings)
+    storage = await resolve(graph.storage)
+    bucket_name = graph.config.minio_bucket_name_product()
+    await storage.ensure_bucket_exists(bucket_name)
 
     if os.environ.get("SKIP_SEED") == "true":
         logger.info("catalog-bootstrap: seed skipped due to SKIP_SEED=true")
         return
 
-    engine = build_engine(settings.catalog_database_url)
-    http_client = httpx.AsyncClient(base_url=settings.catalog_identity_base_url)
-    identity = IdentityGatewayAdapter(IdentityClient(http_client))
-    try:
+    async with resources(
+        graph.engine, graph.sessionmaker, graph.identity_http, graph.identity
+    ):
+        identity = await resolve(graph.identity_gateway)
         await seed_catalog_demo_data(
-            engine,
+            await resolve(graph.sessionmaker),
             identity=identity,
-            image_storage=get_storage(),
-            bucket_name=settings.minio_bucket_name_product,
+            image_storage=storage,
+            bucket_name=bucket_name,
         )
-    finally:
-        await http_client.aclose()
-        await engine.dispose()
 
 
 def main() -> None:

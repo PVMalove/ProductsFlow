@@ -1,12 +1,19 @@
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Annotated
 
 import httpx
-from fastapi import Depends, HTTPException, Request, status
+from dependency_injector.wiring import Provide, inject
+from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from kernel_platform.security import ActorRole
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.application.errors import ProductAccessDeniedError
+from core.application.ports import Actor
+from core.container import Container
+from infrastructure.db.owner_read_model import get_owner_read_model
 from infrastructure.identity_gateway import IdentityGateway
 
 # `auto_error=False`: без заголовка — `None`, а не 401 — ADR 0008 требует
@@ -37,14 +44,6 @@ class AuthContext:
     user_id: uuid.UUID
 
 
-def get_identity_gateway(request: Request) -> IdentityGateway:
-    gateway: IdentityGateway = request.app.state.identity_gateway
-    return gateway
-
-
-IdentityGatewayDI = Annotated[IdentityGateway, Depends(get_identity_gateway)]
-
-
 async def _authenticate(
     credentials: HTTPAuthorizationCredentials, identity: IdentityGateway
 ) -> AuthContext:
@@ -64,30 +63,53 @@ async def _authenticate(
     return AuthContext(token=token, user_id=user_id)
 
 
-async def get_optional_auth(
-    credentials: Annotated[
-        HTTPAuthorizationCredentials | None, Depends(_bearer_scheme)
-    ],
-    identity: IdentityGatewayDI,
-) -> AuthContext | None:
-    if credentials is None:
-        return None
-    return await _authenticate(credentials, identity)
+@dataclass(frozen=True)
+class AuthDependencies:
+    optional: Callable[..., Awaitable[AuthContext | None]]
+    required: Callable[..., Awaitable[AuthContext]]
+    writable: Callable[..., Awaitable[AuthContext]]
 
 
-async def get_required_auth(
-    credentials: Annotated[
-        HTTPAuthorizationCredentials | None, Depends(_bearer_scheme)
-    ],
-    identity: IdentityGatewayDI,
-) -> AuthContext:
-    if credentials is None:
-        raise _AUTH_REQUIRED
-    return await _authenticate(credentials, identity)
+def build_auth() -> AuthDependencies:
+    @inject
+    async def get_optional_auth(
+        credentials: Annotated[
+            HTTPAuthorizationCredentials | None, Depends(_bearer_scheme)
+        ],
+        identity: Annotated[IdentityGateway, Depends(Provide[Container.identity])],
+    ) -> AuthContext | None:
+        if credentials is None:
+            return None
+        return await _authenticate(credentials, identity)
+
+    @inject
+    async def get_required_auth(
+        credentials: Annotated[
+            HTTPAuthorizationCredentials | None, Depends(_bearer_scheme)
+        ],
+        identity: Annotated[IdentityGateway, Depends(Provide[Container.identity])],
+    ) -> AuthContext:
+        if credentials is None:
+            raise _AUTH_REQUIRED
+        return await _authenticate(credentials, identity)
+
+    @inject
+    async def require_writable_actor(
+        auth: Annotated[AuthContext, Depends(get_required_auth)],
+        session: Annotated[AsyncSession, Depends(Provide[Container.request_session])],
+    ) -> AuthContext:
+        owner = await get_owner_read_model(session, auth.user_id, for_write=True)
+        if owner is not None and not owner.is_active:
+            raise ProductAccessDeniedError
+        return auth
+
+    return AuthDependencies(
+        get_optional_auth, get_required_auth, require_writable_actor
+    )
 
 
-OptionalAuth = Annotated[AuthContext | None, Depends(get_optional_auth)]
-RequiredAuth = Annotated[AuthContext, Depends(get_required_auth)]
+def to_actor(auth: AuthContext) -> Actor:
+    return Actor(user_id=auth.user_id, token=auth.token)
 
 
 async def is_admin(auth: AuthContext | None, identity: IdentityGateway) -> bool:
