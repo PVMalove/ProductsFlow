@@ -17,14 +17,11 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum, StrEnum
-from typing import cast
 
 from kernel_domain import PRIVATE_MARKER
 from kernel_domain.entity import Entity
 
 from core.domain.events.order_domain_event import OrderCompleted, SoldOrderItem
-
-_MISSING = object()
 
 
 class OrderStatus(Enum):
@@ -147,8 +144,7 @@ class OrderLine:
 class Order(Entity[uuid.UUID]):
     def __init__(
         self,
-        marker: object = _MISSING,
-        id: uuid.UUID = cast("uuid.UUID", _MISSING),
+        id: uuid.UUID,
         *,
         user_id: uuid.UUID,
         status: OrderStatus,
@@ -159,7 +155,11 @@ class Order(Entity[uuid.UUID]):
         payment_authorization_id: uuid.UUID | None,
         payment_method_token: str | None = None,
     ) -> None:
-        super().__init__(marker, id=id)
+        super().__init__(PRIVATE_MARKER, id=id)
+        if any(line.quantity <= 0 or line.unit_price_kopecks < 0 for line in lines):
+            raise ValueError(
+                "order line requires a positive quantity and non-negative price"
+            )
         self.user_id = user_id
         self._status = status
         self._saga_step = saga_step
@@ -200,7 +200,6 @@ class Order(Entity[uuid.UUID]):
         payment_method_token: str | None = None,
     ) -> "Order":
         return cls(
-            PRIVATE_MARKER,
             id,
             user_id=user_id,
             status=OrderStatus.PENDING,
@@ -227,7 +226,6 @@ class Order(Entity[uuid.UUID]):
         payment_method_token: str | None = None,
     ) -> "Order":
         return cls(
-            PRIVATE_MARKER,
             id,
             user_id=user_id,
             status=status,

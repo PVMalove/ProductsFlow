@@ -911,3 +911,31 @@ def test_apply_reservation_release_outcome(
     assert outcome is expected
     assert order.status is status_after
     assert order.saga_step is saga_step_after
+
+
+def test_public_order_constructor_validates_line_snapshot() -> None:
+    line = OrderLine(uuid.uuid4(), uuid.uuid4(), 2, 10)
+    order = Order(
+        uuid.uuid4(),
+        user_id=uuid.uuid4(),
+        status=OrderStatus.PENDING,
+        saga_step=OrderSagaStep.AWAITING_RESERVATION,
+        lines=[line],
+        failure_reason=None,
+        created_at=datetime.now(UTC),
+        payment_authorization_id=None,
+    )
+    assert order.lines == (line,)
+    assert order.pull_events() == []
+
+    with pytest.raises(ValueError, match="order line"):
+        Order(
+            order.id,
+            user_id=order.user_id,
+            status=order.status,
+            saga_step=order.saga_step,
+            lines=[OrderLine(line.id, line.product_id, 0, 10)],
+            failure_reason=None,
+            created_at=order.created_at,
+            payment_authorization_id=None,
+        )
