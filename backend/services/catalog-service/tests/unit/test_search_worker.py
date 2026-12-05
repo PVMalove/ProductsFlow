@@ -1,6 +1,8 @@
 import asyncio
 import json
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import cast
 
@@ -73,14 +75,16 @@ class FakeOwnerSearchStateStore:
     async def get(self, user_id: uuid.UUID) -> OwnerSearchState | None:
         return self._states.get(user_id)
 
-    async def upsert(self, state: OwnerSearchState) -> bool:
+    @asynccontextmanager
+    async def apply(self, state: OwnerSearchState) -> AsyncIterator[bool]:
         existing = self._states.get(state.user_id)
         if existing is not None and existing.last_applied_outbox_id >= (
             state.last_applied_outbox_id
         ):
-            return False
+            yield False
+            return
+        yield True
         self._states[state.user_id] = state
-        return True
 
 
 def _product_message(
@@ -148,9 +152,10 @@ async def test_worker_indexes_a_complete_v2_product_snapshot() -> None:
     owner_id = uuid.uuid4()
     indexer = RecordingIndexer()
     owner_states = FakeOwnerSearchStateStore()
-    await owner_states.upsert(
+    async with owner_states.apply(
         OwnerSearchState(user_id=owner_id, is_active=True, last_applied_outbox_id=1)
-    )
+    ) as applied:
+        assert applied
 
     await handle_product_event(
         _product_message(
@@ -225,9 +230,10 @@ async def test_product_event_always_derives_owner_flag_from_local_state_not_even
     owner_id = uuid.uuid4()
     indexer = RecordingIndexer()
     owner_states = FakeOwnerSearchStateStore()
-    await owner_states.upsert(
+    async with owner_states.apply(
         OwnerSearchState(user_id=owner_id, is_active=False, last_applied_outbox_id=9)
-    )
+    ) as applied:
+        assert applied
 
     await handle_product_event(
         _product_message(

@@ -1,6 +1,9 @@
 """RabbitMQ boundary tests for the search projection worker."""
 
 import asyncio
+import json
+from unittest.mock import AsyncMock, call
+from uuid import uuid4
 
 import aio_pika
 import pytest
@@ -9,7 +12,11 @@ from aio_pika.abc import AbstractChannel, AbstractIncomingMessage
 from kernel_platform.consumer import consume
 from kernel_platform.outbox.settings import EVENTS_EXCHANGE_NAME
 from kernel_platform.topology import DLX_EXCHANGE_NAME, RETRY_STAGE_TTL_MS
+from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
+from core.application.ports import OwnerSearchState, ProductSearchIndexer
+from hosts.search_worker import handle_search_event
+from infrastructure.db.search_owner_state import SqlOwnerSearchStateStore
 from infrastructure.search.topology import (
     SEARCH_EVENTS_QUEUE_NAME,
     declare_search_events_queue,
@@ -98,3 +105,43 @@ async def test_poison_search_message_reaches_dlq_without_blocking_next_message(
             raise AssertionError("poison message did not reach the DLQ")
     finally:
         await queue.cancel(consumer_tag)
+
+
+async def test_search_routes_identity_lifecycle_and_applies_only_accepted_versions(
+    channel: AbstractChannel, db_engine: AsyncEngine
+) -> None:
+    queue = await declare_search_events_queue(
+        channel, queue_name="catalog.test-owner-search"
+    )
+    await queue.purge()
+    exchange = await channel.get_exchange(EVENTS_EXCHANGE_NAME)
+    store = SqlOwnerSearchStateStore(async_sessionmaker(db_engine))
+    indexer = AsyncMock(spec=ProductSearchIndexer)
+    user_id = uuid4()
+
+    for version, event_type, fields in (
+        (10, "user.registered.v1", {"is_active": False}),
+        (12, "user.activated.v1", {}),
+        (12, "user.activated.v1", {}),
+        (11, "user.deactivated.v1", {}),
+        (13, "user.deleted.v1", {}),
+    ):
+        await exchange.publish(
+            aio_pika.Message(
+                body=json.dumps({"user_id": str(user_id), **fields}).encode(),
+                type=event_type,
+                message_id=str(version),
+            ),
+            routing_key=event_type,
+        )
+        incoming = await queue.get(fail=True)
+        async with incoming.process():
+            await handle_search_event(incoming, indexer, store)
+
+    state = await store.get(user_id)
+    assert state == OwnerSearchState(user_id, False, 13)
+    assert indexer.set_owner_active.await_args_list == [
+        call(user_id, is_active=False),
+        call(user_id, is_active=True),
+        call(user_id, is_active=False),
+    ]

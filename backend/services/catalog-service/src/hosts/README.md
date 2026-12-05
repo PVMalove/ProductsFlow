@@ -7,9 +7,9 @@
 - [`http_api/main.py`](http_api/main.py). Композиция REST v1 и v2.
 - [`grpc_api.py`](grpc_api.py). Авторизованный коммерческий снимок для Order.
 - [`grpc_read.py`](grpc_read.py). Чтение публичной витрины.
-- [`owner_worker.py`](owner_worker.py). Локальная проекция аккаунтов Identity.
+- [`owner_worker.py`](owner_worker.py). Локальная проекция аккаунтов Identity для доступа к товарам.
 - [`owner_barrier_worker.py`](owner_barrier_worker.py). Транзакционный барьер записи и подписанное подтверждение Identity.
-- [`search_worker.py`](search_worker.py). Индексация OpenSearch.
+- [`search_worker.py`](search_worker.py). Индексация товаров и проекция активности владельцев для поиска.
 - [`search_reindex.py`](search_reindex.py). Переиндексация поиска.
 - [`read_model_worker.py`](read_model_worker.py). Проекции количества и продаж.
 - [`outbox_worker.py`](outbox_worker.py). Публикация событий Catalog.

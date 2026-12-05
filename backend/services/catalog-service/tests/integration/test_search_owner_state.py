@@ -1,9 +1,16 @@
 import uuid
+from unittest.mock import AsyncMock
 
 import pytest
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from core.application.owner_lifecycle import (
+    OwnerLifecycleEvent,
+    project_owner_search_state,
+)
+from core.application.ports import OwnerSearchState, ProductSearchIndexer
 from infrastructure.db.search_owner_state import (
+    SqlOwnerSearchStateStore,
     get_search_owner_state,
     upsert_search_owner_state,
 )
@@ -87,3 +94,20 @@ async def test_upsert_ignores_an_older_version_arriving_after_a_newer_one(
     assert row is not None
     assert row.is_active is False
     assert row.last_applied_outbox_id == 5
+
+
+async def test_search_state_rolls_back_if_visibility_projection_fails(
+    db_engine: AsyncEngine,
+) -> None:
+    store = SqlOwnerSearchStateStore(async_sessionmaker(db_engine))
+    event = OwnerLifecycleEvent(uuid.uuid4(), 1, None, False)
+    indexer = AsyncMock(spec=ProductSearchIndexer)
+    indexer.set_owner_active.side_effect = RuntimeError("index unavailable")
+
+    with pytest.raises(RuntimeError, match="index unavailable"):
+        await project_owner_search_state(event, store, indexer)
+
+    assert await store.get(event.user_id) is None
+    indexer.set_owner_active.side_effect = None
+    assert await project_owner_search_state(event, store, indexer)
+    assert await store.get(event.user_id) == OwnerSearchState(event.user_id, False, 1)
