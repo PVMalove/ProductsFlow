@@ -16,7 +16,6 @@ from core.application.ports import (
 )
 from core.application.views import product_view
 from core.domain.unit_of_work import CatalogUnitOfWork
-from core.domain.value_objects.product_id import ProductId
 
 logger = logging.getLogger(__name__)
 
@@ -48,16 +47,9 @@ class UpdateProductCommandHandler:
 
     async def execute(self, command: UpdateProductCommand) -> Result[ProductView]:
         async with self._uow:
-            product = await self._uow.products.get_by_id(
-                ProductId.create(command.product_id)
+            product = await self._authorizer.load_for_mutation(
+                self._uow.products, command.actor, command.product_id
             )
-            if product is None:
-                logger.warning(
-                    "Обновление товара отклонено: товар не найден product_id=%s",
-                    command.product_id,
-                )
-                raise ProductNotFoundError
-            await self._authorizer.require_owner_or_admin(command.actor, product)
             result = await self._uow.products.update(
                 product.id,
                 name=command.name,

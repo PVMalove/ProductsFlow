@@ -21,6 +21,7 @@ from core.application.ports import (
 from core.application.ports import (
     IdentityGateway as ApplicationIdentityGateway,
 )
+from core.application.product_image_lifecycle import ProductImageLifecycle
 from core.application.queries import (
     GetCheckoutQuoteQueryHandler,
     GetProductAuditQueryHandler,
@@ -252,14 +253,25 @@ GetProductImageDI = Annotated[
 ]
 
 
-def get_upsert_product_image_handler(
+def get_product_image_lifecycle(
     uow: CatalogUnitOfWorkDI,
     identity: ApplicationIdentityGatewayDI,
     storage: StorageDI,
-) -> UpsertProductImageCommandHandler:
-    return UpsertProductImageCommandHandler(
+) -> ProductImageLifecycle:
+    return ProductImageLifecycle(
         uow, identity, storage, settings.minio_bucket_name_product
     )
+
+
+ProductImageLifecycleDI = Annotated[
+    ProductImageLifecycle, Depends(get_product_image_lifecycle)
+]
+
+
+def get_upsert_product_image_handler(
+    images: ProductImageLifecycleDI,
+) -> UpsertProductImageCommandHandler:
+    return UpsertProductImageCommandHandler(images)
 
 
 UpsertProductImageDI = Annotated[
@@ -268,13 +280,9 @@ UpsertProductImageDI = Annotated[
 
 
 def get_delete_product_image_handler(
-    uow: CatalogUnitOfWorkDI,
-    identity: ApplicationIdentityGatewayDI,
-    storage: StorageDI,
+    images: ProductImageLifecycleDI,
 ) -> DeleteProductImageCommandHandler:
-    return DeleteProductImageCommandHandler(
-        uow, identity, storage, settings.minio_bucket_name_product
-    )
+    return DeleteProductImageCommandHandler(images)
 
 
 DeleteProductImageDI = Annotated[

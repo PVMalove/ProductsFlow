@@ -81,6 +81,10 @@ class ProductImageUrlBuilder(Protocol):
 
 
 class ProductImageStorage(ProductImageUrlBuilder, Protocol):
+    async def read_object(
+        self, bucket_name: str, key: str, *, max_bytes: int
+    ) -> bytes | None: ...
+
     async def put_object(
         self, bucket_name: str, key: str, body: bytes, content_type: str
     ) -> None: ...

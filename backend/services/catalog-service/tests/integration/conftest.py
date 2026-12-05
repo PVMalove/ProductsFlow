@@ -47,6 +47,17 @@ class FakeImageStorage:
         self.objects: dict[tuple[str, str], tuple[bytes, str]] = {}
         self.deleted: list[tuple[str, str]] = []
 
+    async def read_object(
+        self, bucket_name: str, key: str, *, max_bytes: int
+    ) -> bytes | None:
+        entry = self.objects.get((bucket_name, key))
+        if entry is None:
+            return None
+        body, _ = entry
+        if len(body) > max_bytes:
+            raise ValueError("Stored product image exceeds the backup size limit")
+        return body
+
     async def put_object(
         self, bucket_name: str, key: str, body: bytes, content_type: str
     ) -> None:

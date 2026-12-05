@@ -3,6 +3,8 @@ from datetime import datetime
 
 from core.domain.value_objects.product_id import ProductId
 
+MAX_PRODUCT_IMAGE_BYTES = 5 * 1024 * 1024
+
 
 @dataclass(frozen=True)
 class ProductImage:

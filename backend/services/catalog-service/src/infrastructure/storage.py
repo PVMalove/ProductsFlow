@@ -45,6 +45,31 @@ class S3Storage:
         ) as client:
             yield client
 
+    async def read_object(
+        self, bucket_name: str, key: str, *, max_bytes: int
+    ) -> bytes | None:
+        async with self.client() as client:
+            try:
+                response = await client.get_object(Bucket=bucket_name, Key=key)
+            except ClientError as error:
+                if error.response.get("Error", {}).get("Code") in {
+                    "404",
+                    "NoSuchKey",
+                    "NotFound",
+                }:
+                    return None
+                raise
+            stream = response["Body"]
+            async with stream:
+                body = bytearray()
+                async for chunk in stream.iter_chunks(65_536):
+                    if len(body) + len(chunk) > max_bytes:
+                        raise ValueError(
+                            "Stored product image exceeds the backup size limit"
+                        )
+                    body.extend(chunk)
+            return bytes(body)
+
     async def put_object(
         self, bucket_name: str, key: str, body: bytes, content_type: str
     ) -> None:
