@@ -30,6 +30,7 @@ from core.application.ports import (
     OwnerReadModel,
     ProductImageStorage,
 )
+from core.application.product_image_lifecycle import ProductImageLifecycle
 from hosts.seed_factories import generate_products
 from infrastructure.db.engine import build_engine
 from infrastructure.db.entity_configurations.models import ProductModel
@@ -102,7 +103,7 @@ async def _seed_products(
         uow, SqlOwnerReadModel(session), identity
     )
     image_handler = UpsertProductImageCommandHandler(
-        uow, identity, image_storage, bucket_name
+        ProductImageLifecycle(uow, identity, image_storage, bucket_name)
     )
     actor = Actor(user_id=admin_user_id, token="")
     placeholder_bytes = await asyncio.to_thread(_load_placeholder_image)

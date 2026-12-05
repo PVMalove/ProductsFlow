@@ -272,3 +272,52 @@ async def test_seed_object_is_not_deleted(
     assert response.status_code == 200
     assert response.json() == {"data": None, "meta": {}}
     assert image_storage.deleted == []
+
+
+@pytest.mark.parametrize("replacing", [False, True])
+async def test_failed_upload_rolls_back_metadata_and_audit(
+    catalog_client: httpx.AsyncClient,
+    identity_gateway: object,
+    image_storage: FakeImageStorage,
+    monkeypatch: pytest.MonkeyPatch,
+    db_session: AsyncSession,
+    replacing: bool,
+) -> None:
+    token, _ = _register_owner(identity_gateway)
+    product = await _create_product(catalog_client, token)
+    product_id = product["id"]
+    if replacing:
+        response = await _upload(catalog_client, product_id, token, body=b"old")
+        assert response.status_code == 201
+    stored_before = dict(image_storage.objects)
+    audit_path = f"/api/v1/products/{product_id}/audit"
+    before = await catalog_client.get(audit_path, headers=_auth(token))
+    put = image_storage.put_object
+
+    async def put_then_fail(
+        bucket: str, key: str, body: bytes, content_type: str
+    ) -> None:
+        await put(bucket, key, body, content_type)
+        if body == b"new!":
+            raise OSError("storage response lost")
+
+    monkeypatch.setattr(image_storage, "put_object", put_then_fail)
+    with pytest.raises(OSError, match="storage response lost"):
+        await _upload(
+            catalog_client, product_id, token, content_type="image/png", body=b"new!"
+        )
+
+    assert image_storage.objects == stored_before
+    read = await catalog_client.get(f"/api/v1/products/{product_id}/image")
+    assert read.status_code == (200 if replacing else 404)
+    stored_image = await ProductRepository(db_session).get_product_image(
+        ProductId.create(uuid.UUID(str(product_id)))
+    )
+    if replacing:
+        assert stored_image is not None
+        assert stored_image.content_type == "image/jpeg"
+        assert stored_image.size_bytes == 3
+    else:
+        assert stored_image is None
+    after = await catalog_client.get(audit_path, headers=_auth(token))
+    assert after.json()["data"] == before.json()["data"]

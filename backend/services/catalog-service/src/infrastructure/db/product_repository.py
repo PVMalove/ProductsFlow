@@ -192,6 +192,14 @@ class ProductRepository:
         await self.session.delete(row)
         return product
 
+    async def lock_for_image_mutation(self, product_id: ProductId) -> bool:
+        locked_id = await self.session.scalar(
+            select(ProductModel.id)
+            .where(ProductModel.id == product_id.value)
+            .with_for_update()
+        )
+        return locked_id is not None
+
     async def get_product_image(self, product_id: ProductId) -> ProductImage | None:
         row = await self.session.scalar(
             select(ProductImageModel).where(

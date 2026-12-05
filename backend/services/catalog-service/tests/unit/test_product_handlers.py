@@ -93,6 +93,9 @@ class FakeRepository:
         self.deleted = True
         return self.product
 
+    async def lock_for_image_mutation(self, product_id: ProductId) -> bool:
+        return await self.get_by_id(product_id) is not None
+
     async def get_product_image(self, product_id: ProductId) -> ProductImage | None:
         return None
 

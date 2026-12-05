@@ -25,11 +25,10 @@ from core.application.commands.update_product import (
     UpdateProductCommandHandler,
 )
 from core.application.commands.upsert_product_image import (
-    IMAGE_KEY_TEMPLATE,
-    SEED_KEY_PREFIX,
     UpsertProductImageCommand,
     UpsertProductImageCommandHandler,
 )
+from core.application.product_image_lifecycle import IMAGE_KEY_TEMPLATE, SEED_KEY_PREFIX
 
 __all__ = [
     "ActivateProductCommand",
