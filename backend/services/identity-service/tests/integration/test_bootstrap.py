@@ -10,6 +10,7 @@ from core.domain.role import Role
 from hosts.migrator import seed_admin_user
 from infrastructure.db import audit as _audit  # noqa: F401
 from infrastructure.db.entity_configurations.models import UserModel
+from infrastructure.security.password_hasher import BcryptPasswordHasher
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -31,11 +32,13 @@ async def _schema(db_engine: AsyncEngine) -> AsyncIterator[None]:
 async def test_seed_admin_user_is_idempotent_on_a_clean_database(
     db_engine: AsyncEngine, _schema: None
 ) -> None:
-    await seed_admin_user(
-        db_engine, admin_email=ADMIN_EMAIL, admin_password=ADMIN_PASSWORD
-    )
-
     session_factory = async_sessionmaker(db_engine, expire_on_commit=False)
+    await seed_admin_user(
+        session_factory,
+        admin_email=ADMIN_EMAIL,
+        admin_password=ADMIN_PASSWORD,
+        hasher=BcryptPasswordHasher(),
+    )
     async with session_factory() as session:
         users = list((await session.scalars(select(UserModel))).all())
         assert len(users) == 1
@@ -53,7 +56,10 @@ async def test_seed_admin_user_is_idempotent_on_a_clean_database(
         ]
 
     await seed_admin_user(
-        db_engine, admin_email=ADMIN_EMAIL, admin_password=ADMIN_PASSWORD
+        session_factory,
+        admin_email=ADMIN_EMAIL,
+        admin_password=ADMIN_PASSWORD,
+        hasher=BcryptPasswordHasher(),
     )
 
     async with session_factory() as session:

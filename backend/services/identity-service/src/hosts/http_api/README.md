@@ -4,13 +4,14 @@
 
 ## Состав
 
-- [`dependencies.py`](dependencies.py)
+- [`composition.py`](composition.py)
 - [`endpoints`](endpoints)
 - [`errors.py`](errors.py)
 - [`main.py`](main.py)
 - [`schemas.py`](schemas.py)
 - [`security.py`](security.py)
-- [`session.py`](session.py)
+
+Фабрика `create_app(container)` привязывает обработчики и авторизацию к контейнеру приложения. `Closing` завершает общую сессию после каждого HTTP-запроса.
 
 ## Правило слоя
 

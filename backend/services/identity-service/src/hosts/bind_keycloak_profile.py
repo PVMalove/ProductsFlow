@@ -5,24 +5,21 @@ import asyncio
 from uuid import UUID
 
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from infrastructure.db.engine import build_engine
+from core.container import Container, build_container, resolve, resources
 from infrastructure.db.keycloak_links import bind_profile
 from settings import settings
 
 
-async def run(user_id: UUID, subject: UUID) -> None:
-    issuer = settings.identity_profile_keycloak_issuer
+async def run(user_id: UUID, subject: UUID, container: Container | None = None) -> None:
+    graph = container if container is not None else build_container(settings)
+    issuer = graph.config.identity_profile_keycloak_issuer()
     if not issuer or not user_id.int or not subject.int:
         raise ValueError("A configured issuer and nonzero IDs are required")
-    engine = build_engine(settings.identity_database_url)
-    try:
-        sessions = async_sessionmaker(engine)
+    async with resources(graph.engine, graph.sessionmaker):
+        sessions = await resolve(graph.sessionmaker)
         async with sessions.begin() as session:
             await bind_profile(session, issuer, subject, user_id)
-    finally:
-        await engine.dispose()
 
 
 def main() -> None:

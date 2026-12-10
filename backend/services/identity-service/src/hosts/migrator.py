@@ -6,7 +6,7 @@ from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from core.application.commands import (
     ChangeUserRoleCommand,
@@ -14,10 +14,10 @@ from core.application.commands import (
     RegisterUserCommand,
     RegisterUserCommandHandler,
 )
+from core.container import Container, build_container, resolve, resources
 from core.domain.role import Role
 from core.domain.value_objects.email import Email
 from core.domain.value_objects.user_id import UserId
-from infrastructure.db.engine import build_engine
 from infrastructure.db.unit_of_work import SqlIdentityUnitOfWork
 from infrastructure.security.password_hasher import BcryptPasswordHasher
 from settings import settings
@@ -26,7 +26,11 @@ logger = logging.getLogger(__name__)
 
 
 async def seed_admin_user(
-    engine: AsyncEngine, *, admin_email: str, admin_password: str
+    session_factory: async_sessionmaker[AsyncSession],
+    *,
+    admin_email: str,
+    admin_password: str,
+    hasher: BcryptPasswordHasher,
 ) -> None:
     """Гарантирует существование ровно одного admin-пользователя через
     настоящие command handlers (ADR 0001, issue #207) — без прямых записей
@@ -37,7 +41,6 @@ async def seed_admin_user(
     частичный прогон), промоутится без повторной регистрации, поскольку
     уникальность email её бы отклонила.
     """
-    session_factory = async_sessionmaker(engine, expire_on_commit=False)
     async with session_factory() as session:
         uow = SqlIdentityUnitOfWork(session)
         email_result = Email.create(admin_email)
@@ -54,9 +57,9 @@ async def seed_admin_user(
             return
 
         if existing is None:
-            register_result = await RegisterUserCommandHandler(
-                uow, BcryptPasswordHasher()
-            ).execute(RegisterUserCommand(admin_email, admin_password))
+            register_result = await RegisterUserCommandHandler(uow, hasher).execute(
+                RegisterUserCommand(admin_email, admin_password)
+            )
             if register_result.is_err:
                 raise RuntimeError(
                     f"identity-bootstrap: failed to register admin user: "
@@ -77,21 +80,23 @@ async def seed_admin_user(
     logger.info("identity-bootstrap: admin user seeded")
 
 
-async def seed_configured_admin() -> None:
-    if not settings.admin_email:
+async def seed_configured_admin(container: Container | None = None) -> None:
+    graph = container if container is not None else build_container(settings)
+    admin_email = graph.config.admin_email()
+    admin_password = graph.config.admin_password()
+    if not admin_email:
         raise RuntimeError("ADMIN_EMAIL must be configured")
-    if not settings.admin_password:
+    if not admin_password:
         raise RuntimeError("ADMIN_PASSWORD must be configured")
 
-    engine = build_engine(settings.identity_database_url)
-    try:
+    async with resources(graph.engine, graph.sessionmaker):
+        sessions = await resolve(graph.sessionmaker)
         await seed_admin_user(
-            engine,
-            admin_email=settings.admin_email,
-            admin_password=settings.admin_password,
+            sessions,
+            admin_email=admin_email,
+            admin_password=admin_password,
+            hasher=graph.hasher(),
         )
-    finally:
-        await engine.dispose()
 
 
 def main() -> None:

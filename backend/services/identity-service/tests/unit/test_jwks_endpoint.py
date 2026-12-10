@@ -1,7 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from hosts.http_api.main import app
+from hosts.http_api.main import create_app
 from infrastructure.security.keys import compute_kid, load_private_key
 from settings import settings
 
@@ -9,7 +9,7 @@ pytestmark = pytest.mark.usefixtures("configured_key_path")
 
 
 def test_jwks_endpoint_returns_a_single_valid_rsa_key() -> None:
-    with TestClient(app) as client:
+    with TestClient(create_app()) as client:
         response = client.get("/.well-known/jwks.json")
 
     assert response.status_code == 200
@@ -26,14 +26,14 @@ def test_jwks_endpoint_kid_matches_the_signing_key_thumbprint() -> None:
     private_key = load_private_key(settings.identity_jwt_private_key_path)
     expected_kid = compute_kid(private_key.public_key())
 
-    with TestClient(app) as client:
+    with TestClient(create_app()) as client:
         response = client.get("/.well-known/jwks.json")
 
     assert response.json()["keys"][0]["kid"] == expected_kid
 
 
 def test_jwks_endpoint_requires_no_authentication() -> None:
-    with TestClient(app) as client:
+    with TestClient(create_app()) as client:
         response = client.get("/.well-known/jwks.json", headers={})
 
     assert response.status_code == 200
