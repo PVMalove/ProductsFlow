@@ -1,13 +1,15 @@
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 import httpx
 import pytest
 import pytest_asyncio
+from dependency_injector import providers
 from kernel_platform.outbox.models import Base
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
-from hosts.http_api.auth import get_identity_gateway
-from hosts.http_api.session import get_db_session
+from core.container import Container, build_container
+from hosts.http_api.main import create_app
 
 # Импорт регистрирует ProductModel/ProductAuditLog на общем Base.metadata
 # (тот же Base, что и kernel_platform.OutboxMessage) — сам модуль напрямую
@@ -18,7 +20,7 @@ from infrastructure.db import processed_messages as _processed_messages  # noqa:
 from infrastructure.db import product_sales as _product_sales  # noqa: F401
 from infrastructure.db import product_stock as _product_stock  # noqa: F401
 from infrastructure.db import search_owner_state as _search_owner_state  # noqa: F401
-from infrastructure.storage import get_storage
+from infrastructure.settings import settings
 from tests.integration.fake_identity_gateway import FakeIdentityGateway
 
 
@@ -78,28 +80,29 @@ def image_storage() -> FakeImageStorage:
     return FakeImageStorage()
 
 
-@pytest_asyncio.fixture
-async def catalog_client(
+@pytest.fixture
+def catalog_container(
     db_session: AsyncSession,
     identity_gateway: FakeIdentityGateway,
     image_storage: FakeImageStorage,
-) -> AsyncIterator[httpx.AsyncClient]:
-    """ASGI-тестклиент (ADR 0013, Seam A) поверх настоящего Postgres
-    (`db_session`, savepoint на тест) и фейкового `IdentityGateway` —
-    HTTP-слой прогоняется целиком, identity-service — нет."""
-    from hosts.http_api.main import app
-
-    async def _override_session() -> AsyncIterator[AsyncSession]:
+) -> Container:
+    @asynccontextmanager
+    async def sessionmaker() -> AsyncIterator[AsyncSession]:
         yield db_session
 
-    app.dependency_overrides[get_db_session] = _override_session
-    app.dependency_overrides[get_identity_gateway] = lambda: identity_gateway
-    app.dependency_overrides[get_storage] = lambda: image_storage
-    try:
-        transport = httpx.ASGITransport(app=app)
-        async with httpx.AsyncClient(
-            transport=transport, base_url="http://catalog"
-        ) as client:
-            yield client
-    finally:
-        app.dependency_overrides.clear()
+    container = build_container(settings)
+    container.sessionmaker.override(providers.Object(sessionmaker))
+    container.identity.override(providers.Object(identity_gateway))
+    container.storage.override(providers.Object(image_storage))
+    return container
+
+
+@pytest_asyncio.fixture
+async def catalog_client(
+    catalog_container: Container,
+) -> AsyncIterator[httpx.AsyncClient]:
+    transport = httpx.ASGITransport(app=create_app(catalog_container))
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://catalog"
+    ) as client:
+        yield client

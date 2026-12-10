@@ -65,7 +65,7 @@ async def test_seed_catalog_demo_data_creates_360_owned_imaged_products(
     image_storage = FakeImageStorage()
 
     await seed_catalog_demo_data(
-        db_engine,
+        async_sessionmaker(db_engine, expire_on_commit=False),
         identity=IdentityGatewayAdapter(FakeIdentityGateway()),
         image_storage=image_storage,
         bucket_name=BUCKET_NAME,
@@ -95,7 +95,7 @@ async def test_seed_catalog_demo_data_is_idempotent(
 
     for _ in range(2):
         await seed_catalog_demo_data(
-            db_engine,
+            async_sessionmaker(db_engine, expire_on_commit=False),
             identity=IdentityGatewayAdapter(FakeIdentityGateway()),
             image_storage=image_storage,
             bucket_name=BUCKET_NAME,

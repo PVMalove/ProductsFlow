@@ -4,11 +4,8 @@ import argparse
 import asyncio
 import uuid
 
-from sqlalchemy.ext.asyncio import async_sessionmaker
-
 from core.application.search_reindex import ReindexPolicy, SearchReindexJob
-from infrastructure.db.engine import build_engine
-from infrastructure.search.opensearch import OpenSearchProductSearch
+from core.container import Container, build_container, resolve, resources
 from infrastructure.search.snapshot_source import PostgresProductSearchSnapshotSource
 from infrastructure.settings import settings
 
@@ -28,31 +25,30 @@ def _arguments() -> argparse.Namespace:
     return parser.parse_args()
 
 
-async def run(*, reconcile_only: bool, product_id: uuid.UUID | None = None) -> None:
-    engine = build_engine(settings.catalog_database_url)
-    session_factory = async_sessionmaker(engine, expire_on_commit=False)
-    indexer = OpenSearchProductSearch(
-        base_url=settings.catalog_opensearch_url,
-        index_name=settings.catalog_search_index_name,
-    )
-    job = SearchReindexJob(
-        PostgresProductSearchSnapshotSource(session_factory),
-        indexer,
-        policy=ReindexPolicy(
-            batch_size=settings.catalog_search_reindex_batch_size,
-            throttle_seconds=settings.catalog_search_reconcile_throttle_seconds,
-        ),
-    )
-    try:
+async def run(
+    *,
+    reconcile_only: bool,
+    product_id: uuid.UUID | None = None,
+    container: Container | None = None,
+) -> None:
+    graph = container if container is not None else build_container(settings)
+    async with resources(graph.engine, graph.sessionmaker, graph.open_search):
+        session_factory = await resolve(graph.sessionmaker)
+        indexer = await resolve(graph.open_search)
+        job = SearchReindexJob(
+            PostgresProductSearchSnapshotSource(session_factory),
+            indexer,
+            policy=ReindexPolicy(
+                batch_size=graph.config.catalog_search_reindex_batch_size(),
+                throttle_seconds=graph.config.catalog_search_reconcile_throttle_seconds(),
+            ),
+        )
         if product_id is not None:
             await job.reindex_product(product_id)
         elif reconcile_only:
             await job.reconcile_live()
         else:
             await job.rebuild()
-    finally:
-        await indexer.close()
-        await engine.dispose()
 
 
 def main() -> None:

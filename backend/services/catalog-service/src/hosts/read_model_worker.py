@@ -6,7 +6,6 @@ import uuid
 from collections.abc import Awaitable, Callable
 from typing import Annotated
 
-import aio_pika
 from aio_pika.abc import AbstractIncomingMessage
 from kernel_platform.consumer import consume
 from kernel_platform.outbox.kafka import ORDER_COMPLETED, kafka_broker
@@ -15,7 +14,7 @@ from observability.tracing import configure_tracing
 from pydantic import BaseModel, Field, Strict
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from infrastructure.db.engine import build_engine
+from core.container import Container, build_container, resolve, resources
 from infrastructure.db.product_stock import project_stock_snapshot
 from infrastructure.kafka.sales import kafka_sales_forever
 from infrastructure.sales_projection import project_sales_body
@@ -68,50 +67,46 @@ def build_stock_event_handler(
     return handle
 
 
-async def main() -> None:
+async def main(container: Container | None = None) -> None:
     configure_tracing("catalog-read-model-worker")
-    engine = build_engine(settings.catalog_database_url)
-    sessions = async_sessionmaker(engine, expire_on_commit=False)
-    try:
-        async with await aio_pika.connect_robust(
-            settings.catalog_amqp_url
-        ) as connection:
-            channel = await connection.channel()
-            queue = await declare_topology(
-                channel,
-                service_name="catalog",
-                queue_name=SALES_QUEUE,
-                routing_keys=(ORDER_COMPLETED,),
+    graph = container if container is not None else build_container(settings)
+    async with resources(graph.engine, graph.sessionmaker, graph.rabbitmq):
+        sessions = await resolve(graph.sessionmaker)
+        connection = await resolve(graph.rabbitmq)
+        channel = await connection.channel()
+        queue = await declare_topology(
+            channel,
+            service_name="catalog",
+            queue_name=SALES_QUEUE,
+            routing_keys=(ORDER_COMPLETED,),
+        )
+        await consume(queue, build_sales_event_handler(sessions), prefetch_count=1)
+        stock_channel = await connection.channel()
+        stock_queue = await declare_topology(
+            stock_channel,
+            service_name="catalog",
+            queue_name=STOCK_QUEUE,
+            routing_keys=(STOCK_UPDATED,),
+        )
+        await consume(
+            stock_queue, build_stock_event_handler(sessions), prefetch_count=1
+        )
+        logger.info("Catalog sales and stock consumers started")
+        if not graph.config.catalog_kafka_bootstrap_servers():
+            await asyncio.Future()
+        else:
+            broker = kafka_broker(
+                graph.config.catalog_kafka_bootstrap_servers(),
+                graph.config.catalog_kafka_ca_file(),
+                production=graph.config.app_env().lower() in {"prod", "production"},
+                allow_plaintext=graph.config.catalog_kafka_allow_plaintext(),
             )
-            await consume(queue, build_sales_event_handler(sessions), prefetch_count=1)
-            stock_channel = await connection.channel()
-            stock_queue = await declare_topology(
-                stock_channel,
-                service_name="catalog",
-                queue_name=STOCK_QUEUE,
-                routing_keys=(STOCK_UPDATED,),
+            await kafka_sales_forever(
+                sessions,
+                broker,
+                graph.config.catalog_kafka_order_events_topic(),
+                graph.config.catalog_kafka_sales_group(),
             )
-            await consume(
-                stock_queue, build_stock_event_handler(sessions), prefetch_count=1
-            )
-            logger.info("Catalog sales and stock consumers started")
-            if not settings.catalog_kafka_bootstrap_servers:
-                await asyncio.Future()
-            else:
-                broker = kafka_broker(
-                    settings.catalog_kafka_bootstrap_servers,
-                    settings.catalog_kafka_ca_file,
-                    production=settings.app_env.lower() in {"prod", "production"},
-                    allow_plaintext=settings.catalog_kafka_allow_plaintext,
-                )
-                await kafka_sales_forever(
-                    sessions,
-                    broker,
-                    settings.catalog_kafka_order_events_topic,
-                    settings.catalog_kafka_sales_group,
-                )
-    finally:
-        await engine.dispose()
 
 
 if __name__ == "__main__":
