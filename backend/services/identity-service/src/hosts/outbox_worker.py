@@ -16,10 +16,9 @@ from kernel_platform.owner_barrier import (
 )
 from kernel_platform.topology import declare_topology
 from observability.tracing import configure_tracing
-from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from core.container import Container, build_container, resolve, resources
 from hosts.workers.catalog_barrier import apply_catalog_confirmation
-from infrastructure.db.engine import build_engine
 from settings import settings
 
 logger = logging.getLogger(__name__)
@@ -40,77 +39,69 @@ async def _declare_user_event_consumer_topology(channel: AbstractChannel) -> Non
         await declare_topology(channel, service_name=service_name)
 
 
-async def main() -> None:
+async def main(container: Container | None = None) -> None:
     """identity-worker (ADR 0010): вторая точка входа identity-service, не
     HTTP-процесс — гоняет `OutboxPublisher` на гибридном пробуждении (ADR
     0010): `NOTIFY` через `OutboxListener` даёт почти мгновенную реакцию
     (issue #102), 5-секундный poll (issue #100, happy path) остаётся
     страховкой на случай потерянного `NOTIFY`.
     """
+    graph = container if container is not None else build_container(settings)
     configure_tracing("identity-worker")
-    engine = build_engine(settings.identity_database_url)
-    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    barrier_key = graph.config.identity_owner_barrier_key_file()
+    proof = OwnerBarrierProof.from_file(barrier_key) if barrier_key else None
+    async with resources(graph.engine, graph.sessionmaker, graph.rabbitmq):
+        session_factory = await resolve(graph.sessionmaker)
+        if proof is not None:
 
-    proof = (
-        OwnerBarrierProof.from_file(settings.identity_owner_barrier_key_file)
-        if settings.identity_owner_barrier_key_file
-        else None
-    )
-    if proof is not None:
+            async def acknowledge(message: AbstractIncomingMessage) -> None:
+                await apply_catalog_confirmation(session_factory, proof, message)
 
-        async def acknowledge(message: AbstractIncomingMessage) -> None:
-            await apply_catalog_confirmation(session_factory, proof, message)
-
-    try:
-        async with await aio_pika.connect_robust(
-            settings.identity_amqp_url
-        ) as connection:
-            channel = await connection.channel(on_return_raises=True)
-            exchange = await channel.declare_exchange(
-                EVENTS_EXCHANGE_NAME, aio_pika.ExchangeType.TOPIC, durable=True
+        connection = await resolve(graph.rabbitmq)
+        channel = await connection.channel(on_return_raises=True)
+        exchange = await channel.declare_exchange(
+            EVENTS_EXCHANGE_NAME, aio_pika.ExchangeType.TOPIC, durable=True
+        )
+        await _declare_user_event_consumer_topology(channel)
+        if proof is not None:
+            await declare_topology(
+                channel,
+                service_name="catalog-owner-barrier",
+                queue_name=REQUEST_QUEUE,
+                routing_keys=(REQUEST_EVENT,),
             )
-            await _declare_user_event_consumer_topology(channel)
-            if proof is not None:
-                await declare_topology(
-                    channel,
-                    service_name="catalog-owner-barrier",
-                    queue_name=REQUEST_QUEUE,
-                    routing_keys=(REQUEST_EVENT,),
-                )
-                consumer_channel = await connection.channel()
-                confirmations = await declare_topology(
-                    consumer_channel,
-                    service_name="identity-owner-barrier",
-                    queue_name=CONFIRMATION_QUEUE,
-                    routing_keys=(CONFIRMATION_EVENT,),
-                )
-                await consume(confirmations, acknowledge, prefetch_count=1)
-            publisher = OutboxPublisher(session_factory, exchange)
+            consumer_channel = await connection.channel()
+            confirmations = await declare_topology(
+                consumer_channel,
+                service_name="identity-owner-barrier",
+                queue_name=CONFIRMATION_QUEUE,
+                routing_keys=(CONFIRMATION_EVENT,),
+            )
+            await consume(confirmations, acknowledge, prefetch_count=1)
+        publisher = OutboxPublisher(session_factory, exchange)
 
-            listener_dsn = to_asyncpg_dsn(settings.identity_database_url)
-            async with OutboxListener(listener_dsn) as listener:
-                logger.info("identity-worker: outbox publisher started (hybrid wakeup)")
-                while True:
-                    try:
-                        await publisher.run_once()
-                    except Exception:
-                        logger.exception("identity-worker: error in publisher loop")
-                        await asyncio.sleep(
-                            settings.identity_outbox_poll_interval_seconds
-                        )
-                        continue
+        listener_dsn = to_asyncpg_dsn(graph.config.identity_database_url())
+        async with OutboxListener(listener_dsn) as listener:
+            logger.info("identity-worker: outbox publisher started (hybrid wakeup)")
+            while True:
+                try:
+                    await publisher.run_once()
+                except Exception:
+                    logger.exception("identity-worker: error in publisher loop")
+                    await asyncio.sleep(
+                        graph.config.identity_outbox_poll_interval_seconds()
+                    )
+                    continue
 
-                    try:
-                        await listener.wait_for_wakeup(
-                            settings.identity_outbox_poll_interval_seconds
-                        )
-                    except Exception:
-                        logger.exception("identity-worker: error in wakeup loop")
-                        await asyncio.sleep(
-                            settings.identity_outbox_poll_interval_seconds
-                        )
-    finally:
-        await engine.dispose()
+                try:
+                    await listener.wait_for_wakeup(
+                        graph.config.identity_outbox_poll_interval_seconds()
+                    )
+                except Exception:
+                    logger.exception("identity-worker: error in wakeup loop")
+                    await asyncio.sleep(
+                        graph.config.identity_outbox_poll_interval_seconds()
+                    )
 
 
 if __name__ == "__main__":

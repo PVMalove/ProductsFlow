@@ -3,13 +3,12 @@ import logging
 from datetime import UTC, datetime
 from pathlib import Path
 
-import httpx
 from kernel_platform.outbox.publisher import compute_backoff
 from sqlalchemy import exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from core.container import Container, build_container, resolve, resources
 from infrastructure.db.deactivation import acknowledge_keycloak
-from infrastructure.db.engine import build_engine
 from infrastructure.db.entity_configurations.models import (
     HistoricalReconciliationModel,
     KeycloakProfileLinkModel,
@@ -76,26 +75,24 @@ async def synchronize_one(
         return True
 
 
-async def main() -> None:
-    key_file = settings.identity_keycloak_admin_secret_file
+async def main(container: Container | None = None) -> None:
+    graph = container if container is not None else build_container(settings)
+    key_file = graph.config.identity_keycloak_admin_secret_file()
     if not key_file:
         raise RuntimeError("Identity Keycloak worker requires a client secret file")
-    engine = build_engine(settings.identity_database_url)
-    try:
-        async with httpx.AsyncClient(timeout=4) as http:
-            admin = KeycloakAdmin(
-                http,
-                issuer=settings.identity_profile_keycloak_issuer,
-                client=settings.identity_keycloak_admin_client,
-                secret=Path(key_file).read_text().strip(),
-                production=settings.app_env.lower() in {"prod", "production"},
-            )
-            sessions = async_sessionmaker(engine, expire_on_commit=False)
-            while True:
-                if not await synchronize_one(sessions, admin):
-                    await asyncio.sleep(1)
-    finally:
-        await engine.dispose()
+    async with resources(graph.engine, graph.sessionmaker, graph.keycloak_http):
+        http = await resolve(graph.keycloak_http)
+        admin = KeycloakAdmin(
+            http,
+            issuer=graph.config.identity_profile_keycloak_issuer(),
+            client=graph.config.identity_keycloak_admin_client(),
+            secret=Path(key_file).read_text().strip(),
+            production=graph.config.app_env().lower() in {"prod", "production"},
+        )
+        sessions = await resolve(graph.sessionmaker)
+        while True:
+            if not await synchronize_one(sessions, admin):
+                await asyncio.sleep(1)
 
 
 if __name__ == "__main__":

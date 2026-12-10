@@ -8,7 +8,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from kernel_platform.security.identity_client import IdentityClient
 
-from hosts.http_api.main import app as identity_app
+from hosts.http_api.main import create_app
 from infrastructure.security.tokens import create_access_token
 from tests.unit.counting_transport import CountingTransport, FlakyOnceTransport
 
@@ -79,7 +79,7 @@ async def test_verify_token_rejects_a_token_signed_by_a_different_key(
 async def test_preload_failure_is_non_fatal_logs_and_lazy_fetch_still_works(
     configured_key_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    transport = FlakyOnceTransport(httpx.ASGITransport(app=identity_app), fail_times=1)
+    transport = FlakyOnceTransport(httpx.ASGITransport(app=create_app()), fail_times=1)
     async with httpx.AsyncClient(
         transport=transport, base_url="http://identity"
     ) as http_client:

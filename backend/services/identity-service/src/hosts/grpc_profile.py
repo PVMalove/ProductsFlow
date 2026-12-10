@@ -18,8 +18,8 @@ from core.application.queries.get_current_user import (
     GetCurrentUserHandler,
     GetCurrentUserQuery,
 )
+from core.container import Container, build_container, resolve, resources
 from core.domain.value_objects.user_id import UserId
-from infrastructure.db.engine import build_engine
 from infrastructure.db.entity_configurations.models import KeycloakSyncJobModel
 from infrastructure.db.keycloak_links import find_profile_id
 from infrastructure.db.user_repository import SqlUserQueryRepository
@@ -103,31 +103,30 @@ class ProfileService:
         )
 
 
-def _bind(server: grpc.aio.Server, *, production: bool) -> None:
-    key, cert = (
-        settings.identity_profile_tls_key_file,
-        settings.identity_profile_tls_cert_file,
-    )
+def _bind(
+    server: grpc.aio.Server, *, production: bool, bind: str, key: str, cert: str
+) -> None:
     if key and cert:
         credentials = grpc.ssl_server_credentials(
             [(Path(key).read_bytes(), Path(cert).read_bytes())]
         )
-        server.add_secure_port(settings.identity_profile_grpc_bind, credentials)
+        server.add_secure_port(bind, credentials)
     elif production or key or cert:
         raise RuntimeError("Identity profile requires both TLS certificate and key")
     else:
-        server.add_insecure_port(settings.identity_profile_grpc_bind)
+        server.add_insecure_port(bind)
 
 
-async def main() -> None:
-    issuer = settings.identity_profile_keycloak_issuer
-    jwks_url = settings.identity_profile_keycloak_jwks_url
+async def main(container: Container | None = None) -> None:
+    graph = container if container is not None else build_container(settings)
+    issuer = graph.config.identity_profile_keycloak_issuer()
+    jwks_url = graph.config.identity_profile_keycloak_jwks_url()
     clients = frozenset(
         client.strip()
-        for client in settings.identity_profile_keycloak_clients.split(",")
+        for client in graph.config.identity_profile_keycloak_clients().split(",")
         if client.strip()
     )
-    production = settings.app_env in {"prod", "production"}
+    production = graph.config.app_env() in {"prod", "production"}
     allowed_schemes = {"https"} if production else {"http", "https"}
     if not clients or any(
         (url := urlsplit(value)).scheme not in allowed_schemes or not url.hostname
@@ -137,33 +136,34 @@ async def main() -> None:
             "Identity profile requires trusted Keycloak settings and allowed clients"
         )
 
-    engine = build_engine(settings.identity_database_url)
-    try:
-        async with httpx.AsyncClient(timeout=5.0) as http:
-            verifier = IdentityClient(
-                http,
-                jwks_path=jwks_url,
-                issuer=issuer,
-                audience=PROFILE_AUDIENCE,
-                required_claims=("exp", "iss", "aud", "sub", "azp", "pf_user_id"),
-            )
-            await verifier.preload()
-            sessions = async_sessionmaker(engine, expire_on_commit=False)
-            server = grpc.aio.server(
-                options=(("grpc.max_receive_message_length", 4096),)
-            )
-            services.add_IdentityProfileServiceServicer_to_server(
-                ProfileService(sessions, verifier, clients),
-                server,
-            )
-            _bind(server, production=production)
-            await server.start()
-            try:
-                await server.wait_for_termination()
-            finally:
-                await server.stop(grace=5)
-    finally:
-        await engine.dispose()
+    async with resources(graph.engine, graph.sessionmaker, graph.profile_http):
+        http = await resolve(graph.profile_http)
+        verifier = IdentityClient(
+            http,
+            jwks_path=jwks_url,
+            issuer=issuer,
+            audience=PROFILE_AUDIENCE,
+            required_claims=("exp", "iss", "aud", "sub", "azp", "pf_user_id"),
+        )
+        await verifier.preload()
+        sessions = await resolve(graph.sessionmaker)
+        server = grpc.aio.server(options=(("grpc.max_receive_message_length", 4096),))
+        services.add_IdentityProfileServiceServicer_to_server(
+            ProfileService(sessions, verifier, clients),
+            server,
+        )
+        _bind(
+            server,
+            production=production,
+            bind=graph.config.identity_profile_grpc_bind(),
+            key=graph.config.identity_profile_tls_key_file(),
+            cert=graph.config.identity_profile_tls_cert_file(),
+        )
+        await server.start()
+        try:
+            await server.wait_for_termination()
+        finally:
+            await server.stop(grace=5)
 
 
 if __name__ == "__main__":

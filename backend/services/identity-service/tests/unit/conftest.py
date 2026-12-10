@@ -4,7 +4,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from hosts.http_api.main import app as identity_app
+from hosts.http_api.main import create_app
 from settings import settings
 from tests.unit.counting_transport import CountingTransport
 from tests.unit.keygen import write_rsa_key_file
@@ -30,7 +30,7 @@ def configured_key_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path
 
 @pytest.fixture
 def identity_transport(configured_key_path: Path) -> CountingTransport:
-    return CountingTransport(httpx.ASGITransport(app=identity_app))
+    return CountingTransport(httpx.ASGITransport(app=create_app()))
 
 
 @pytest.fixture

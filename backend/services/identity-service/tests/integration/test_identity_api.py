@@ -1,6 +1,7 @@
 """HTTP-контрактные тесты для identity-service."""
 
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -8,17 +9,16 @@ import httpx
 import jwt
 import pytest
 import pytest_asyncio
+from dependency_injector import providers
 from kernel_platform.outbox.models import Base, OutboxMessage
 from kernel_platform.owner_barrier import REQUEST_EVENT, OwnerBarrier, OwnerBarrierProof
-from kernel_platform.security import Actor, ActorRole
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
+from core.container import Container, build_container
 from core.domain.role import Role
 from core.domain.value_objects.user_id import UserId
-from hosts.http_api.main import app
-from hosts.http_api.security import require_admin_actor
-from hosts.http_api.session import get_db_session
+from hosts.http_api.main import create_app
 from infrastructure.db.audit import UserAuditLog
 from infrastructure.db.deactivation import acknowledge_catalog, acknowledge_keycloak
 from infrastructure.db.entity_configurations.models import UserModel
@@ -51,24 +51,30 @@ async def _api_schema(db_engine: AsyncEngine) -> AsyncIterator[None]:
             await connection.run_sync(Base.metadata.drop_all)
 
 
-@pytest_asyncio.fixture
-async def identity_api_client(
+@pytest.fixture
+def identity_container(
     db_session: AsyncSession, api_key_path: Path, _api_schema: None
-) -> AsyncIterator[httpx.AsyncClient]:
+) -> Container:
     assert api_key_path.is_file()
 
-    async def override_db_session() -> AsyncIterator[AsyncSession]:
+    @asynccontextmanager
+    async def sessionmaker() -> AsyncIterator[AsyncSession]:
         yield db_session
 
-    app.dependency_overrides[get_db_session] = override_db_session
-    try:
-        transport = httpx.ASGITransport(app=app)
-        async with httpx.AsyncClient(
-            transport=transport, base_url="http://identity"
-        ) as client:
-            yield client
-    finally:
-        app.dependency_overrides.clear()
+    graph = build_container(settings)
+    graph.sessionmaker.override(providers.Object(sessionmaker))
+    return graph
+
+
+@pytest_asyncio.fixture
+async def identity_api_client(
+    identity_container: Container,
+) -> AsyncIterator[httpx.AsyncClient]:
+    transport = httpx.ASGITransport(app=create_app(identity_container))
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://identity"
+    ) as client:
+        yield client
 
 
 async def test_identity_http_flow_covers_auth_users_and_audit(
@@ -273,12 +279,24 @@ async def test_self_delete_tombstones_the_account_and_revokes_the_old_token(
 async def test_v2_deactivation_waits_for_the_matching_catalog_barrier(
     identity_api_client: httpx.AsyncClient,
     db_session: AsyncSession,
-    monkeypatch: pytest.MonkeyPatch,
+    identity_container: Container,
 ) -> None:
-    monkeypatch.setattr(settings, "identity_owner_barrier_key_file", "test-configured")
-    app.dependency_overrides[require_admin_actor] = lambda: Actor(
-        id=uuid4(), role=ActorRole.ADMIN
+    identity_container.config.identity_owner_barrier_key_file.override(
+        "test-configured"
     )
+    admin = uuid4()
+    db_session.add(
+        UserModel(
+            id=admin,
+            email="admin-barrier@example.test",
+            password_hash="unused",
+            role="admin",
+            is_active=True,
+            is_deleted=False,
+        )
+    )
+    await db_session.commit()
+    auth = {"Authorization": "Bearer " + create_access_token(admin)}
     created = await identity_api_client.post(
         "/api/v1/auth/register",
         json={"email": "barrier-user@example.com", "password": "TestPassword1"},
@@ -286,7 +304,9 @@ async def test_v2_deactivation_waits_for_the_matching_catalog_barrier(
     assert created.status_code == 201, created.text
     user_id = UUID(created.json()["data"]["id"])
     await bind_profile(db_session, "https://identity.test/realms/pf", uuid4(), user_id)
-    request = await identity_api_client.patch(f"/api/v2/users/{user_id}/deactivate")
+    request = await identity_api_client.patch(
+        f"/api/v2/users/{user_id}/deactivate", headers=auth
+    )
     assert request.status_code == 202, request.text
     location = request.headers["location"]
     operation_id = UUID(request.json()["operation_id"])
@@ -305,13 +325,17 @@ async def test_v2_deactivation_waits_for_the_matching_catalog_barrier(
     wrong = OwnerBarrier(user_id, operation_id, request_message.id + 1)
     assert not proof.verify(wrong, proof.sign(candidate))
     await acknowledge_catalog(db_session, wrong)
-    assert (await identity_api_client.get(location)).json()["status"] == "pending"
+    assert (await identity_api_client.get(location, headers=auth)).json()[
+        "status"
+    ] == "pending"
 
     await acknowledge_catalog(db_session, candidate)
     await acknowledge_catalog(db_session, candidate)
-    assert (await identity_api_client.get(location)).json()["status"] == "pending"
+    assert (await identity_api_client.get(location, headers=auth)).json()[
+        "status"
+    ] == "pending"
     await acknowledge_keycloak(db_session, user_id)
-    response = await identity_api_client.get(location)
+    response = await identity_api_client.get(location, headers=auth)
     assert response.status_code == 200
     assert response.json()["status"] == "completed"
     assert response.headers["cache-control"] == "no-store"
@@ -320,7 +344,7 @@ async def test_v2_deactivation_waits_for_the_matching_catalog_barrier(
 async def test_historical_reconciliation_api_batches_and_audits_only_eligible_users(
     identity_api_client: httpx.AsyncClient,
     db_session: AsyncSession,
-    monkeypatch: pytest.MonkeyPatch,
+    identity_container: Container,
 ) -> None:
     issuer = "https://identity.test/realms/pf"
     admin, live, inactive, deleted, foreign, unlinked = [uuid4() for _ in range(6)]
@@ -352,10 +376,10 @@ async def test_historical_reconciliation_api_batches_and_audits_only_eligible_us
     client = identity_api_client
 
     assert (await client.post(batch_url, headers=user_headers)).status_code == 403
-    monkeypatch.setattr(settings, "identity_keycloak_admin_client", "worker")
-    monkeypatch.setattr(settings, "identity_profile_keycloak_issuer", "")
+    identity_container.config.identity_keycloak_admin_client.override("worker")
+    identity_container.config.identity_profile_keycloak_issuer.override("")
     assert (await client.post(batch_url, headers=admin_headers)).status_code == 503
-    monkeypatch.setattr(settings, "identity_profile_keycloak_issuer", issuer)
+    identity_container.config.identity_profile_keycloak_issuer.override(issuer)
     bad_limit = await client.post(batch_url + "?limit=501", headers=admin_headers)
     assert bad_limit.status_code == 400
     assert bad_limit.json()["code"] == "invalid_reconciliation_limit"
