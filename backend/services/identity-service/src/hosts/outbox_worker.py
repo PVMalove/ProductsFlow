@@ -4,7 +4,6 @@ import logging
 import aio_pika
 from aio_pika.abc import AbstractChannel, AbstractIncomingMessage
 from kernel_platform.consumer import consume
-from kernel_platform.outbox.listener import OutboxListener, to_asyncpg_dsn
 from kernel_platform.outbox.publisher import OutboxPublisher
 from kernel_platform.outbox.settings import EVENTS_EXCHANGE_NAME
 from kernel_platform.owner_barrier import (
@@ -80,8 +79,8 @@ async def main(container: Container | None = None) -> None:
             await consume(confirmations, acknowledge, prefetch_count=1)
         publisher = OutboxPublisher(session_factory, exchange)
 
-        listener_dsn = to_asyncpg_dsn(graph.config.identity_database_url())
-        async with OutboxListener(listener_dsn) as listener:
+        async with resources(graph.outbox_listener):
+            listener = await resolve(graph.outbox_listener)
             logger.info("identity-worker: outbox publisher started (hybrid wakeup)")
             while True:
                 try:
