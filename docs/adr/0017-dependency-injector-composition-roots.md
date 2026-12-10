@@ -1,9 +1,41 @@
 # 0017. Dependency Injector composition roots and request-scoped database sessions
 
-**Status:** Accepted.
+**Status** Accepted.
 
-Each bounded context owns a declarative `dependency-injector` container in `core/container.py`; `kernel-platform` provides neither a shared container nor a shared service graph. A container receives its service's Pydantic settings through `Configuration` and owns process-scoped resources (connection pools, reusable infrastructure clients and worker-only connections), while FastAPI creates exactly one `AsyncSession` per HTTP request and shares it through that request's handler/repository/UoW graph. A session must never be initialized as a container-wide `Resource`: that would cross transaction boundaries and permit concurrent requests to share mutable SQLAlchemy state. HTTP token parsing remains a FastAPI concern; clients it needs are supplied by the container. All entrypoints use the same composition root but initialize only their context-specific resource group; the migration preserves existing connectivity/readiness behaviour.
+Catalog, Identity, and Support each own a declarative Dependency Injector container in
+`core/container.py`. Service settings enter through a `Configuration` provider.
+The container assembles adapters, repositories, units of work, and CQRS handlers.
+The shared platform libraries provide infrastructure primitives and remain independent
+of the service containers.
 
-## Consequences
+## HTTP lifecycle
 
-Endpoints receive application handlers through `@inject` and `Depends(Provide[Container.*])`; mutable `app.state` is not an application dependency registry. Application factories accept a container so tests override providers instead of mutating FastAPI dependencies or global state. The request-scope adapter is retained solely to give FastAPI an async-generator teardown boundary; it is not a hand-written application dependency chain.
+Each FastAPI app factory accepts a container and wires a fresh set of route and
+authentication callables. The ASGI entrypoint exports an app built with the production
+configuration. Tests construct their own apps and override providers on those containers.
+
+Business HTTP requests use one SQLAlchemy `AsyncSession` supplied by
+`ContextLocalResource`. The ASGI request adapter enters it using `Closing` and releases
+it when the response completes or the app raises. Handlers receive their dependencies
+via `@inject` and `Depends(Provide[Container.*])`. FastAPI handles HTTP authentication
+and error mapping. Metrics and generated API documentation bypass the session scope.
+Unit-of-work commit and rollback semantics follow [ADR 0006](0006-service-internal-architecture-baseline.md).
+
+Support reads ticket lists and their messages through the read-only engine when a
+distinct replica is configured. Its authorization checks and writes bind to the primary.
+Both bindings use the same session within a request. The Support board WebSocket opens
+a short primary session for each access check.
+
+## Process lifecycle
+
+Each entrypoint selects and closes its own process resources. Background handlers and
+CLI jobs open a bounded database session for a message, a batch, or a job.
+
+| Service | HTTP process | Background processes and jobs |
+|---|---|---|
+| Catalog | PostgreSQL, identity client preload, configured search and cache, on-demand image storage | RabbitMQ for event workers, PostgreSQL and OpenSearch for reindex, bucket creation and demo data in bootstrap |
+| Identity | PostgreSQL and local JWT verification | RabbitMQ for outbox, dedicated HTTP clients for the Keycloak worker and gRPC profile, PostgreSQL for bootstrap and account binding |
+| Support | PostgreSQL, optional read replica, Redis board listener, configured audio storage and webhook credentials | RabbitMQ for ticket and projection worker, HTTP clients for voice transcription and Telegram, PostgreSQL for bootstrap |
+
+The processes keep their existing readiness checks. Application state is supplied through
+providers. Framework instrumentation may keep its registration flags in framework state.

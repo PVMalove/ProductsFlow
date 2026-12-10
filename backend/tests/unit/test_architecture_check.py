@@ -1,3 +1,4 @@
+import ast
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,24 @@ def test_scan_reports_no_mixed_application_modules_after_support_migration() -> 
     }
 
     assert mixed == set()
+
+
+@pytest.mark.parametrize("service", ["catalog", "identity", "support"])
+def test_service_http_uses_container_without_legacy_registry(service: str) -> None:
+    src = BACKEND / "services" / f"{service}-service" / "src"
+    http = src / "hosts" / "http_api"
+    assert (src / "core" / "container.py").is_file()
+    assert not (http / "dependencies.py").exists()
+    assert not (http / "session.py").exists()
+
+    registry_accesses = [
+        f"{path.relative_to(src)}:{node.lineno}"
+        for path in http.rglob("*.py")
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.Attribute)
+        and node.attr in {"state", "dependency_overrides"}
+    ]
+    assert registry_accesses == []
 
 
 def test_scan_marks_forbidden_layer_imports_as_blocking(tmp_path: Path) -> None:
