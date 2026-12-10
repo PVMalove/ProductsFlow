@@ -1,17 +1,13 @@
 import asyncio
 import logging
-from contextlib import AsyncExitStack
-from pathlib import Path
 from time import monotonic
 
-import httpx
-from redis.asyncio import Redis
+from dependency_injector import providers
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from infrastructure.board_signals import BoardSignals
+from core.container import Container, build_container, resolve, resources
 from infrastructure.db import telegram_receipts
-from infrastructure.db.engine import build_engine
 from infrastructure.db.telegram import process_update, prune_updates
 from infrastructure.settings import settings
 from infrastructure.telegram_bot import TelegramBot, TelegramBotError
@@ -41,26 +37,25 @@ async def dispatch_receipt(
     return True
 
 
-async def main() -> None:
-    engine = build_engine(settings.support_database_url)
-    sessions = async_sessionmaker(engine, expire_on_commit=False)
-    async with AsyncExitStack() as resources:
-        resources.push_async_callback(engine.dispose)
-        board = None
-        if settings.support_redis_url:
-            redis = Redis.from_url(settings.support_redis_url, socket_connect_timeout=3)
-            resources.push_async_callback(redis.aclose)
-            board = BoardSignals(redis, settings.support_board_channel)
-        bot = None
-        if settings.support_telegram_bot_token_file:
-            logging.getLogger("httpx").setLevel(logging.WARNING)
-            client = await resources.enter_async_context(
-                httpx.AsyncClient(timeout=15, trust_env=False)
-            )
-            bot = TelegramBot(
-                client,
-                Path(settings.support_telegram_bot_token_file).read_text().strip(),
-            )
+async def main(container: Container | None = None) -> None:
+    graph = container if container is not None else build_container(settings)
+    token_file = graph.config.support_telegram_bot_token_file()
+    group: list[providers.Resource] = [
+        graph.engine,
+        graph.sessionmaker,
+        graph.redis,
+        graph.board_signals,
+    ]
+    if token_file:
+        # Telegram authenticates using a token in the URL.
+        logging.getLogger("httpx").setLevel(logging.WARNING)
+        group.append(graph.telegram_http)
+    async with resources(*group):
+        sessions = await resolve(graph.sessionmaker)
+        board = await resolve(graph.board_signals)
+        bot: TelegramBot | None = None
+        if token_file:
+            bot = await resolve(graph.telegram_bot)
         next_prune = 0.0
         while True:
             try:

@@ -1,7 +1,6 @@
 import uuid
 
 import pytest
-from fake_support_unit_of_work import FakeSupportUnitOfWork
 
 from contracts.ticket_status import TicketStatus
 from core.application.commands import (
@@ -17,6 +16,7 @@ from core.application.commands import (
 from core.application.views import ticket_view
 from core.domain.entities.ticket import Ticket, TicketMessageInvalidBodyError
 from core.domain.value_objects.ticket_id import TicketId
+from tests.unit.fake_support_unit_of_work import FakeSupportUnitOfWork
 
 
 class FakeMutationRepository:

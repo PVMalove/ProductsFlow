@@ -4,6 +4,7 @@ import asyncio
 import json
 import socket
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
@@ -14,6 +15,7 @@ import pytest_asyncio
 import uvicorn
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
+from dependency_injector import providers
 from kernel_platform.outbox.models import Base
 from redis.asyncio import Redis
 from sqlalchemy import delete, insert, select, text
@@ -25,8 +27,8 @@ from websockets.asyncio.client import connect
 from websockets.exceptions import InvalidStatus
 from websockets.typing import Origin
 
-from hosts.http_api.main import app
-from hosts.http_api.session import get_db_session
+from core.container import Container, build_container
+from hosts.http_api.main import create_app
 from hosts.telegram_worker import dispatch_receipt
 from infrastructure.audio.storage import AudioStorage
 from infrastructure.audio.transcription import Whisper
@@ -98,21 +100,27 @@ async def _api_schema(db_engine: AsyncEngine) -> AsyncIterator[None]:
 
 
 @pytest_asyncio.fixture
-async def support_api_client(
+async def support_graph(
     db_session: AsyncSession, support_private_key: bytes, _api_schema: None
-) -> AsyncIterator[httpx.AsyncClient]:
+) -> Container:
+    @asynccontextmanager
     async def override_db_session() -> AsyncIterator[AsyncSession]:
         yield db_session
 
-    app.dependency_overrides[get_db_session] = override_db_session
-    try:
-        transport = httpx.ASGITransport(app=app)
-        async with httpx.AsyncClient(
-            transport=transport, base_url="http://support"
-        ) as client:
-            yield client
-    finally:
-        app.dependency_overrides.clear()
+    graph = build_container(settings)
+    graph.sessionmaker.override(providers.Object(override_db_session))
+    return graph
+
+
+@pytest_asyncio.fixture
+async def support_api_client(
+    support_graph: Container,
+) -> AsyncIterator[httpx.AsyncClient]:
+    transport = httpx.ASGITransport(app=create_app(support_graph))
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://support"
+    ) as client:
+        yield client
 
 
 async def test_support_http_flow_covers_tickets_and_actor_states(
@@ -246,9 +254,9 @@ async def test_support_http_flow_covers_tickets_and_actor_states(
 
 async def test_ticket_lists_use_read_database_and_auth_uses_primary(
     support_api_client: httpx.AsyncClient,
+    support_graph: Container,
     support_private_key: bytes,
     db_session: AsyncSession,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     user_id = uuid4()
     primary_ticket, replica_ticket = uuid4(), uuid4()
@@ -273,12 +281,7 @@ async def test_ticket_lists_use_read_database_and_auth_uses_primary(
                         body="Help",
                     )
                 )
-            monkeypatch.setattr(
-                app.state,
-                "read_sessionmaker",
-                async_sessionmaker(replica_reader),
-                raising=False,
-            )
+            support_graph.read_engine.override(providers.Object(replica_reader))
             async with replica_reader.connect() as connection:
                 assert (
                     await connection.scalar(text("SHOW transaction_read_only")) == "on"
@@ -323,6 +326,7 @@ async def test_ticket_lists_use_read_database_and_auth_uses_primary(
             )
             assert detail.status_code == 200
         finally:
+            await db_session.rollback()
             await replica_reader.dispose()
             await replica_writer.dispose()
 
@@ -373,7 +377,7 @@ async def test_support_board_websocket_gets_committed_redis_signals(
             )
             server = uvicorn.Server(
                 uvicorn.Config(
-                    app, access_log=False, log_level="error", ws_max_size=4096
+                    create_app(), access_log=False, log_level="error", ws_max_size=4096
                 )
             )
             server_task = asyncio.create_task(server.serve(sockets=[listener]))
@@ -460,15 +464,16 @@ async def test_telegram_webhook_persists_authenticated_private_text_once(
     db_engine: AsyncEngine,
     support_private_key: bytes,
     _api_schema: None,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     user_id = uuid4()
     chat = uuid4().int % 10**9 + 1
     first = uuid4().int % 10**9 + 1
     sessions = async_sessionmaker(db_engine, expire_on_commit=False)
     env_secret = "isolated-test-webhook-secret"
-    monkeypatch.setattr(app.state, "sessionmaker", sessions, raising=False)
-    monkeypatch.setattr(app.state, "telegram_secret", env_secret, raising=False)
+    graph = build_container(settings)
+    graph.sessionmaker.override(providers.Object(sessions))
+    graph.telegram_secret.override(providers.Object(env_secret))
+    app = create_app(graph)
     async with sessions.begin() as session:
         session.add(
             UserProjectionRow(
@@ -626,7 +631,6 @@ async def test_voice_intake_is_idempotent_and_cleans_audio_after_ticket_commit(
     db_engine: AsyncEngine,
     support_private_key: bytes,
     _api_schema: None,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     owner, other = uuid4(), uuid4()
     sessions = async_sessionmaker(db_engine, expire_on_commit=False)
@@ -649,9 +653,11 @@ async def test_voice_intake_is_idempotent_and_cleans_audio_after_ticket_commit(
             del stored[intake_id]
 
     storage = Audio()
-    monkeypatch.setattr(app.state, "sessionmaker", sessions, raising=False)
-    monkeypatch.setattr(app.state, "audio_storage", storage, raising=False)
-    monkeypatch.setattr(settings, "support_intakes_enabled", True)
+    graph = build_container(settings)
+    graph.sessionmaker.override(providers.Object(sessions))
+    graph.audio_storage.override(providers.Object(storage))
+    graph.config.support_intakes_enabled.override(True)
+    app = create_app(graph)
     async with sessions.begin() as session:
         session.add_all(
             [
@@ -740,9 +746,9 @@ async def test_voice_intake_is_idempotent_and_cleans_audio_after_ticket_commit(
 
 async def test_v2_ticket_and_intake_resources(
     support_api_client: httpx.AsyncClient,
+    support_graph: Container,
     support_private_key: bytes,
     db_session: AsyncSession,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     user_id = uuid4()
     db_session.add(
@@ -755,7 +761,7 @@ async def test_v2_ticket_and_intake_resources(
         )
     )
     await db_session.commit()
-    monkeypatch.setattr(settings, "support_intakes_enabled", True)
+    support_graph.config.support_intakes_enabled.override(True)
     headers = {"Authorization": f"Bearer {_token(support_private_key, user_id)}"}
     client = support_api_client
     root = "/api/v2/tickets"

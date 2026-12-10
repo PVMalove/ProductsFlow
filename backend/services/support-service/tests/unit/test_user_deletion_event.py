@@ -3,7 +3,6 @@ import uuid
 from types import SimpleNamespace
 
 import pytest
-from fake_support_unit_of_work import FakeSupportUnitOfWork
 
 from core.application.commands import (
     ProcessUserDeletionCommand,
@@ -14,6 +13,7 @@ from hosts.ticket_worker import (
     _parse_deleted_user_event,
     _parse_user_event_snapshot,
 )
+from tests.unit.fake_support_unit_of_work import FakeSupportUnitOfWork
 
 
 def _message(

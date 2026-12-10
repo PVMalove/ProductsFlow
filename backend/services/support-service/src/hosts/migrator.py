@@ -8,7 +8,7 @@ from alembic.config import Config
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from infrastructure.db.engine import build_engine
+from core.container import Container, build_container, resolve, resources
 from infrastructure.settings import settings
 
 logger = logging.getLogger(__name__)
@@ -24,12 +24,13 @@ async def check_database_connectivity(engine: AsyncEngine) -> None:
         await connection.execute(text("SELECT 1"))
 
 
-async def check_configured_database() -> None:
-    engine = build_engine(settings.support_database_url)
-    try:
+async def check_configured_database(container: Container | None = None) -> None:
+    graph = container if container is not None else build_container(settings)
+    async with resources(graph.engine):
+        engine = await resolve(graph.engine)
+        if engine is None:
+            raise RuntimeError("SUPPORT_DATABASE_URL must be configured")
         await check_database_connectivity(engine)
-    finally:
-        await engine.dispose()
     logger.info("support-bootstrap: database connectivity verified")
 
 

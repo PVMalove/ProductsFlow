@@ -3,10 +3,8 @@ import json
 import logging
 import uuid
 from collections.abc import Awaitable, Callable
-from contextlib import AsyncExitStack
 from dataclasses import dataclass
 
-import aio_pika
 from aio_pika import ExchangeType
 from aio_pika.abc import AbstractConnection, AbstractIncomingMessage
 from kernel_platform.consumer import consume
@@ -14,15 +12,14 @@ from kernel_platform.outbox.publisher import OutboxPublisher
 from kernel_platform.outbox.settings import EVENTS_EXCHANGE_NAME
 from kernel_platform.topology import declare_topology
 from observability.tracing import configure_tracing
-from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from core.application.commands import (
     ProcessUserDeletionCommand,
     ProcessUserDeletionCommandHandler,
 )
+from core.container import Container, build_container, resolve, resources
 from infrastructure.board_signals import BoardSignals
-from infrastructure.db.engine import build_engine
 from infrastructure.db.unit_of_work import SqlSupportUnitOfWork
 from infrastructure.db.user_projection import upsert_user_projection
 from infrastructure.settings import settings
@@ -211,52 +208,46 @@ async def build_ticket_event_publisher(
     return OutboxPublisher(sessions, exchange)
 
 
-async def _relay_ticket_events(publisher: OutboxPublisher) -> None:
+async def _relay_ticket_events(publisher: OutboxPublisher, interval: float) -> None:
     while True:
         try:
             await publisher.run_once()
         except Exception:
             logger.exception("Support outbox cycle failed")
-        await asyncio.sleep(settings.support_outbox_poll_interval_seconds)
+        await asyncio.sleep(interval)
 
 
-async def main() -> None:
+async def main(container: Container | None = None) -> None:
     """Запускает консьюмер проекции user-событий и удаления Support."""
+    graph = container if container is not None else build_container(settings)
     configure_tracing("support-worker")
-    if not settings.support_database_url:
+    if not graph.config.support_database_url():
         raise RuntimeError("SUPPORT_DATABASE_URL must be configured")
-    engine = build_engine(settings.support_database_url)
-    session_factory = async_sessionmaker(engine, expire_on_commit=False)
-
-    try:
-        async with AsyncExitStack() as resources:
-            connection = await resources.enter_async_context(
-                await aio_pika.connect_robust(settings.support_amqp_url)
+    async with resources(
+        graph.engine,
+        graph.sessionmaker,
+        graph.rabbitmq,
+        graph.redis,
+        graph.board_signals,
+    ):
+        connection = await resolve(graph.rabbitmq)
+        session_factory = await resolve(graph.sessionmaker)
+        board_signals = await resolve(graph.board_signals)
+        channel = await connection.channel()
+        queue = await declare_topology(channel, service_name="support-service")
+        await consume(
+            queue,
+            build_user_event_handler(session_factory, board_signals),
+            prefetch_count=1,
+        )
+        logger.info("support-worker: user-event consumer started")
+        if graph.config.support_outbox_enabled():
+            publisher = await build_ticket_event_publisher(connection, session_factory)
+            await _relay_ticket_events(
+                publisher, graph.config.support_outbox_poll_interval_seconds()
             )
-            board_signals = None
-            if settings.support_redis_url:
-                redis = Redis.from_url(
-                    settings.support_redis_url, socket_connect_timeout=3
-                )
-                resources.push_async_callback(redis.aclose)
-                board_signals = BoardSignals(redis, settings.support_board_channel)
-            channel = await connection.channel()
-            queue = await declare_topology(channel, service_name="support-service")
-            await consume(
-                queue,
-                build_user_event_handler(session_factory, board_signals),
-                prefetch_count=1,
-            )
-            logger.info("support-worker: user-event consumer started")
-            if settings.support_outbox_enabled:
-                publisher = await build_ticket_event_publisher(
-                    connection, session_factory
-                )
-                await _relay_ticket_events(publisher)
-            else:
-                await asyncio.Future()
-    finally:
-        await engine.dispose()
+        else:
+            await asyncio.Future()
 
 
 if __name__ == "__main__":

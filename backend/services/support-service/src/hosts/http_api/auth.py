@@ -1,16 +1,16 @@
 import uuid
+from collections.abc import Awaitable, Callable
 from typing import Annotated
 
 import jwt
+from dependency_injector.wiring import Provide, inject
 from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from kernel_platform.http.errors import ApiError
 from kernel_platform.security import Actor, ActorRole
 
 from core.application.ports import UserProjectionPort
-from hosts.http_api.session import DbSessionDI
-from infrastructure.db.user_projection import SqlUserProjection
-from infrastructure.security.tokens import verified_user_id
+from core.container import Container
 
 _bearer = HTTPBearer(auto_error=False)
 
@@ -28,30 +28,9 @@ _ACCOUNT_DISABLED = ApiError(
 )
 
 
-def get_user_projection(session: DbSessionDI) -> UserProjectionPort:
-    return SqlUserProjection(session)
-
-
-UserProjectionDI = Annotated[UserProjectionPort, Depends(get_user_projection)]
-
-
-async def _verify_token(
-    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
-) -> uuid.UUID:
-    """Только локальная проверка JWT — без обращения к БД, поэтому
-    отсутствующий/невалидный токен отклоняется до того, как вообще
-    открывается сессия БД."""
-    if credentials is None:
-        raise _AUTH_REQUIRED
-    try:
-        return verified_user_id(credentials.credentials)
-    except (jwt.InvalidTokenError, KeyError, ValueError, RuntimeError, OSError) as exc:
-        raise _INVALID_TOKEN from exc
-
-
-async def get_current_actor(
-    user_id: Annotated[uuid.UUID, Depends(_verify_token)],
-    projection: UserProjectionDI,
+async def resolve_actor(
+    user_id: uuid.UUID,
+    projection: UserProjectionPort,
 ) -> Actor:
     """Строит transport-neutral `Actor` из собственной локальной проекции
     пользователя support — никогда из claims JWT (ADR 0005/0012).
@@ -66,7 +45,37 @@ async def get_current_actor(
     return Actor(id=user_id, role=ActorRole(snapshot.role))
 
 
-RequiredActor = Annotated[Actor, Depends(get_current_actor)]
+def build_auth() -> tuple[
+    Callable[..., Awaitable[uuid.UUID]], Callable[..., Awaitable[Actor]]
+]:
+    @inject
+    async def _verify_token(
+        credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+        verify: Annotated[
+            Callable[[str], uuid.UUID], Depends(Provide[Container.verify_token])
+        ],
+    ) -> uuid.UUID:
+        """Проверяет JWT локально, до обращения к проекции пользователя."""
+        if credentials is None:
+            raise _AUTH_REQUIRED
+        try:
+            return verify(credentials.credentials)
+        except (
+            jwt.InvalidTokenError,
+            KeyError,
+            ValueError,
+            RuntimeError,
+            OSError,
+        ) as exc:
+            raise _INVALID_TOKEN from exc
 
+    @inject
+    async def get_current_actor(
+        user_id: Annotated[uuid.UUID, Depends(_verify_token)],
+        projection: Annotated[
+            UserProjectionPort, Depends(Provide[Container.projection])
+        ],
+    ) -> Actor:
+        return await resolve_actor(user_id, projection)
 
-__all__ = ["RequiredActor", "get_current_actor"]
+    return _verify_token, get_current_actor

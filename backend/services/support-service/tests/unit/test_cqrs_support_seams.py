@@ -1,7 +1,6 @@
 import uuid
 
 import pytest
-from fake_support_unit_of_work import FakeSupportUnitOfWork
 
 from core.application.commands import CreateTicketCommand, CreateTicketCommandHandler
 from core.application.ports import TicketQueryPort
@@ -20,6 +19,7 @@ from core.domain.entities.ticket import Ticket
 from core.domain.repositories import MessagePage, PageInfo, TicketPage
 from core.domain.unit_of_work import SupportUnitOfWork
 from core.domain.value_objects.ticket_id import TicketId
+from tests.unit.fake_support_unit_of_work import FakeSupportUnitOfWork
 
 
 class FakeTicketRepository:

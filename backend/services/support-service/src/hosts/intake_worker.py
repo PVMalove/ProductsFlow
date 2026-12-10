@@ -1,19 +1,14 @@
 import asyncio
 import logging
-from contextlib import AsyncExitStack
-from pathlib import Path
 from time import monotonic
 
-import httpx
-from redis.asyncio import Redis
+from dependency_injector import providers
 from redis.exceptions import RedisError
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from infrastructure.audio.storage import AudioStorageError, configured_audio_storage
+from core.container import Container, build_container, resolve, resources
+from infrastructure.audio.storage import AudioStorageError
 from infrastructure.audio.transcription import TranscriptionUnavailable, Whisper
-from infrastructure.board_signals import BoardSignals
-from infrastructure.db.engine import build_engine
 from infrastructure.db.intakes import claim, clean_audio, expire_uploads, finish
 from infrastructure.settings import settings
 from infrastructure.telegram_bot import TelegramBot, TelegramBotError
@@ -21,35 +16,30 @@ from infrastructure.telegram_bot import TelegramBot, TelegramBotError
 logger = logging.getLogger(__name__)
 
 
-async def main() -> None:
-    engine = build_engine(settings.support_database_url)
-    sessions = async_sessionmaker(engine, expire_on_commit=False)
-    storage = configured_audio_storage()
-    async with AsyncExitStack() as resources:
-        resources.push_async_callback(engine.dispose)
-        redis = None
-        board = None
-        if settings.support_redis_url:
-            redis = Redis.from_url(
-                settings.support_redis_url, socket_connect_timeout=2, socket_timeout=3
-            )
-            resources.push_async_callback(redis.aclose)
-            board = BoardSignals(redis, settings.support_board_channel)
-        http = await resources.enter_async_context(
-            httpx.AsyncClient(base_url=settings.support_whisper_url, timeout=140)
-        )
-        whisper = Whisper(http)
-        telegram = None
-        if settings.support_telegram_bot_token_file:
-            # Telegram authenticates using a token in the URL.
-            logging.getLogger("httpx").setLevel(logging.WARNING)
-            telegram_http = await resources.enter_async_context(
-                httpx.AsyncClient(timeout=15)
-            )
-            telegram = TelegramBot(
-                telegram_http,
-                Path(settings.support_telegram_bot_token_file).read_text().strip(),
-            )
+async def main(container: Container | None = None) -> None:
+    graph = container if container is not None else build_container(settings)
+    token_file = graph.config.support_telegram_bot_token_file()
+    group: list[providers.Resource] = [
+        graph.engine,
+        graph.sessionmaker,
+        graph.audio_storage,
+        graph.intake_redis,
+        graph.intake_board_signals,
+        graph.whisper_http,
+    ]
+    if token_file:
+        # Telegram authenticates using a token in the URL.
+        logging.getLogger("httpx").setLevel(logging.WARNING)
+        group.append(graph.intake_telegram_http)
+    async with resources(*group):
+        sessions = await resolve(graph.sessionmaker)
+        storage = await resolve(graph.audio_storage)
+        redis = await resolve(graph.intake_redis)
+        board = await resolve(graph.intake_board_signals)
+        whisper = Whisper(await resolve(graph.whisper_http))
+        telegram: TelegramBot | None = None
+        if token_file:
+            telegram = await resolve(graph.intake_telegram_bot)
         next_expiry = 0.0
         while True:
             try:
@@ -64,7 +54,9 @@ async def main() -> None:
                         await asyncio.sleep(0.5)
                     else:
                         await redis.xread(
-                            {settings.support_intake_stream: "$"}, block=500, count=8
+                            {graph.config.support_intake_stream(): "$"},
+                            block=500,
+                            count=8,
                         )
                     continue
                 retry = False
@@ -73,7 +65,7 @@ async def main() -> None:
                     retry = True
                 elif work.is_voice:
                     try:
-                        if not settings.support_whisper_url:
+                        if not graph.config.support_whisper_url():
                             raise TranscriptionUnavailable
                         async with asyncio.timeout(150):
                             if work.telegram_file_id:
