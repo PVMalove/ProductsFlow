@@ -1,13 +1,21 @@
 import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from dependency_injector import providers
 
 from core.container import build_container
-from hosts import migrator, outbox_worker, owner_worker, search_reindex
+from hosts import (
+    grpc_api,
+    migrator,
+    outbox_worker,
+    owner_worker,
+    read_model_worker,
+    search_reindex,
+    search_worker,
+)
 from infrastructure.settings import settings
 
 
@@ -140,3 +148,59 @@ async def test_catalog_jobs_close_their_resource_groups(
     ]
     if job == "bootstrap":
         storage.ensure_bucket_exists.assert_awaited_once()
+
+
+@pytest.mark.parametrize("host", ["sales", "search", "grpc"])
+async def test_catalog_hosts_close_their_resource_groups_after_startup_failure(
+    monkeypatch: pytest.MonkeyPatch, host: str
+) -> None:
+    graph = build_container(settings)
+    events: list[str] = []
+
+    async def tracked(name: str, value: object) -> AsyncIterator[object]:
+        events.append(f"open:{name}")
+        try:
+            yield value
+        finally:
+            events.append(f"close:{name}")
+
+    broker = AsyncMock()
+    broker.channel.side_effect = RuntimeError("startup failed")
+    identity = AsyncMock()
+    identity.preload.side_effect = RuntimeError("startup failed")
+    for name, value in {
+        "engine": None,
+        "sessionmaker": None,
+        "rabbitmq": broker,
+        "open_search": object(),
+        "identity": identity,
+        "identity_http": object(),
+        "redis": object(),
+    }.items():
+        getattr(graph, name).override(providers.Resource(tracked, name, value))
+
+    expected = ["engine", "sessionmaker"]
+    if host == "sales":
+        expected.append("rabbitmq")
+        run = read_model_worker.main(graph)
+    elif host == "search":
+        expected.extend(["open_search", "rabbitmq"])
+        metrics = Mock()
+        monkeypatch.setattr(
+            search_worker, "start_http_server", lambda _: (metrics, None)
+        )
+        monkeypatch.setattr(search_worker, "poll_dlq_depth", AsyncMock())
+        run = search_worker.main(graph)
+    else:
+        expected.extend(["identity_http", "identity", "open_search"])
+        run = grpc_api.main(graph)
+
+    with pytest.raises(RuntimeError, match="startup failed"):
+        await run
+    assert events == [
+        *(f"open:{name}" for name in expected),
+        *(f"close:{name}" for name in reversed(expected)),
+    ]
+    if host == "search":
+        metrics.shutdown.assert_called_once()
+        metrics.server_close.assert_called_once()
