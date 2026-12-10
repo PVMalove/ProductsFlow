@@ -9,6 +9,7 @@ import aio_pika
 import httpx
 from aio_pika.abc import AbstractRobustConnection
 from dependency_injector import containers, providers
+from kernel_platform.outbox.listener import OutboxListener, to_asyncpg_dsn
 from kernel_platform.security.identity_client import IdentityClient
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
@@ -117,6 +118,11 @@ async def _rabbitmq(url: str) -> AsyncIterator[AbstractRobustConnection]:
         yield connection
 
 
+async def _outbox_listener(url: str) -> AsyncIterator[OutboxListener]:
+    async with OutboxListener(to_asyncpg_dsn(url)) as listener:
+        yield listener
+
+
 class Container(containers.DeclarativeContainer):
     config = providers.Configuration()
     engine = providers.Resource(
@@ -152,6 +158,7 @@ class Container(containers.DeclarativeContainer):
         config.minio_root_password,
     )
     rabbitmq = providers.Resource(_rabbitmq, config.catalog_amqp_url)
+    outbox_listener = providers.Resource(_outbox_listener, config.catalog_database_url)
 
     uow = providers.Factory(SqlCatalogUnitOfWork, request_session)
     products = providers.Factory(ProductRepository, request_session)
