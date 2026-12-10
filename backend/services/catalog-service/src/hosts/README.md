@@ -28,3 +28,7 @@ HTTP-хост и заполнение демоданными собирают о
 Из `backend/` выполните `make check pkg=catalog-service` и `make test pkg=catalog-service`.
 
 [README сервиса](../../README.md)
+
+## Композиция и ресурсы
+
+Хосты используют [контейнер Catalog](../core/container.py). HTTP открывает PostgreSQL, HTTP-клиент Identity, OpenSearch и Redis. Потребители событий отдельно открывают RabbitMQ. Reindex использует PostgreSQL и OpenSearch. Создание bucket выполняет bootstrap.

@@ -7,7 +7,7 @@ import pytest
 from dependency_injector import providers
 
 from core.container import build_container
-from hosts import outbox_worker, owner_worker
+from hosts import migrator, outbox_worker, owner_worker, search_reindex
 from infrastructure.settings import settings
 
 
@@ -29,7 +29,7 @@ async def test_owner_worker_shuts_down_only_opened_resources_when_topology_fails
     graph.rabbitmq.override(providers.Resource(tracked, "rabbitmq", AsyncMock()))
     graph.open_search.override(providers.Resource(tracked, "search", object()))
 
-    async def fail_topology(*args: object, **kwargs: object) -> None:
+    async def fail_topology(*args: object, **_kwargs: object) -> None:
         raise RuntimeError("topology unavailable")
 
     monkeypatch.setattr(owner_worker, "declare_topology", fail_topology)
@@ -84,3 +84,59 @@ async def test_outbox_closes_listener_after_worker_cancellation(
         "close:sessions",
         "close:engine",
     ]
+
+
+@pytest.mark.parametrize("job", ["bootstrap", "reindex"])
+@pytest.mark.parametrize("fails", [False, True])
+async def test_catalog_jobs_close_their_resource_groups(
+    monkeypatch: pytest.MonkeyPatch, job: str, fails: bool
+) -> None:
+    graph = build_container(settings)
+    events: list[str] = []
+
+    async def tracked(name: str, value: object) -> AsyncIterator[object]:
+        events.append(f"open:{name}")
+        try:
+            yield value
+        finally:
+            events.append(f"close:{name}")
+
+    dependency_names = (
+        "engine",
+        "sessionmaker",
+        "identity_http",
+        "identity",
+        "open_search",
+    )
+    for name in (*dependency_names, "rabbitmq", "outbox_listener"):
+        getattr(graph, name).override(providers.Resource(tracked, name, object()))
+
+    async def work(*args: object, **_kwargs: object) -> None:
+        events.append("job")
+        if fails:
+            raise RuntimeError("job failed")
+
+    if job == "bootstrap":
+        monkeypatch.delenv("SKIP_SEED", raising=False)
+        storage = AsyncMock()
+        graph.storage.override(providers.Object(storage))
+        monkeypatch.setattr(migrator, "seed_catalog_demo_data", work)
+        run = migrator.bootstrap_storage_and_demo(graph)
+        expected = ["engine", "sessionmaker", "identity_http", "identity"]
+    else:
+        monkeypatch.setattr(search_reindex.SearchReindexJob, "reconcile_live", work)
+        run = search_reindex.run(reconcile_only=True, container=graph)
+        expected = ["engine", "sessionmaker", "open_search"]
+
+    if fails:
+        with pytest.raises(RuntimeError, match="job failed"):
+            await run
+    else:
+        await run
+    assert events == [
+        *(f"open:{name}" for name in expected),
+        "job",
+        *(f"close:{name}" for name in reversed(expected)),
+    ]
+    if job == "bootstrap":
+        storage.ensure_bucket_exists.assert_awaited_once()

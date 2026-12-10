@@ -36,7 +36,7 @@ from core.application.queries.batch_checkout_quotes import (
 from core.container import Container, build_container, resolve, resources
 from hosts.grpc_read import CatalogReadService
 from infrastructure.db.product_repository import ProductRepository
-from infrastructure.settings import settings
+from infrastructure.settings import Settings, settings
 
 
 class TokenVerifier(Protocol):
@@ -157,24 +157,26 @@ class CatalogQuoteService:
         raise AssertionError("gRPC abort returned")
 
 
-def bind_server(server: grpc.aio.Server) -> int:
-    cert, key = settings.catalog_grpc_tls_cert_path, settings.catalog_grpc_tls_key_path
+def bind_server(server: grpc.aio.Server, options: Settings) -> int:
+    cert, key = options.catalog_grpc_tls_cert_path, options.catalog_grpc_tls_key_path
     if cert and key:
         credentials = grpc.ssl_server_credentials(
             [(Path(key).read_bytes(), Path(cert).read_bytes())]
         )
-        return server.add_secure_port(settings.catalog_grpc_bind, credentials)
-    if cert or key or settings.app_env.lower() in {"prod", "production"}:
+        return server.add_secure_port(options.catalog_grpc_bind, credentials)
+    if cert or key or options.app_env.lower() in {"prod", "production"}:
         raise RuntimeError("Catalog gRPC requires both TLS certificate and key")
-    return server.add_insecure_port(settings.catalog_grpc_bind)
+    return server.add_insecure_port(options.catalog_grpc_bind)
 
 
-def _delegated_verifier(http: httpx.AsyncClient) -> KeycloakAccessVerifier | None:
-    issuer = settings.catalog_checkout_keycloak_issuer
-    jwks = settings.catalog_checkout_keycloak_jwks_url
+def _delegated_verifier(
+    http: httpx.AsyncClient, options: Settings
+) -> KeycloakAccessVerifier | None:
+    issuer = options.catalog_checkout_keycloak_issuer
+    jwks = options.catalog_checkout_keycloak_jwks_url
     if not issuer and not jwks:
         return None
-    production = settings.app_env.lower() in {"prod", "production"}
+    production = options.app_env.lower() in {"prod", "production"}
     schemes = {"https"} if production else {"https", "http"}
     if any(
         (url := urlsplit(value)).scheme not in schemes or not url.hostname
@@ -195,6 +197,7 @@ def _delegated_verifier(http: httpx.AsyncClient) -> KeycloakAccessVerifier | Non
 
 async def main(container: Container | None = None) -> None:
     graph = container if container is not None else build_container(settings)
+    options = Settings(**graph.config())
     async with resources(
         graph.engine,
         graph.sessionmaker,
@@ -214,13 +217,13 @@ async def main(container: Container | None = None) -> None:
                 CatalogQuoteService(
                     sessions,
                     identity,
-                    delegated_issuer=settings.catalog_checkout_keycloak_issuer,
-                    delegated_verifier=_delegated_verifier(http),
+                    delegated_issuer=options.catalog_checkout_keycloak_issuer,
+                    delegated_verifier=_delegated_verifier(http, options),
                 ),
                 server,
             )
             search = await resolve(graph.open_search)
-            token_file = settings.catalog_grpc_read_token_file
+            token_file = options.catalog_grpc_read_token_file
             token = Path(token_file).read_text().strip() if token_file else ""
             if token:
                 signer = await contexts.enter_async_context(
@@ -230,13 +233,13 @@ async def main(container: Container | None = None) -> None:
                     CatalogReadService(
                         sessions,
                         signer,
-                        settings.minio_bucket_name_product,
+                        options.minio_bucket_name_product,
                         search,
                         token,
                     ),
                     server,
                 )
-            bind_server(server)
+            bind_server(server, options)
             await server.start()
             try:
                 await server.wait_for_termination()
