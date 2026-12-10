@@ -5,7 +5,8 @@ from kernel_domain.errors import Error
 from kernel_platform.outbox.drain import drain_events_to_outbox
 from sqlalchemy import Select, delete, func, select, tuple_, update
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.engine import Engine
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from contracts.ticket_status import TicketStatus
 from core.domain.entities.ticket import (
@@ -51,8 +52,13 @@ def _raise_for_error(error: Error) -> NoReturn:
 
 
 class TicketRepository:
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(
+        self, session: AsyncSession, *, list_engine: AsyncEngine | None = None
+    ) -> None:
         self._session = session
+        self._list_bind = (
+            {"bind": list_engine.sync_engine} if list_engine is not None else None
+        )
 
     async def create(self, ticket: Ticket) -> Ticket:
         self._session.add(
@@ -361,7 +367,13 @@ class TicketRepository:
                 > (before.created_at, before.id)
             )
             stmt = stmt.order_by(TicketModel.created_at.asc(), TicketModel.id.asc())
-            rows = list((await self._session.scalars(stmt.limit(limit + 1))).all())
+            rows = list(
+                (
+                    await self._session.scalars(
+                        stmt.limit(limit + 1), bind_arguments=self._list_bind
+                    )
+                ).all()
+            )
             has_more = len(rows) > limit
             rows = rows[:limit]
             rows.reverse()
@@ -373,13 +385,21 @@ class TicketRepository:
                     < (after.created_at, after.id)
                 )
             stmt = stmt.order_by(TicketModel.created_at.desc(), TicketModel.id.desc())
-            rows = list((await self._session.scalars(stmt.limit(limit + 1))).all())
+            rows = list(
+                (
+                    await self._session.scalars(
+                        stmt.limit(limit + 1), bind_arguments=self._list_bind
+                    )
+                ).all()
+            )
             has_more = len(rows) > limit
             rows = rows[:limit]
             has_prev = after is not None
         if not rows:
             return TicketPage([], PageInfo(None, None, False, False))
-        items = [await self._to_domain(row) for row in rows]
+        items = [
+            await self._to_domain(row, bind_arguments=self._list_bind) for row in rows
+        ]
         from core.application.pagination import encode_cursor
 
         return TicketPage(
@@ -396,7 +416,9 @@ class TicketRepository:
             ),
         )
 
-    async def _to_domain(self, row: TicketModel) -> Ticket:
+    async def _to_domain(
+        self, row: TicketModel, *, bind_arguments: dict[str, Engine] | None = None
+    ) -> Ticket:
         messages = list(
             (
                 await self._session.scalars(
@@ -404,7 +426,8 @@ class TicketRepository:
                     .where(TicketMessageModel.ticket_id == row.id)
                     .order_by(
                         TicketMessageModel.created_at.asc(), TicketMessageModel.id.asc()
-                    )
+                    ),
+                    bind_arguments=bind_arguments,
                 )
             ).all()
         )

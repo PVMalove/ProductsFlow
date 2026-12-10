@@ -46,7 +46,9 @@ class MutationSession(RecordingSession):
     async def scalar(self, statement: object) -> TicketModel:
         return self.ticket
 
-    async def scalars(self, statement: object) -> object:
+    async def scalars(
+        self, statement: object, *, bind_arguments: object = None
+    ) -> object:
         class Result:
             def all(_inner_self: object) -> list[TicketMessageModel]:
                 return [self.message]
