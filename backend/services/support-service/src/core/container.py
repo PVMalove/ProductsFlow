@@ -159,7 +159,9 @@ def _uow(session: AsyncSession, signals: BoardSignals | None) -> SqlSupportUnitO
 
 
 def _replica_url(read_url: str, primary_url: str) -> str:
-    return read_url.strip() if read_url.strip() != primary_url.strip() else ""
+    replica = read_url.strip()
+    primary = primary_url.strip()
+    return replica if primary and replica != primary else ""
 
 
 class Container(containers.DeclarativeContainer):

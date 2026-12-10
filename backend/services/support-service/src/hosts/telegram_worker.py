@@ -39,6 +39,8 @@ async def dispatch_receipt(
 
 async def main(container: Container | None = None) -> None:
     graph = container if container is not None else build_container(settings)
+    if not graph.config.support_database_url().strip():
+        raise RuntimeError("SUPPORT_DATABASE_URL must be configured")
     token_file = graph.config.support_telegram_bot_token_file()
     group: list[providers.Resource] = [
         graph.engine,
