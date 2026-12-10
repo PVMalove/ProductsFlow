@@ -2,7 +2,6 @@ import asyncio
 import logging
 
 import aio_pika
-from kernel_platform.outbox.listener import OutboxListener, to_asyncpg_dsn
 from kernel_platform.outbox.publisher import OutboxPublisher
 from kernel_platform.outbox.settings import EVENTS_EXCHANGE_NAME
 from observability.tracing import configure_tracing
@@ -30,8 +29,8 @@ async def main(container: Container | None = None) -> None:
         # gets its chance to declare the durable queue.
         await declare_search_events_queue(channel)
         publisher = OutboxPublisher(session_factory, exchange)
-        listener_dsn = to_asyncpg_dsn(graph.config.catalog_database_url())
-        async with OutboxListener(listener_dsn) as listener:
+        async with resources(graph.outbox_listener):
+            listener = await resolve(graph.outbox_listener)
             logger.info("catalog-outbox-worker: publisher started")
             while True:
                 try:
