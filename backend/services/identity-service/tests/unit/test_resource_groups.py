@@ -1,13 +1,21 @@
 import asyncio
 from collections.abc import AsyncIterator
+from pathlib import Path
 from unittest.mock import AsyncMock
+from uuid import uuid4
 
 import pytest
 from dependency_injector import providers
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from core.container import build_container
-from hosts import migrator, outbox_worker
+from hosts import (
+    bind_keycloak_profile,
+    grpc_profile,
+    keycloak_worker,
+    migrator,
+    outbox_worker,
+)
 from hosts.http_api.main import create_app
 from settings import settings
 
@@ -124,4 +132,69 @@ async def test_bootstrap_closes_only_postgres_resources(
         "seed",
         "close:sessionmaker",
         "close:engine",
+    ]
+
+
+@pytest.mark.parametrize("host", ["profile", "keycloak", "bind"])
+async def test_identity_hosts_use_only_their_declared_clients(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, host: str
+) -> None:
+    graph = build_container(settings)
+    events: list[str] = []
+    graph.config.app_env.override("test")
+    graph.config.identity_profile_keycloak_issuer.override(
+        "http://keycloak.test/realms/test"
+    )
+    graph.config.identity_profile_keycloak_jwks_url.override(
+        "http://keycloak.test/jwks"
+    )
+    graph.config.identity_profile_keycloak_clients.override("catalog")
+    graph.config.identity_keycloak_admin_client.override("fixture-client")
+    secret_file = tmp_path / "fixture"
+    secret_file.write_text("test-value")
+    graph.config.identity_keycloak_admin_secret_file.override(str(secret_file))
+
+    async def tracked(name: str, value: object) -> AsyncIterator[object]:
+        events.append(f"open:{name}")
+        try:
+            yield value
+        finally:
+            events.append(f"close:{name}")
+
+    for name in ("engine", "rabbitmq", "profile_http", "keycloak_http"):
+        getattr(graph, name).override(providers.Resource(tracked, name, AsyncMock()))
+    graph.sessionmaker.override(
+        providers.Resource(tracked, "sessionmaker", async_sessionmaker())
+    )
+
+    expected = ["engine", "sessionmaker"]
+    if host == "profile":
+        expected.append("profile_http")
+        monkeypatch.setattr(
+            grpc_profile.IdentityClient,
+            "preload",
+            AsyncMock(side_effect=RuntimeError("transport failed")),
+        )
+        run = grpc_profile.main(graph)
+    elif host == "keycloak":
+        expected.append("keycloak_http")
+        monkeypatch.setattr(
+            keycloak_worker,
+            "synchronize_one",
+            AsyncMock(side_effect=RuntimeError("transport failed")),
+        )
+        run = keycloak_worker.main(graph)
+    else:
+        monkeypatch.setattr(
+            bind_keycloak_profile,
+            "bind_profile",
+            AsyncMock(side_effect=RuntimeError("transport failed")),
+        )
+        run = bind_keycloak_profile.run(uuid4(), uuid4(), graph)
+
+    with pytest.raises(RuntimeError, match="transport failed"):
+        await run
+    assert events == [
+        *(f"open:{name}" for name in expected),
+        *(f"close:{name}" for name in reversed(expected)),
     ]
