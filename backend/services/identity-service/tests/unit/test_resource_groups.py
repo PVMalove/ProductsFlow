@@ -7,7 +7,7 @@ from dependency_injector import providers
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from core.container import build_container
-from hosts import outbox_worker
+from hosts import migrator, outbox_worker
 from hosts.http_api.main import create_app
 from settings import settings
 
@@ -78,5 +78,50 @@ async def test_http_and_outbox_open_distinct_resource_groups(
         "close:listener",
         "close:rabbitmq",
         "close:sessions",
+        "close:engine",
+    ]
+
+
+@pytest.mark.parametrize("fails", [False, True])
+async def test_bootstrap_closes_only_postgres_resources(
+    monkeypatch: pytest.MonkeyPatch, fails: bool
+) -> None:
+    graph = build_container(settings)
+    events: list[str] = []
+
+    async def tracked(name: str) -> AsyncIterator[object]:
+        events.append(f"open:{name}")
+        try:
+            yield object()
+        finally:
+            events.append(f"close:{name}")
+
+    for name in (
+        "engine",
+        "sessionmaker",
+        "rabbitmq",
+        "outbox_listener",
+        "keycloak_http",
+    ):
+        getattr(graph, name).override(providers.Resource(tracked, name))
+    graph.config.admin_email.override("admin@example.test")
+    graph.config.admin_password.override("fixture-password")
+
+    async def seed(*args: object, **_kwargs: object) -> None:
+        events.append("seed")
+        if fails:
+            raise RuntimeError("seed failed")
+
+    monkeypatch.setattr(migrator, "seed_admin_user", seed)
+    if fails:
+        with pytest.raises(RuntimeError, match="seed failed"):
+            await migrator.seed_configured_admin(graph)
+    else:
+        await migrator.seed_configured_admin(graph)
+    assert events == [
+        "open:engine",
+        "open:sessionmaker",
+        "seed",
+        "close:sessionmaker",
         "close:engine",
     ]
