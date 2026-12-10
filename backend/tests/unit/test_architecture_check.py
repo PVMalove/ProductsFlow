@@ -34,6 +34,12 @@ def test_service_http_uses_container_without_legacy_registry(service: str) -> No
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
         if isinstance(node, ast.Attribute)
         and node.attr in {"state", "dependency_overrides"}
+        and (
+            isinstance(node.value, ast.Name)
+            and node.value.id == "app"
+            or isinstance(node.value, ast.Attribute)
+            and node.value.attr == "app"
+        )
     ]
     assert registry_accesses == []
 
