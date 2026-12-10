@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import AsyncIterator
 from unittest.mock import AsyncMock
 
@@ -11,7 +12,9 @@ from hosts.http_api.main import create_app
 from settings import settings
 
 
-async def test_http_and_outbox_open_distinct_resource_groups() -> None:
+async def test_http_and_outbox_open_distinct_resource_groups(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     graph = build_container(settings)
     events: list[str] = []
 
@@ -26,6 +29,9 @@ async def test_http_and_outbox_open_distinct_resource_groups() -> None:
     broker.channel.side_effect = RuntimeError("broker unavailable")
     graph.engine.override(providers.Resource(tracked, "engine", None))
     graph.rabbitmq.override(providers.Resource(tracked, "rabbitmq", broker))
+    listener = AsyncMock()
+    listener.wait_for_wakeup.side_effect = asyncio.CancelledError()
+    graph.outbox_listener.override(providers.Resource(tracked, "listener", listener))
     graph.keycloak_http.override(providers.Resource(tracked, "keycloak", None))
     graph.profile_http.override(providers.Resource(tracked, "profile", None))
     graph.config.app_env.override("test")
@@ -49,6 +55,27 @@ async def test_http_and_outbox_open_distinct_resource_groups() -> None:
         "open:engine",
         "open:sessions",
         "open:rabbitmq",
+        "close:rabbitmq",
+        "close:sessions",
+        "close:engine",
+    ]
+
+    events.clear()
+    broker.channel.side_effect = None
+    monkeypatch.setattr(
+        outbox_worker, "_declare_user_event_consumer_topology", AsyncMock()
+    )
+    publisher = AsyncMock()
+    monkeypatch.setattr(outbox_worker, "OutboxPublisher", lambda *_: publisher)
+    with pytest.raises(asyncio.CancelledError):
+        await outbox_worker.main(graph)
+    publisher.run_once.assert_awaited_once()
+    assert events == [
+        "open:engine",
+        "open:sessions",
+        "open:rabbitmq",
+        "open:listener",
+        "close:listener",
         "close:rabbitmq",
         "close:sessions",
         "close:engine",

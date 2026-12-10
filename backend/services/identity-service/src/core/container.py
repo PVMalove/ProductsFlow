@@ -10,6 +10,7 @@ import aio_pika
 import httpx
 from aio_pika.abc import AbstractRobustConnection
 from dependency_injector import containers, providers
+from kernel_platform.outbox.listener import OutboxListener, to_asyncpg_dsn
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from core.application.commands import (
@@ -97,6 +98,11 @@ async def _http(timeout: float) -> AsyncIterator[httpx.AsyncClient]:
         yield client
 
 
+async def _outbox_listener(url: str) -> AsyncIterator[OutboxListener]:
+    async with OutboxListener(to_asyncpg_dsn(url)) as listener:
+        yield listener
+
+
 class Container(containers.DeclarativeContainer):
     config = providers.Configuration()
     engine = providers.Resource(
@@ -111,6 +117,7 @@ class Container(containers.DeclarativeContainer):
     )
     request_session = providers.ContextLocalResource(_session, sessionmaker)
     rabbitmq = providers.Resource(_rabbitmq, config.identity_amqp_url)
+    outbox_listener = providers.Resource(_outbox_listener, config.identity_database_url)
     keycloak_http = providers.Resource(_http, 4.0)
     profile_http = providers.Resource(_http, 5.0)
     token_verifier = providers.Factory(
