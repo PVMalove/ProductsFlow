@@ -6,19 +6,22 @@ legitimate race/repeat (not found, or already voided under a different
 idempotency key) is a silent no-op per D7 — no exception, no outbox row
 (mirrors `ReleaseInventoryReservationCommandHandler`, issue #370). Persistence
 is faked (`FakePaymentAuthorizationRepository`/`FakePaymentUnitOfWork`, issue
-#368's own unit-test fakes) via a monkeypatched `PaymentCommandUnitOfWork`
+#368's own unit-test fakes) via a overridden `PaymentCommandUnitOfWork`
 factory — `consume_command`'s real inbox-dedup guarantee (no second
 `command_id` invocation) is proven separately at the integration level
 (Seams for TDD #6); this seam only pins `handle_void_command`'s own business
 branching."""
 
 import uuid
+from typing import cast
 
-import pytest
+from dependency_injector import providers
 from kernel_platform.commands import Command
 from kernel_platform.outbox.models import OutboxMessage
+from sqlalchemy.ext.asyncio import AsyncSession
 
 import hosts.saga_worker.commands.payment_commands as payment_commands
+from core.container import Container
 from core.domain.entities.payment_authorization import (
     PaymentAuthorization,
     PaymentAuthorizationStatus,
@@ -53,25 +56,23 @@ def _void_command(authorization_id: uuid.UUID) -> Command:
 
 
 def _patch_uow(
-    monkeypatch: pytest.MonkeyPatch, repo: FakePaymentAuthorizationRepository
+    payment_graph: Container, repo: FakePaymentAuthorizationRepository
 ) -> None:
-    monkeypatch.setattr(
-        payment_commands,
-        "PaymentCommandUnitOfWork",
-        lambda session: FakePaymentUnitOfWork(repo),
-    )
+    payment_graph.message_uow.override(providers.Object(FakePaymentUnitOfWork(repo)))
 
 
 async def test_void_of_an_authorized_payment_adds_a_voided_outbox_message(
-    monkeypatch: pytest.MonkeyPatch,
+    payment_graph: Container,
 ) -> None:
     payment = _authorized_payment()
     repo = FakePaymentAuthorizationRepository([payment])
-    _patch_uow(monkeypatch, repo)
+    _patch_uow(payment_graph, repo)
     session = _RecordingSession()
     command = _void_command(payment.id)
 
-    await payment_commands.handle_void_command(session, command)  # type: ignore[arg-type]
+    await payment_commands.handle_void_command(
+        cast(AsyncSession, session), command, graph=payment_graph
+    )
 
     assert len(session.added) == 1
     row = session.added[0]
@@ -88,31 +89,35 @@ async def test_void_of_an_authorized_payment_adds_a_voided_outbox_message(
 
 
 async def test_void_of_an_unknown_authorization_is_a_silent_no_op(
-    monkeypatch: pytest.MonkeyPatch,
+    payment_graph: Container,
 ) -> None:
     repo = FakePaymentAuthorizationRepository()
-    _patch_uow(monkeypatch, repo)
+    _patch_uow(payment_graph, repo)
     session = _RecordingSession()
     command = _void_command(uuid.uuid4())
 
-    await payment_commands.handle_void_command(session, command)  # type: ignore[arg-type]
+    await payment_commands.handle_void_command(
+        cast(AsyncSession, session), command, graph=payment_graph
+    )
 
     assert session.added == []
 
 
 async def test_void_of_an_already_voided_payment_is_a_silent_no_op(
-    monkeypatch: pytest.MonkeyPatch,
+    payment_graph: Container,
 ) -> None:
     payment = _authorized_payment()
     payment.void("earlier-void-key")
     assert payment.status == PaymentAuthorizationStatus.VOIDED
     repo = FakePaymentAuthorizationRepository([payment])
-    _patch_uow(monkeypatch, repo)
+    _patch_uow(payment_graph, repo)
     session = _RecordingSession()
     # A different command_id than the one that produced "earlier-void-key" —
     # a genuinely different void attempt, not a broker redelivery.
     command = _void_command(payment.id)
 
-    await payment_commands.handle_void_command(session, command)  # type: ignore[arg-type]
+    await payment_commands.handle_void_command(
+        cast(AsyncSession, session), command, graph=payment_graph
+    )
 
     assert session.added == []

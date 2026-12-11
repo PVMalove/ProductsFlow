@@ -5,11 +5,10 @@
 
 from core.domain.psp_client import PspClient
 from infrastructure.psp.mock_psp_adapter import MockPspAdapter
-from settings import Settings
 
 
-def build_psp_client(settings: Settings) -> PspClient:
-    if settings.app_env == "prod":
+def build_psp_client(app_env: str) -> PspClient:
+    if app_env == "prod":
         raise RuntimeError(
             "MockPspAdapter недоступен при APP_ENV=prod — реальный "
             "PspClient-адаптер ещё не реализован (issue #368)"

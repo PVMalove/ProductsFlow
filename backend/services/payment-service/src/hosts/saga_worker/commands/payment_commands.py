@@ -14,6 +14,7 @@ Issue #374 добавляет по тому же образцу `payment.capture
 import logging
 import uuid
 from datetime import UTC, datetime
+from functools import partial
 
 from kernel_platform.commands import Command, CommandHandler
 from kernel_platform.outbox.models import OutboxMessage
@@ -23,24 +24,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from core.application.caller import SagaCaller
 from core.application.commands.authorize_payment import (
     AuthorizePaymentCommand,
-    AuthorizePaymentCommandHandler,
 )
 from core.application.commands.capture_payment import (
     CapturePaymentCommand,
-    CapturePaymentCommandHandler,
 )
 from core.application.commands.reconcile_capture import (
     ReconcileCaptureCommand,
-    ReconcileCaptureCommandHandler,
 )
 from core.application.commands.void_payment import (
     VoidPaymentCommand,
-    VoidPaymentCommandHandler,
 )
+from core.container import Container
 from core.domain.entities.payment_authorization import PaymentAuthorizationStatus
-from infrastructure.db.unit_of_work import PaymentCommandUnitOfWork
-from infrastructure.psp.factory import build_psp_client
-from settings import settings
 
 logger = logging.getLogger(__name__)
 
@@ -90,10 +85,11 @@ def _result_outbox_message(
     )
 
 
-async def handle_authorize_command(session: AsyncSession, command: Command) -> None:
+async def handle_authorize_command(
+    session: AsyncSession, command: Command, *, graph: Container
+) -> None:
     payload = command.payload
-    uow = PaymentCommandUnitOfWork(session)
-    handler = AuthorizePaymentCommandHandler(uow, build_psp_client(settings))
+    handler = graph.message_authorize(uow__session=session)
     result = await handler.execute(
         AuthorizePaymentCommand(
             actor=_SYSTEM_ACTOR,
@@ -121,10 +117,11 @@ async def handle_authorize_command(session: AsyncSession, command: Command) -> N
     )
 
 
-async def handle_void_command(session: AsyncSession, command: Command) -> None:
+async def handle_void_command(
+    session: AsyncSession, command: Command, *, graph: Container
+) -> None:
     authorization_id = uuid.UUID(str(command.payload["authorization_id"]))
-    uow = PaymentCommandUnitOfWork(session)
-    handler = VoidPaymentCommandHandler(uow)
+    handler = graph.message_void(uow__session=session)
     result = await handler.execute(
         VoidPaymentCommand(
             actor=_SYSTEM_ACTOR,
@@ -153,9 +150,10 @@ async def handle_void_command(session: AsyncSession, command: Command) -> None:
     )
 
 
-async def handle_capture_command(session: AsyncSession, command: Command) -> None:
-    uow = PaymentCommandUnitOfWork(session)
-    handler = CapturePaymentCommandHandler(uow, build_psp_client(settings))
+async def handle_capture_command(
+    session: AsyncSession, command: Command, *, graph: Container
+) -> None:
+    handler = graph.message_capture(uow__session=session)
     result = await handler.execute(
         CapturePaymentCommand(
             actor=_SYSTEM_ACTOR,
@@ -181,10 +179,9 @@ async def handle_capture_command(session: AsyncSession, command: Command) -> Non
 
 
 async def handle_lookup_capture_command(
-    session: AsyncSession, command: Command
+    session: AsyncSession, command: Command, *, graph: Container
 ) -> None:
-    uow = PaymentCommandUnitOfWork(session)
-    handler = ReconcileCaptureCommandHandler(uow, build_psp_client(settings))
+    handler = graph.message_reconcile(uow__session=session)
     result = await handler.execute(
         ReconcileCaptureCommand(
             actor=_SYSTEM_ACTOR,
@@ -217,12 +214,12 @@ async def handle_lookup_capture_command(
     )
 
 
-# Единый реестр command_type -> handler (issue #371, Seams for TDD #2) —
-# `api/worker.py::main()` регистрирует консьюмеры по нему, тест
-# `test_payment_worker_seams.py` ловит забытую регистрацию.
-COMMAND_HANDLERS: dict[str, CommandHandler] = {
-    "payment.authorize.v1": handle_authorize_command,
-    "payment.void.v1": handle_void_command,
-    "payment.capture.v1": handle_capture_command,
-    "payment.lookup_capture.v1": handle_lookup_capture_command,
-}
+def build_command_handlers(graph: Container) -> dict[str, CommandHandler]:
+    return {
+        "payment.authorize.v1": partial(handle_authorize_command, graph=graph),
+        "payment.void.v1": partial(handle_void_command, graph=graph),
+        "payment.capture.v1": partial(handle_capture_command, graph=graph),
+        "payment.lookup_capture.v1": partial(
+            handle_lookup_capture_command, graph=graph
+        ),
+    }

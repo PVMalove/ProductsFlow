@@ -20,23 +20,21 @@ from collections.abc import Awaitable, Callable
 import pytest
 import pytest_asyncio
 from aio_pika.abc import AbstractChannel
+from dependency_injector import providers
 from kernel_platform.commands import Command, consume_command, publish_command
 from kernel_platform.outbox.models import InboxMessage, OutboxMessage
 from kernel_platform.topology import COMMANDS_EXCHANGE_NAME, declare_command_topology
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-import hosts.saga_worker.commands.payment_commands as payment_commands
+from core.container import Container
 from core.domain.entities.payment_authorization import PaymentAuthorization
 from core.domain.psp_client import (
     PspAuthorizeOutcome,
     PspCaptureLookupOutcome,
     PspCaptureOutcome,
 )
-from hosts.saga_worker.commands.payment_commands import (
-    handle_capture_command,
-    handle_lookup_capture_command,
-)
+from hosts.saga_worker.commands.payment_commands import build_command_handlers
 from infrastructure.db.entity_configurations.models import PaymentAuthorizationModel
 from infrastructure.db.payment_repository import PaymentAuthorizationRepository
 from infrastructure.psp.mock_psp_adapter import MockPspAdapter
@@ -80,9 +78,9 @@ async def command_session_factory(
 
 
 @pytest.fixture
-def spy_psp(monkeypatch: pytest.MonkeyPatch) -> _SpyPspAdapter:
+def spy_psp(payment_graph: Container) -> _SpyPspAdapter:
     psp = _SpyPspAdapter()
-    monkeypatch.setattr(payment_commands, "build_psp_client", lambda settings: psp)
+    payment_graph.psp.override(providers.Object(psp))
     return psp
 
 
@@ -175,10 +173,12 @@ async def _wait_for_row(
 
 
 async def test_capture_of_an_authorized_payment_emits_captured(
+    payment_graph: Container,
     channel: AbstractChannel,
     command_session_factory: async_sessionmaker[AsyncSession],
     spy_psp: _SpyPspAdapter,
 ) -> None:
+    handlers = build_command_handlers(payment_graph)
     queue = await declare_command_topology(channel, "payment.capture.v1")
     await queue.purge()
     exchange = await channel.get_exchange(COMMANDS_EXCHANGE_NAME)
@@ -187,7 +187,9 @@ async def test_capture_of_an_authorized_payment_emits_captured(
     handled = asyncio.Event()
 
     consumer_tag = await consume_command(
-        queue, command_session_factory, _signalling(handle_capture_command, handled)
+        queue,
+        command_session_factory,
+        _signalling(handlers["payment.capture.v1"], handled),
     )
     try:
         await publish_command(exchange, command, timeout_seconds=5.0)
@@ -211,10 +213,12 @@ async def test_capture_of_an_authorized_payment_emits_captured(
 
 
 async def test_unknown_capture_is_reconciled_by_lookup_into_captured(
+    payment_graph: Container,
     channel: AbstractChannel,
     command_session_factory: async_sessionmaker[AsyncSession],
     spy_psp: _SpyPspAdapter,
 ) -> None:
+    handlers = build_command_handlers(payment_graph)
     capture_queue = await declare_command_topology(channel, "payment.capture.v1")
     lookup_queue = await declare_command_topology(channel, "payment.lookup_capture.v1")
     await capture_queue.purge()
@@ -229,12 +233,12 @@ async def test_unknown_capture_is_reconciled_by_lookup_into_captured(
     capture_tag = await consume_command(
         capture_queue,
         command_session_factory,
-        _signalling(handle_capture_command, captured_event),
+        _signalling(handlers["payment.capture.v1"], captured_event),
     )
     lookup_tag = await consume_command(
         lookup_queue,
         command_session_factory,
-        _signalling(handle_lookup_capture_command, looked_up_event),
+        _signalling(handlers["payment.lookup_capture.v1"], looked_up_event),
     )
     try:
         capture_command = _capture_command(authorization_id)
@@ -279,10 +283,12 @@ async def test_unknown_capture_is_reconciled_by_lookup_into_captured(
 
 
 async def test_confirmed_absence_emits_not_found_and_allows_a_new_capture(
+    payment_graph: Container,
     channel: AbstractChannel,
     command_session_factory: async_sessionmaker[AsyncSession],
     spy_psp: _SpyPspAdapter,
 ) -> None:
+    handlers = build_command_handlers(payment_graph)
     spy_psp.lookup_outcome = PspCaptureLookupOutcome.NOT_FOUND
     capture_queue = await declare_command_topology(channel, "payment.capture.v1")
     lookup_queue = await declare_command_topology(channel, "payment.lookup_capture.v1")
@@ -298,12 +304,12 @@ async def test_confirmed_absence_emits_not_found_and_allows_a_new_capture(
     capture_tag = await consume_command(
         capture_queue,
         command_session_factory,
-        _signalling(handle_capture_command, captured_event),
+        _signalling(handlers["payment.capture.v1"], captured_event),
     )
     lookup_tag = await consume_command(
         lookup_queue,
         command_session_factory,
-        _signalling(handle_lookup_capture_command, looked_up_event),
+        _signalling(handlers["payment.lookup_capture.v1"], looked_up_event),
     )
     try:
         first_capture = _capture_command(authorization_id)
@@ -359,10 +365,12 @@ async def test_confirmed_absence_emits_not_found_and_allows_a_new_capture(
 
 
 async def test_duplicate_capture_command_id_redelivery_calls_the_psp_once(
+    payment_graph: Container,
     channel: AbstractChannel,
     command_session_factory: async_sessionmaker[AsyncSession],
     spy_psp: _SpyPspAdapter,
 ) -> None:
+    handlers = build_command_handlers(payment_graph)
     queue = await declare_command_topology(channel, "payment.capture.v1")
     await queue.purge()
     exchange = await channel.get_exchange(COMMANDS_EXCHANGE_NAME)
@@ -371,7 +379,9 @@ async def test_duplicate_capture_command_id_redelivery_calls_the_psp_once(
     handled = asyncio.Event()
 
     consumer_tag = await consume_command(
-        queue, command_session_factory, _signalling(handle_capture_command, handled)
+        queue,
+        command_session_factory,
+        _signalling(handlers["payment.capture.v1"], handled),
     )
     try:
         await publish_command(exchange, command, timeout_seconds=5.0)

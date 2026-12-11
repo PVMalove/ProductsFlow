@@ -15,17 +15,15 @@ import uuid
 import pytest
 import pytest_asyncio
 from aio_pika.abc import AbstractChannel
+from dependency_injector import providers
 from kernel_platform.commands import Command, consume_command, publish_command
 from kernel_platform.outbox.models import InboxMessage, OutboxMessage
 from kernel_platform.topology import COMMANDS_EXCHANGE_NAME, declare_command_topology
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-import hosts.saga_worker.commands.payment_commands as payment_commands
-from hosts.saga_worker.commands.payment_commands import (
-    handle_authorize_command,
-    handle_void_command,
-)
+from core.container import Container
+from hosts.saga_worker.commands.payment_commands import build_command_handlers
 from infrastructure.db.entity_configurations.models import PaymentAuthorizationModel
 from infrastructure.psp.mock_psp_adapter import MockPspAdapter
 
@@ -34,8 +32,7 @@ pytestmark = pytest.mark.asyncio(loop_scope="session")
 
 class _SpyPspAdapter(MockPspAdapter):
     """Same counting idiom as tests/integration/conftest.py::SpyPspAdapter
-    (issue #368), redefined here because it swaps in via a monkeypatched
-    `build_psp_client`, not FastAPI's dependency override."""
+    (issue #368), registered as a container provider override."""
 
     def __init__(self) -> None:
         self.authorize_calls: list[tuple[str, int]] = []
@@ -53,9 +50,9 @@ async def command_session_factory(
 
 
 @pytest.fixture
-def spy_psp(monkeypatch: pytest.MonkeyPatch) -> _SpyPspAdapter:
+def spy_psp(payment_graph: Container) -> _SpyPspAdapter:
     psp = _SpyPspAdapter()
-    monkeypatch.setattr(payment_commands, "build_psp_client", lambda settings: psp)
+    payment_graph.psp.override(providers.Object(psp))
     return psp
 
 
@@ -153,12 +150,14 @@ async def _wait_for_status(
     ],
 )
 async def test_authorize_outcomes_produce_the_matching_outbox_event(
+    payment_graph: Container,
     channel: AbstractChannel,
     command_session_factory: async_sessionmaker[AsyncSession],
     spy_psp: _SpyPspAdapter,
     token: str,
     event_type: str,
 ) -> None:
+    handlers = build_command_handlers(payment_graph)
     queue = await declare_command_topology(channel, "payment.authorize.v1")
     await queue.purge()
     exchange = await channel.get_exchange(COMMANDS_EXCHANGE_NAME)
@@ -166,7 +165,7 @@ async def test_authorize_outcomes_produce_the_matching_outbox_event(
     handled = asyncio.Event()
 
     async def handler(session: AsyncSession, received: Command) -> None:
-        await handle_authorize_command(session, received)
+        await handlers["payment.authorize.v1"](session, received)
         handled.set()
 
     consumer_tag = await consume_command(queue, command_session_factory, handler)
@@ -195,10 +194,12 @@ async def test_authorize_outcomes_produce_the_matching_outbox_event(
 
 
 async def test_duplicate_authorize_command_id_redelivery_calls_the_psp_once(
+    payment_graph: Container,
     channel: AbstractChannel,
     command_session_factory: async_sessionmaker[AsyncSession],
     spy_psp: _SpyPspAdapter,
 ) -> None:
+    handlers = build_command_handlers(payment_graph)
     queue = await declare_command_topology(channel, "payment.authorize.v1")
     await queue.purge()
     exchange = await channel.get_exchange(COMMANDS_EXCHANGE_NAME)
@@ -206,7 +207,7 @@ async def test_duplicate_authorize_command_id_redelivery_calls_the_psp_once(
     handled = asyncio.Event()
 
     async def handler(session: AsyncSession, received: Command) -> None:
-        await handle_authorize_command(session, received)
+        await handlers["payment.authorize.v1"](session, received)
         handled.set()
 
     consumer_tag = await consume_command(queue, command_session_factory, handler)
@@ -240,10 +241,12 @@ async def test_duplicate_authorize_command_id_redelivery_calls_the_psp_once(
 
 
 async def test_void_of_an_authorized_payment_then_duplicate_and_repeat_void(
+    payment_graph: Container,
     channel: AbstractChannel,
     command_session_factory: async_sessionmaker[AsyncSession],
     spy_psp: _SpyPspAdapter,
 ) -> None:
+    handlers = build_command_handlers(payment_graph)
     authorize_queue = await declare_command_topology(channel, "payment.authorize.v1")
     void_queue = await declare_command_topology(channel, "payment.void.v1")
     await authorize_queue.purge()
@@ -253,11 +256,11 @@ async def test_void_of_an_authorized_payment_then_duplicate_and_repeat_void(
     voided_event = asyncio.Event()
 
     async def authorize_handler(session: AsyncSession, received: Command) -> None:
-        await handle_authorize_command(session, received)
+        await handlers["payment.authorize.v1"](session, received)
         authorized_event.set()
 
     async def void_handler(session: AsyncSession, received: Command) -> None:
-        await handle_void_command(session, received)
+        await handlers["payment.void.v1"](session, received)
         voided_event.set()
 
     authorize_tag = await consume_command(
@@ -309,10 +312,12 @@ async def test_void_of_an_authorized_payment_then_duplicate_and_repeat_void(
 
 
 async def test_duplicate_void_command_id_redelivery_is_deduplicated_by_the_inbox(
+    payment_graph: Container,
     channel: AbstractChannel,
     command_session_factory: async_sessionmaker[AsyncSession],
     spy_psp: _SpyPspAdapter,
 ) -> None:
+    handlers = build_command_handlers(payment_graph)
     """Mirrors `test_duplicate_authorize_command_id_redelivery_calls_the_psp_once`
     but for the void queue: redelivering the exact same void `Command` object
     (same `command_id`) must be caught by the inbox-layer gate itself, not
@@ -327,11 +332,11 @@ async def test_duplicate_void_command_id_redelivery_is_deduplicated_by_the_inbox
     voided_event = asyncio.Event()
 
     async def authorize_handler(session: AsyncSession, received: Command) -> None:
-        await handle_authorize_command(session, received)
+        await handlers["payment.authorize.v1"](session, received)
         authorized_event.set()
 
     async def void_handler(session: AsyncSession, received: Command) -> None:
-        await handle_void_command(session, received)
+        await handlers["payment.void.v1"](session, received)
         voided_event.set()
 
     authorize_tag = await consume_command(

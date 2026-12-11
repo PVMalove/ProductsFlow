@@ -5,19 +5,14 @@ import pytest
 
 from infrastructure.psp.factory import build_psp_client
 from infrastructure.psp.mock_psp_adapter import MockPspAdapter
-from settings import Settings
 
 
 def test_build_psp_client_returns_mock_adapter_outside_prod() -> None:
-    settings = Settings(app_env="dev")
-
-    client = build_psp_client(settings)
+    client = build_psp_client("dev")
 
     assert isinstance(client, MockPspAdapter)
 
 
 def test_build_psp_client_fails_fast_under_prod() -> None:
-    settings = Settings(app_env="prod")
-
     with pytest.raises(RuntimeError):
-        build_psp_client(settings)
+        build_psp_client("prod")

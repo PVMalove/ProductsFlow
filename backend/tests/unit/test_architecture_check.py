@@ -21,7 +21,7 @@ def test_scan_reports_no_mixed_application_modules_after_support_migration() -> 
 
 
 @pytest.mark.parametrize(
-    "service", ["catalog", "identity", "support", "order", "inventory"]
+    "service", ["catalog", "identity", "support", "order", "inventory", "payment"]
 )
 def test_service_http_uses_container_without_legacy_registry(service: str) -> None:
     src = BACKEND / "services" / f"{service}-service" / "src"
