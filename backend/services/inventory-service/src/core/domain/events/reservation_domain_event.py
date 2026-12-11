@@ -6,6 +6,8 @@ from typing import Any
 
 from kernel_domain.domain_event import DomainEvent
 
+from core.domain.events.inventory_event_type import InventoryEventType
+
 # Поля ниже нарочно несут примитивные `(product_id, quantity)`-пары, не
 # `domain.entities.reservation.ReservationLine` — событие не должно тянуть за
 # собой сущность (циклический импорт `reservation.py` <-> этот модуль),
@@ -19,8 +21,8 @@ class InventoryReserved(DomainEvent):
     подтверждены все строки, частично или ни одной (D1, AC2) — покрывает
     все три исхода единым событием."""
 
-    aggregate_type: str = "Reservation"
-    event_type: str = "inventory.reserved.v1"
+    aggregate_type: str = InventoryEventType.RESERVATION_CREATED.aggregate_type
+    event_type: str = InventoryEventType.RESERVATION_CREATED.wire_name
 
     order_id: uuid.UUID
     expires_at: datetime
@@ -52,8 +54,8 @@ class InventoryAllocated(DomainEvent):
     не меняется (та же сумма уже учтена `reserve()`), поэтому событие несёт
     только сами строки, без количественного эффекта на остаток."""
 
-    aggregate_type: str = "Reservation"
-    event_type: str = "inventory.allocated.v1"
+    aggregate_type: str = InventoryEventType.RESERVATION_ALLOCATED.aggregate_type
+    event_type: str = InventoryEventType.RESERVATION_ALLOCATED.wire_name
 
     order_id: uuid.UUID
     allocated_lines: tuple[tuple[uuid.UUID, int], ...]
@@ -78,8 +80,8 @@ class InventoryReleased(DomainEvent):
     идентичен («эти строки снова свободны»), `reason` даёт достаточную
     дифференциацию без удвоения wire-поверхности."""
 
-    aggregate_type: str = "Reservation"
-    event_type: str = "inventory.released.v1"
+    aggregate_type: str = InventoryEventType.RESERVATION_RELEASED.aggregate_type
+    event_type: str = InventoryEventType.RESERVATION_RELEASED.wire_name
 
     order_id: uuid.UUID
     reason: str

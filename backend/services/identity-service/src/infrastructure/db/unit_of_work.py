@@ -1,6 +1,6 @@
 """Реализация транзакционной границы identity на SQLAlchemy."""
 
-from kernel_platform.unit_of_work import SqlAlchemyUnitOfWork
+from persistence_postgres.unit_of_work import SqlAlchemyUnitOfWork
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.domain.repositories import UserRepository

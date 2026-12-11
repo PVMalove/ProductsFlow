@@ -8,3 +8,8 @@
 Пакет подключается к тестам. Интеграционные проверки используют отдельные контейнеры и не обращаются к данным рабочей среды.
 
 Из `backend/` выполните `make check pkg=test-support` и `make test pkg=test-support`.
+
+`test_support.sqlserver` предоставляет `sqlserver_connection`. Для вызова
+`url()` с последующим подключением через SQLAlchemy нужны `aioodbc` и
+Microsoft ODBC Driver 18. Образ можно выбрать через
+`PRODUCTSFLOW_TEST_SQLSERVER_IMAGE`.

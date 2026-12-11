@@ -15,8 +15,8 @@ from typing import cast
 import pytest
 from aio_pika.abc import AbstractIncomingMessage
 from kernel_domain.result import Result
-from kernel_platform.outbox.models import OutboxMessage
 from kernel_platform.security import Actor, ActorRole
+from persistence_postgres.outbox.models import OutboxMessage
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 

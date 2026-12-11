@@ -2,7 +2,7 @@ import uuid
 from collections.abc import Callable, Iterable
 from datetime import datetime, timedelta
 
-from kernel_platform.outbox.drain import drain_events_to_outbox
+from persistence_postgres.outbox.drain import drain_events_to_outbox
 from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 

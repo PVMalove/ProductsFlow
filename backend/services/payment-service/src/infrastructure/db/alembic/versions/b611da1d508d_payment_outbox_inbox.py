@@ -21,7 +21,7 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
     """Upgrade schema."""
-    # `outbox_messages`/`inbox_messages` (kernel_platform.outbox.models,
+    # `outbox_messages`/`inbox_messages` (persistence_postgres.outbox.models,
     # issue #365's contract, ADR 0006) — payment-service becomes its first
     # real message producer/consumer in this ticket (issue #371,
     # architectural brief D1): the shared Base import registers both models,

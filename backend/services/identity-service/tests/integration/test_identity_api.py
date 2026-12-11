@@ -10,8 +10,8 @@ import jwt
 import pytest
 import pytest_asyncio
 from dependency_injector import providers
-from kernel_platform.outbox.models import Base, OutboxMessage
 from kernel_platform.owner_barrier import REQUEST_EVENT, OwnerBarrier, OwnerBarrierProof
+from persistence_postgres.outbox.models import Base, OutboxMessage
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 

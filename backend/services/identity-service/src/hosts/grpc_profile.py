@@ -9,9 +9,9 @@ from urllib.parse import urlsplit
 import grpc
 import httpx
 import jwt
-from kernel_platform.grpc_contracts import identity_profile_pb2 as messages
-from kernel_platform.grpc_contracts import identity_profile_pb2_grpc as services
-from kernel_platform.security.identity_client import IdentityClient
+from contracts_grpc import identity_profile_pb2 as messages
+from contracts_grpc import identity_profile_pb2_grpc as services
+from security_identity.identity_client import IdentityClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from core.application.queries.get_current_user import (

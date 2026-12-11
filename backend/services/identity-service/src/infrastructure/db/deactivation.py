@@ -1,9 +1,9 @@
 from datetime import UTC, datetime
 from uuid import UUID
 
-from kernel_platform.outbox.models import OutboxMessage
-from kernel_platform.outbox.trace_context import serialize_trace_context
 from kernel_platform.owner_barrier import REQUEST_EVENT, OwnerBarrier
+from observability_core.trace_context import serialize_trace_context
+from persistence_postgres.outbox.models import OutboxMessage
 from sqlalchemy import func, or_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 

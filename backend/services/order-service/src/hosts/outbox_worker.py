@@ -4,13 +4,14 @@ import asyncio
 import logging
 
 from aio_pika import ExchangeType
-from kernel_platform.outbox.kafka import OrderKafkaDelivery, kafka_broker, open_producer
-from kernel_platform.outbox.listener import OutboxListener
-from kernel_platform.outbox.publisher import OutboxPublisher
 from kernel_platform.outbox.settings import EVENTS_EXCHANGE_NAME
-from kernel_platform.topology import COMMANDS_EXCHANGE_NAME, declare_command_topology
+from messaging_kafka.outbox import OrderKafkaDelivery, kafka_broker, open_producer
+from messaging_rabbitmq.outbox import OutboxPublisher
+from messaging_rabbitmq.topology import COMMANDS_EXCHANGE_NAME, declare_command_topology
 from observability.formatters import configure_logging
-from observability.tracing import configure_tracing
+from observability_core.tracing import configure_tracing
+from order_contracts.saga import COMMAND_TYPES
+from persistence_postgres.outbox.listener import OutboxListener
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from core.container import Container, build_container, resolve, resources
@@ -20,7 +21,6 @@ from infrastructure.amqp.reply_topology import (
 )
 from infrastructure.amqp.reservation_outbox_publisher import ReservationOutboxPublisher
 from infrastructure.db.kafka_outbox import publish_kafka_once
-from infrastructure.db.saga_command_outbox_repository import COMMAND_TYPES
 from settings import Settings, settings
 
 logger = logging.getLogger(__name__)

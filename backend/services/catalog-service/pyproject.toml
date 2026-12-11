@@ -4,6 +4,12 @@ version = "0.1.0"
 description = "catalog-service — домен Product, персистентность, outbox-запись мутаций (ADR 0013/0020/0021, issue #148)."
 requires-python = ">=3.14"
 dependencies = [
+    "contracts-grpc",
+    "security-identity",
+    "messaging-kafka",
+    "messaging-rabbitmq",
+    "persistence-postgres",
+    "observability-core",
     "aioboto3>=15.5.0",
     "alembic>=1.19.1",
     "asyncpg>=0.31.0",
@@ -12,7 +18,7 @@ dependencies = [
     "faker>=40.37.0",
     "fastapi>=0.141.1",
     "kernel-domain",
-    "kernel-platform[grpc,kafka]",
+    "kernel-platform",
     "observability",
     "prometheus-client>=0.21.0",
     "pydantic-settings>=2.0.0",
@@ -23,6 +29,12 @@ dependencies = [
 ]
 
 [tool.uv.sources]
+contracts-grpc = { workspace = true }
+security-identity = { workspace = true }
+messaging-kafka = { workspace = true }
+messaging-rabbitmq = { workspace = true }
+persistence-postgres = { workspace = true }
+observability-core = { workspace = true }
 kernel-domain = { workspace = true }
 kernel-platform = { workspace = true }
 observability = { workspace = true }

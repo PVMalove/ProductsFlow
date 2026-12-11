@@ -11,30 +11,21 @@ debt R5 брифа #375); `ReservationOutboxModel`/`ReservationOutboxPublisher`
 import uuid
 from typing import Any
 
+from order_contracts.saga import (
+    ALLOCATE_COMMAND_TYPE,
+    AUTHORIZE_COMMAND_TYPE,
+    CAPTURE_COMMAND_TYPE,
+    LOOKUP_CAPTURE_COMMAND_TYPE,
+    RELEASE_COMMAND_TYPE,
+    RESERVE_COMMAND_TYPE,
+    VOID_COMMAND_TYPE,
+)
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.application.ports import CaptureReconciliationOutbox
 from core.domain.entities.order import OrderLine
 from infrastructure.db.entity_configurations.models import ReservationOutboxModel
-
-RESERVE_COMMAND_TYPE = "inventory.reserve.v1"
-AUTHORIZE_COMMAND_TYPE = "payment.authorize.v1"
-RELEASE_COMMAND_TYPE = "inventory.release.v1"
-ALLOCATE_COMMAND_TYPE = "inventory.allocate.v1"
-CAPTURE_COMMAND_TYPE = "payment.capture.v1"
-LOOKUP_CAPTURE_COMMAND_TYPE = "payment.lookup_capture.v1"
-VOID_COMMAND_TYPE = "payment.void.v1"
-# Все типы, которые order-worker публикует — для объявления command-топологии.
-COMMAND_TYPES = (
-    RESERVE_COMMAND_TYPE,
-    AUTHORIZE_COMMAND_TYPE,
-    RELEASE_COMMAND_TYPE,
-    ALLOCATE_COMMAND_TYPE,
-    CAPTURE_COMMAND_TYPE,
-    LOOKUP_CAPTURE_COMMAND_TYPE,
-    VOID_COMMAND_TYPE,
-)
 
 
 class SagaCommandOutboxRepository:

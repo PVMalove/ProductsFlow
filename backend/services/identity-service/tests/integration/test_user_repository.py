@@ -5,8 +5,8 @@ from typing import Any
 
 import pytest
 import pytest_asyncio
-from kernel_platform.outbox.models import Base, OutboxMessage
 from observability.context import actor_id_var
+from persistence_postgres.outbox.models import Base, OutboxMessage
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 

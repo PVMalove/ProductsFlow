@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from httpx import ASGITransport, AsyncClient
+from observability_core.tracing import build_tracer_provider
 from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
@@ -12,7 +13,6 @@ from starlette.applications import Starlette
 from observability.context import span_id_var, trace_id_var
 from observability.middleware import RequestContextMiddleware
 from observability.tracing import (
-    build_tracer_provider,
     instrument_httpx,
     instrument_sqlalchemy,
 )

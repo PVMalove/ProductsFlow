@@ -6,6 +6,12 @@
 - [Метрики БД](src/observability/db_metrics.py) измеряют операции SQLAlchemy.
 - [Трассировка](src/observability/tracing.py) настраивает инструментацию FastAPI, HTTPX и SQLAlchemy.
 
-Инструментацию подключают HTTP-хосты и воркеры. Контекст асинхронной доставки переносит kernel-platform.
+Инструментацию подключают HTTP-хосты и воркеры. Контекст асинхронной доставки переносит observability-core.
 
 Из `backend/` выполните `make check pkg=observability` и `make test pkg=observability`.
+
+`harden_web_app` подключает сжатие Brotli/Gzip, проверку доверенных
+`X-Forwarded-For` и `X-Forwarded-Proto` и лимиты на IP с политиками
+`strict-write`, `search`, `upload` и `webhook`. Лимиты действуют на один
+процесс. Для публичных ответов `http_cache` задаёт ETag и условный 304,
+а для авторизованных запросов может установить `private, no-store`.

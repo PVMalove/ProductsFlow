@@ -16,8 +16,8 @@ import uuid
 from typing import cast
 
 from dependency_injector import providers
-from kernel_platform.commands import Command
-from kernel_platform.outbox.models import OutboxMessage
+from messaging_rabbitmq.commands import Command
+from persistence_postgres.outbox.models import OutboxMessage
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import hosts.saga_worker.commands.payment_commands as payment_commands

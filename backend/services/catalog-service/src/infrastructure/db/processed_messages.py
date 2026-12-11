@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 
-from kernel_platform.outbox.models import Base
+from persistence_postgres.outbox.models import Base
 from sqlalchemy import BigInteger, DateTime, func
 from sqlalchemy.orm import Mapped, mapped_column
 

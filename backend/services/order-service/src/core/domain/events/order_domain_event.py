@@ -4,6 +4,8 @@ from typing import Any
 
 from kernel_domain.domain_event import DomainEvent
 
+from core.domain.events.order_event_type import OrderEventType
+
 
 @dataclass(frozen=True)
 class SoldOrderItem:
@@ -24,7 +26,7 @@ class OrderCompleted(DomainEvent):
     `payment.captured.v1`, то есть UUID команды списания или сверки этого Order."""
 
     aggregate_type: str = "Order"
-    event_type: str = "order.completed.v1"
+    event_type: str = OrderEventType.COMPLETED.wire_name
 
     order_id: uuid.UUID
     causation_id: uuid.UUID

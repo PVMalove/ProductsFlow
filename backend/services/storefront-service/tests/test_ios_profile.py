@@ -5,10 +5,10 @@ from uuid import uuid4
 import grpc
 import httpx
 import jwt
+from contracts_grpc import identity_profile_pb2 as messages
+from contracts_grpc import identity_profile_pb2_grpc as services
 from cryptography.hazmat.primitives.asymmetric import rsa
 from jwt.algorithms import RSAAlgorithm
-from kernel_platform.grpc_contracts import identity_profile_pb2 as messages
-from kernel_platform.grpc_contracts import identity_profile_pb2_grpc as services
 
 from hosts.http_api import app
 from infrastructure.profile_rpc import KeycloakProfileGateway

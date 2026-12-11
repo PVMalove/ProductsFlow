@@ -4,11 +4,14 @@ version = "0.1.0"
 description = "Storefront BFF for Web and iOS"
 requires-python = ">=3.14"
 dependencies = [
+    "contracts-grpc",
+    "order-contracts",
+    "security-identity",
     "cryptography>=50.0.0",
     "fastapi>=0.141.1",
     "googleapis-common-protos",
     "httpx>=0.28.1",
-    "kernel-platform[grpc]",
+    "kernel-platform",
     "observability",
     "pydantic-settings>=2.0.0",
     "pyjwt>=2.13.0",
@@ -17,6 +20,9 @@ dependencies = [
 ]
 
 [tool.uv.sources]
+contracts-grpc = { workspace = true }
+order-contracts = { workspace = true }
+security-identity = { workspace = true }
 kernel-platform = { workspace = true }
 observability = { workspace = true }
 

@@ -2,7 +2,7 @@ import uuid
 from typing import NoReturn
 
 from kernel_domain.errors import Error
-from kernel_platform.outbox.drain import drain_events_to_outbox
+from persistence_postgres.outbox.drain import drain_events_to_outbox
 from sqlalchemy import Select, delete, func, select, tuple_, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import Engine

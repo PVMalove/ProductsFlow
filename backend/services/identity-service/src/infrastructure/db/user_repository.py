@@ -1,5 +1,5 @@
-from kernel_platform.outbox.drain import drain_events_to_outbox
 from kernel_platform.pagination import Cursor, PageInfo, encode_cursor
+from persistence_postgres.outbox.drain import drain_events_to_outbox
 from sqlalchemy import Select, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 

@@ -8,9 +8,9 @@ import aio_pika
 import httpx
 import pytest
 from aio_pika.abc import AbstractChannel
-from kernel_platform.outbox.models import OutboxMessage
 from kernel_platform.outbox.settings import EVENTS_EXCHANGE_NAME
 from kernel_platform.security import Actor, ActorRole
+from persistence_postgres.outbox.models import OutboxMessage
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 

@@ -17,6 +17,12 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from aio_pika.abc import AbstractIncomingMessage
+from order_contracts.saga import (
+    ALLOCATED_EVENT_TYPE,
+    INVENTORY_EVENT_TYPES,
+    RELEASED_EVENT_TYPE,
+    RESERVED_EVENT_TYPE,
+)
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from core.application.commands.apply_allocation_result import (
@@ -37,12 +43,6 @@ from hosts.saga_worker.commands.inbox import (
     ParsedEvent,
     claim_message,
     parse_outbox_message_id,
-)
-from infrastructure.amqp.reply_topology import (
-    ALLOCATED_EVENT_TYPE,
-    INVENTORY_EVENT_TYPES,
-    RELEASED_EVENT_TYPE,
-    RESERVED_EVENT_TYPE,
 )
 from infrastructure.db.cart_repository import CartRepository
 from infrastructure.db.order_repository import OrderRepository

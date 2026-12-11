@@ -5,13 +5,13 @@ from uuid import uuid4
 import grpc
 import httpx
 import jwt
+from contracts_grpc.money_pb2 import Money
 from cryptography.hazmat.primitives.asymmetric import rsa
 from google.protobuf.timestamp_pb2 import Timestamp
 from jwt.algorithms import RSAAlgorithm
-from kernel_platform.grpc_contracts import order_customer_pb2 as wire
-from kernel_platform.grpc_contracts import order_customer_pb2_grpc as services
-from kernel_platform.grpc_contracts.money_pb2 import Money
-from kernel_platform.security.keycloak_access import (
+from order_contracts import order_customer_pb2 as wire
+from order_contracts import order_customer_pb2_grpc as services
+from security_identity.keycloak_access import (
     KeycloakAccessVerifier,
     KeycloakExchange,
 )

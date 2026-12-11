@@ -4,13 +4,20 @@ version = "0.1.0"
 description = "order-service — серверная корзина (Cart/CartLine, issue #369): владелец создаёт/читает/меняет/удаляет только свои строки, за REST API."
 requires-python = ">=3.14"
 dependencies = [
+    "contracts-grpc",
+    "order-contracts",
+    "security-identity",
+    "messaging-kafka",
+    "messaging-rabbitmq",
+    "persistence-postgres",
+    "observability-core",
     "dependency-injector>=4.49.1,<5",
     "alembic>=1.19.1",
     "asyncpg>=0.31.0",
     "fastapi>=0.141.1",
     "googleapis-common-protos",
     "kernel-domain",
-    "kernel-platform[grpc,kafka]",
+    "kernel-platform",
     "observability",
     "pydantic-settings>=2.0.0",
     "sqlalchemy[asyncio]>=2.0",
@@ -18,6 +25,13 @@ dependencies = [
 ]
 
 [tool.uv.sources]
+contracts-grpc = { workspace = true }
+order-contracts = { workspace = true }
+security-identity = { workspace = true }
+messaging-kafka = { workspace = true }
+messaging-rabbitmq = { workspace = true }
+persistence-postgres = { workspace = true }
+observability-core = { workspace = true }
 kernel-domain = { workspace = true }
 kernel-platform = { workspace = true }
 observability = { workspace = true }

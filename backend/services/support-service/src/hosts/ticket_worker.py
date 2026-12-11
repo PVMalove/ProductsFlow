@@ -7,11 +7,11 @@ from dataclasses import dataclass
 
 from aio_pika import ExchangeType
 from aio_pika.abc import AbstractConnection, AbstractIncomingMessage
-from kernel_platform.consumer import consume
-from kernel_platform.outbox.publisher import OutboxPublisher
 from kernel_platform.outbox.settings import EVENTS_EXCHANGE_NAME
-from kernel_platform.topology import declare_topology
-from observability.tracing import configure_tracing
+from messaging_rabbitmq.consumer import consume
+from messaging_rabbitmq.outbox import OutboxPublisher
+from messaging_rabbitmq.topology import declare_topology
+from observability_core.tracing import configure_tracing
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from core.application.commands import (

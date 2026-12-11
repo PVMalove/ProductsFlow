@@ -2,13 +2,10 @@ import aio_pika
 import pytest
 from aio_pika.abc import AbstractChannel
 from kernel_platform.outbox.settings import EVENTS_EXCHANGE_NAME
+from order_contracts.saga import INVENTORY_EVENT_TYPES, PAYMENT_EVENT_TYPES
 from pamqp.commands import Basic
 
-from infrastructure.amqp.reply_topology import (
-    INVENTORY_EVENT_TYPES,
-    PAYMENT_EVENT_TYPES,
-    declare_order_reply_queues,
-)
+from infrastructure.amqp.reply_topology import declare_order_reply_queues
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 

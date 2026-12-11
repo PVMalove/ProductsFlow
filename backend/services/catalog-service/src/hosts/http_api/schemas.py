@@ -42,10 +42,9 @@ from core.application.search_cursor import (
     decode_search_cursor,
     resolve_search_sort,
 )
+from core.domain.image_content_type import ImageContentType
 from core.domain.product_image import MAX_PRODUCT_IMAGE_BYTES
 from core.domain.repositories import ProductListSortOption
-
-_ALLOWED_IMAGE_CONTENT_TYPES = frozenset({"image/jpeg", "image/png", "image/webp"})
 
 
 class ProductCreateRequest(BaseModel):
@@ -240,7 +239,8 @@ class ProductImageUploadRequest(BaseModel):
     async def to_command(
         self, *, file: UploadFile, actor: Actor
     ) -> UpsertProductImageCommand:
-        if file.content_type not in _ALLOWED_IMAGE_CONTENT_TYPES:
+        content_type = ImageContentType.try_from_name(file.content_type)
+        if content_type is None:
             raise ProductImageUnsupportedMediaTypeError
         body = await file.read(MAX_PRODUCT_IMAGE_BYTES + 1)
         if len(body) > MAX_PRODUCT_IMAGE_BYTES:
@@ -249,7 +249,7 @@ class ProductImageUploadRequest(BaseModel):
             product_id=self.product_id,
             actor=actor,
             body=body,
-            content_type=file.content_type,
+            content_type=content_type.wire_name,
         )
 
     def to_query(self, *, actor: Actor) -> GetProductImageQuery:

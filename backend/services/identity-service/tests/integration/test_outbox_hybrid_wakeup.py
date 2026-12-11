@@ -7,13 +7,13 @@ import aio_pika
 import pytest
 import pytest_asyncio
 from aio_pika.abc import AbstractExchange, AbstractRobustConnection
-from kernel_platform.outbox.listener import (
+from messaging_rabbitmq.outbox import OutboxPublisher
+from persistence_postgres.outbox.listener import (
     NOTIFICATION_CHANNEL,
     OutboxListener,
     to_asyncpg_dsn,
 )
-from kernel_platform.outbox.models import Base, OutboxMessage
-from kernel_platform.outbox.publisher import OutboxPublisher
+from persistence_postgres.outbox.models import Base, OutboxMessage
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 from testcontainers.community.postgres import PostgresContainer

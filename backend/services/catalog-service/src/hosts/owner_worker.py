@@ -3,14 +3,14 @@ import logging
 from collections.abc import Awaitable, Callable
 
 from aio_pika.abc import AbstractIncomingMessage
-from kernel_platform.consumer import consume
 from kernel_platform.owner_barrier import (
     REQUEST_EVENT,
     REQUEST_QUEUE,
     OwnerBarrierProof,
 )
-from kernel_platform.topology import declare_topology
-from observability.tracing import configure_tracing
+from messaging_rabbitmq.consumer import consume
+from messaging_rabbitmq.topology import declare_topology
+from observability_core.tracing import configure_tracing
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from core.application.owner_lifecycle import parse_owner_lifecycle

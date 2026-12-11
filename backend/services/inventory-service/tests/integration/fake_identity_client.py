@@ -3,7 +3,7 @@ from typing import Any
 
 import httpx
 import jwt
-from kernel_platform.security.identity_client import CurrentUserInfo
+from security_identity.identity_client import CurrentUserInfo
 
 
 class FakeIdentityClient:

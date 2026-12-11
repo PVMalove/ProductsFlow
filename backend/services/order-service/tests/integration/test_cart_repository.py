@@ -16,8 +16,8 @@ import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
-from kernel_platform.outbox.listener import OutboxListener, to_asyncpg_dsn
-from kernel_platform.outbox.models import OutboxMessage
+from persistence_postgres.outbox.listener import OutboxListener, to_asyncpg_dsn
+from persistence_postgres.outbox.models import OutboxMessage
 from sqlalchemy import Connection, delete, insert, inspect, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker

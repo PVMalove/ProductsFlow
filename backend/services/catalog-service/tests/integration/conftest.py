@@ -5,7 +5,7 @@ import httpx
 import pytest
 import pytest_asyncio
 from dependency_injector import providers
-from kernel_platform.outbox.models import Base
+from persistence_postgres.outbox.models import Base
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from core.container import Container, build_container

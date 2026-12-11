@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 
 import pytest
-from kernel_platform.outbox.models import OutboxMessage
+from persistence_postgres.outbox.models import OutboxMessage
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 

@@ -3,8 +3,8 @@ from collections.abc import Awaitable
 from pathlib import Path
 
 import grpc
-from kernel_platform.grpc_contracts import catalog_read_pb2 as wire
-from kernel_platform.grpc_contracts import catalog_read_pb2_grpc as services
+from contracts_grpc import catalog_read_pb2 as wire
+from contracts_grpc import catalog_read_pb2_grpc as services
 
 from contracts.catalog import CatalogItem, Money, ProductDetails, ProductSummary
 from core.application.catalog import (

@@ -9,9 +9,9 @@ import aio_pika
 import pytest
 from aio_pika import ExchangeType
 from aio_pika.abc import AbstractChannel, AbstractIncomingMessage
-from kernel_platform.consumer import consume
 from kernel_platform.outbox.settings import EVENTS_EXCHANGE_NAME
-from kernel_platform.topology import DLX_EXCHANGE_NAME, RETRY_STAGE_TTL_MS
+from messaging_rabbitmq.consumer import consume
+from messaging_rabbitmq.topology import DLX_EXCHANGE_NAME, RETRY_STAGE_TTL_MS
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from core.application.ports import OwnerSearchState, ProductSearchIndexer

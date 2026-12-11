@@ -7,6 +7,7 @@ import json
 import uuid
 
 import pytest
+from order_contracts.saga import PAYMENT_EVENT_TYPES
 
 from core.domain.entities.order import AuthorizationOutcome
 from hosts.saga_worker.commands.payment_event_handler import (
@@ -14,7 +15,6 @@ from hosts.saga_worker.commands.payment_event_handler import (
     parse_capture_result,
     parse_voided_order_id,
 )
-from infrastructure.amqp.reply_topology import PAYMENT_EVENT_TYPES
 
 
 def _body(*, order_id: uuid.UUID, authorization_id: uuid.UUID) -> bytes:

@@ -108,7 +108,7 @@ async def poll_dlq_depth(
 ) -> None:
     """Периодически опрашивает RabbitMQ Management API за глубиной
     `{queue_name}.dlq` (issue #293 acceptance criterion 4) — то же соглашение
-    об имени DLQ, что `kernel_platform.topology.declare_topology` уже
+    об имени DLQ, что `messaging_rabbitmq.topology.declare_topology` уже
     использует для остальных consumer'ов платформы. Сама очередь появится,
     только когда issue #294 подключит dead-lettering к очереди поиска; пока
     её нет, `GET` отвечает 404, и метрика остаётся на нуле."""

@@ -3,7 +3,7 @@ import logging
 from datetime import UTC, datetime
 from pathlib import Path
 
-from kernel_platform.outbox.publisher import compute_backoff
+from messaging_rabbitmq.outbox import compute_backoff
 from sqlalchemy import exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 

@@ -9,12 +9,12 @@ import httpx
 import jwt
 import pytest
 import pytest_asyncio
+from contracts_grpc import identity_profile_pb2 as messages
+from contracts_grpc import identity_profile_pb2_grpc as services
 from cryptography.hazmat.primitives.asymmetric import rsa
 from jwt.algorithms import RSAAlgorithm
-from kernel_platform.grpc_contracts import identity_profile_pb2 as messages
-from kernel_platform.grpc_contracts import identity_profile_pb2_grpc as services
-from kernel_platform.outbox.models import Base
-from kernel_platform.security.identity_client import IdentityClient
+from persistence_postgres.outbox.models import Base
+from security_identity.identity_client import IdentityClient
 from sqlalchemy import delete, insert, update
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 

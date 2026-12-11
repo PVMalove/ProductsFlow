@@ -5,11 +5,11 @@ import grpc
 import httpx
 import jwt
 import pytest
+from contracts_grpc import catalog_quote_pb2 as messages
+from contracts_grpc import catalog_quote_pb2_grpc as services
 from cryptography.hazmat.primitives.asymmetric import rsa
 from jwt.algorithms import RSAAlgorithm
-from kernel_platform.grpc_contracts import catalog_quote_pb2 as messages
-from kernel_platform.grpc_contracts import catalog_quote_pb2_grpc as services
-from kernel_platform.security.keycloak_access import KeycloakAccessVerifier
+from security_identity.keycloak_access import KeycloakAccessVerifier
 from sqlalchemy import delete, insert, update
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 

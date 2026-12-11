@@ -4,6 +4,11 @@ version = "0.1.0"
 description = "payment-service — детерминированный Test PSP и идемпотентные платёжные операции (ADR 0016, issue #368): PaymentAuthorization/Capture за REST API."
 requires-python = ">=3.14"
 dependencies = [
+    "order-contracts",
+    "security-identity",
+    "messaging-rabbitmq",
+    "persistence-postgres",
+    "observability-core",
     "dependency-injector>=4.49.1,<5",
     "alembic>=1.19.1",
     "asyncpg>=0.31.0",
@@ -17,6 +22,11 @@ dependencies = [
 ]
 
 [tool.uv.sources]
+order-contracts = { workspace = true }
+security-identity = { workspace = true }
+messaging-rabbitmq = { workspace = true }
+persistence-postgres = { workspace = true }
+observability-core = { workspace = true }
 kernel-domain = { workspace = true }
 kernel-platform = { workspace = true }
 observability = { workspace = true }

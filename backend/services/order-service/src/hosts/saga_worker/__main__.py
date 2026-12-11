@@ -3,9 +3,9 @@
 import asyncio
 import logging
 
-from kernel_platform.consumer import consume
+from messaging_rabbitmq.consumer import consume
 from observability.formatters import configure_logging
-from observability.tracing import configure_tracing
+from observability_core.tracing import configure_tracing
 
 from core.container import Container, build_container, resolve, resources
 from hosts.saga_worker.commands.customer_event_handler import (

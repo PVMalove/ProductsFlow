@@ -3,9 +3,9 @@ from contextvars import Token
 
 import pytest
 import pytest_asyncio
-from kernel_platform.outbox.models import Base
 from kernel_platform.pagination import decode_cursor
 from observability.context import actor_id_var
+from persistence_postgres.outbox.models import Base
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from core.application.ports import UserAuditAction

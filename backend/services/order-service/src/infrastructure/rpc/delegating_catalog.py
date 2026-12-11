@@ -1,7 +1,7 @@
 from collections.abc import Sequence
 from uuid import UUID
 
-from kernel_platform.security.keycloak_access import (
+from security_identity.keycloak_access import (
     InvalidAccessToken,
     KeycloakAccessVerifier,
     KeycloakExchange,

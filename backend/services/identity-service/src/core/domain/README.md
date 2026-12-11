@@ -20,3 +20,6 @@
 Из `backend/` выполните `make check pkg=identity-service` и `make test pkg=identity-service`.
 
 [README сервиса](../../../README.md)
+
+`UserEventType` задаёт идентификаторы и канонические имена событий User.
+При записи outbox используются строковые имена.

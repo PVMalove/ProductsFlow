@@ -1,6 +1,6 @@
 from collections.abc import Awaitable, Callable
 
-from kernel_platform.unit_of_work import SqlAlchemyUnitOfWork
+from persistence_postgres.unit_of_work import SqlAlchemyUnitOfWork
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.domain.repositories import TicketRepository

@@ -1,6 +1,6 @@
 import pytest
 
-from scripts.ci_matrix import select_targets
+from scripts.ci_matrix import MEMBERS, SERVICES, select_targets
 
 
 def test_select_targets_keeps_an_independent_service() -> None:
@@ -12,31 +12,29 @@ def test_select_targets_keeps_an_independent_service() -> None:
 
 
 def test_select_targets_propagates_kernel_domain_to_all_dependents() -> None:
-    assert select_targets(
-        ["backend/libs/kernel-domain/src/kernel_domain/entity.py"]
-    ) == {
-        "members": [
-            "kernel-domain",
-            "kernel-platform",
-            "identity-service",
-            "catalog-service",
-            "support-service",
-            "inventory-service",
-            "payment-service",
-            "order-service",
-            "storefront-service",
-        ],
-        "services": [
-            "identity-service",
-            "catalog-service",
-            "support-service",
-            "inventory-service",
-            "payment-service",
-            "order-service",
-            "storefront-service",
-        ],
-        "has_backend_changes": True,
-    }
+    result = select_targets(["backend/libs/kernel-domain/src/kernel_domain/entity.py"])
+    assert "kernel-domain" in result["members"]
+    assert "kernel-platform" in result["members"]
+    assert "persistence-postgres" in result["members"]
+    assert "contracts-grpc" not in result["members"]
+    assert result["services"] == list(SERVICES)
+    assert result["has_backend_changes"] is True
+
+
+def test_select_targets_expands_transitive_contract_dependencies() -> None:
+    result = select_targets(
+        ["backend/libs/contracts-grpc/src/contracts_grpc/money.proto"]
+    )
+    assert result["members"] == [
+        "contracts-grpc",
+        "order-contracts",
+        "identity-service",
+        "catalog-service",
+        "inventory-service",
+        "payment-service",
+        "order-service",
+        "storefront-service",
+    ]
 
 
 def test_select_targets_ignores_changes_outside_backend() -> None:
@@ -59,28 +57,8 @@ def test_select_targets_falls_back_to_every_member_for_shared_infrastructure(
     path: str,
 ) -> None:
     assert select_targets([path]) == {
-        "members": [
-            "kernel-domain",
-            "kernel-platform",
-            "observability",
-            "test-support",
-            "identity-service",
-            "catalog-service",
-            "support-service",
-            "inventory-service",
-            "payment-service",
-            "order-service",
-            "storefront-service",
-        ],
-        "services": [
-            "identity-service",
-            "catalog-service",
-            "support-service",
-            "inventory-service",
-            "payment-service",
-            "order-service",
-            "storefront-service",
-        ],
+        "members": list(MEMBERS),
+        "services": list(SERVICES),
         "has_backend_changes": True,
     }
 

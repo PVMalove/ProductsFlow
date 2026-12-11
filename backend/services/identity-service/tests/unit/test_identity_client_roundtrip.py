@@ -6,7 +6,7 @@ import httpx
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
-from kernel_platform.security.identity_client import IdentityClient
+from security_identity.identity_client import IdentityClient
 
 from hosts.http_api.main import create_app
 from infrastructure.security.tokens import create_access_token
@@ -86,7 +86,7 @@ async def test_preload_failure_is_non_fatal_logs_and_lazy_fetch_still_works(
         client = IdentityClient(http_client)
 
         with caplog.at_level(
-            logging.WARNING, logger="kernel_platform.security.identity_client"
+            logging.WARNING, logger="security_identity.identity_client"
         ):
             await client.preload()
 
