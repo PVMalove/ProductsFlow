@@ -55,17 +55,16 @@ async def test_inventory_hosts_open_and_close_only_their_resources(
         f"close:{name}" for name in http_resources
     }
 
-    for worker in (outbox_worker.main, saga_worker.main):
+    for worker, expected_resources in (
+        (outbox_worker.main, ("engine", "rabbitmq")),
+        (saga_worker.main, ("engine", "sessionmaker", "rabbitmq")),
+    ):
         events.clear()
         with pytest.raises(RuntimeError, match="AMQP unavailable"):
             await worker(graph)
         assert events == [
-            "open:engine",
-            "open:sessionmaker",
-            "open:rabbitmq",
-            "close:rabbitmq",
-            "close:sessionmaker",
-            "close:engine",
+            *(f"open:{name}" for name in expected_resources),
+            *(f"close:{name}" for name in reversed(expected_resources)),
         ]
 
     events.clear()

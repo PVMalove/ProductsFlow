@@ -5,7 +5,20 @@ from datetime import datetime
 from uuid import UUID
 
 from kernel_platform.outbox.records import OutboxRecord, validate_lease
-from sqlalchemy import Column, MetaData, Table, Uuid, delete, or_, select, update
+from sqlalchemy import (
+    Column,
+    Index,
+    MetaData,
+    Table,
+    Uuid,
+    bindparam,
+    delete,
+    func,
+    select,
+    text,
+    update,
+)
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from persistence_postgres.outbox.models import Base, OutboxMessage
@@ -14,6 +27,30 @@ _outbox_table = Base.metadata.tables[OutboxMessage.__tablename__]
 leased_metadata = MetaData()
 leased_outbox = _outbox_table.to_metadata(leased_metadata)
 leased_outbox.append_column(Column("lease_id", Uuid, nullable=True))
+_due_at = func.coalesce(leased_outbox.c.next_attempt_at, leased_outbox.c.occurred_at)
+Index(
+    "ix_outbox_messages_due",
+    _due_at,
+    leased_outbox.c.id,
+    postgresql_where=leased_outbox.c.published_at.is_(None),
+)
+
+_COMPLETE_LEASE = text("""
+    UPDATE outbox_messages AS message
+    SET published_at = outcome.published_at,
+        attempts = outcome.attempts,
+        next_attempt_at = outcome.next_attempt_at,
+        lease_id = NULL
+    FROM jsonb_to_recordset(:outcomes) AS outcome(
+        id bigint,
+        published_at timestamptz,
+        attempts integer,
+        next_attempt_at timestamptz
+    )
+    WHERE message.id = outcome.id
+      AND message.lease_id = :lease_id
+      AND message.published_at IS NULL
+""").bindparams(bindparam("outcomes", type_=JSONB), bindparam("lease_id", type_=Uuid))
 
 
 class PostgresLeasedOutbox:
@@ -28,12 +65,9 @@ class PostgresLeasedOutbox:
             select(leased_outbox.c.id)
             .where(
                 leased_outbox.c.published_at.is_(None),
-                or_(
-                    leased_outbox.c.next_attempt_at.is_(None),
-                    leased_outbox.c.next_attempt_at <= now,
-                ),
+                _due_at <= now,
             )
-            .order_by(leased_outbox.c.id)
+            .order_by(_due_at, leased_outbox.c.id)
             .limit(limit)
             .with_for_update(skip_locked=True)
             .cte("batch")
@@ -54,21 +88,25 @@ class PostgresLeasedOutbox:
             )
 
     async def complete(self, lease_id: UUID, messages: Sequence[OutboxRecord]) -> None:
+        if not messages:
+            return
+        outcomes = [
+            {
+                "id": record.id,
+                "published_at": record.published_at.isoformat()
+                if record.published_at is not None
+                else None,
+                "attempts": record.attempts,
+                "next_attempt_at": record.next_attempt_at.isoformat()
+                if record.next_attempt_at is not None
+                else None,
+            }
+            for record in messages
+        ]
         async with self._engine.begin() as connection:
-            for record in messages:
-                await connection.execute(
-                    update(leased_outbox)
-                    .where(
-                        leased_outbox.c.id == record.id,
-                        leased_outbox.c.lease_id == lease_id,
-                    )
-                    .values(
-                        published_at=record.published_at,
-                        attempts=record.attempts,
-                        next_attempt_at=record.next_attempt_at,
-                        lease_id=None,
-                    )
-                )
+            await connection.execute(
+                _COMPLETE_LEASE, {"lease_id": lease_id, "outcomes": outcomes}
+            )
 
 
 class PostgresOutboxRetentionPruner:

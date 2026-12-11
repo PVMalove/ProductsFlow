@@ -25,3 +25,8 @@
 ## Композиция и ресурсы
 
 REST открывает PostgreSQL, настроенную реплику и клиент Identity. Saga и outbox открывают RabbitMQ, а outbox также подписывается на уведомления PostgreSQL. Bootstrap использует только PostgreSQL. Подробнее в [ADR 0017](../../../../../docs/adr/0017-dependency-injector-composition-roots.md).
+
+`outbox_worker` публикует события Inventory с подтверждением RabbitMQ.
+База выдаёт аренду пакета короткой транзакцией. После публикации воркер
+фиксирует результаты по токену аренды. При пустом outbox он ждёт PostgreSQL
+`NOTIFY` или очередной опрос.

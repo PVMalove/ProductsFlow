@@ -31,9 +31,12 @@ async def test_expired_lease_is_fenced_and_retention_preserves_pending_rows(
                     "aggregate_id": aggregate_id,
                     "event_type": event_type,
                     "payload": {"status": "placed"},
-                    "occurred_at": now,
+                    "occurred_at": due_at,
                 }
-                for event_type in ("order.placed.v1", "order.updated.v1")
+                for event_type, due_at in (
+                    ("order.placed.v1", now),
+                    ("order.updated.v1", now + timedelta(minutes=5)),
+                )
             ],
         )
 
@@ -63,3 +66,53 @@ async def test_expired_lease_is_fenced_and_retention_preserves_pending_rows(
         ).all()
     assert pending.event_type == "order.updated.v1"
     assert pending.published_at is None
+
+
+async def test_claims_ready_rows_in_due_order_and_reschedules_failures(
+    db_engine: AsyncEngine,
+) -> None:
+    now = datetime.now(UTC)
+    aggregate_id = uuid4()
+    async with db_engine.begin() as connection:
+        await connection.run_sync(leased_metadata.create_all)
+        await connection.execute(
+            insert(leased_outbox),
+            [
+                {
+                    "aggregate_type": "Order",
+                    "aggregate_id": aggregate_id,
+                    "event_type": kind,
+                    "payload": {},
+                    "occurred_at": due_at,
+                }
+                for kind, due_at in (
+                    ("order.updated.v1", now - timedelta(seconds=1)),
+                    ("order.placed.v1", now - timedelta(seconds=2)),
+                    ("order.ready.v1", now),
+                    ("order.future.v1", now + timedelta(minutes=1)),
+                )
+            ],
+        )
+    outbox = PostgresLeasedOutbox(db_engine)
+    first_lease, second_lease = uuid4(), uuid4()
+    expires = now + timedelta(seconds=10)
+    [first] = await outbox.claim(1, now, first_lease, expires)
+    assert first.event_type == "order.placed.v1"
+    second, third = await outbox.claim(10, now, second_lease, expires)
+    assert (second.event_type, third.event_type) == (
+        "order.updated.v1",
+        "order.ready.v1",
+    )
+    await outbox.complete(first_lease, [replace(first, published_at=now)])
+
+    retry_at = now + timedelta(seconds=5)
+    await outbox.complete(
+        second_lease,
+        [
+            replace(second, attempts=1, next_attempt_at=retry_at),
+            replace(third, published_at=now),
+        ],
+    )
+    [retried] = await outbox.claim(10, retry_at, uuid4(), expires)
+    assert retried.id == second.id
+    assert retried.attempts == 1
