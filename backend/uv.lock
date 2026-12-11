@@ -1157,6 +1157,7 @@ source = { virtual = "services/inventory-service" }
 dependencies = [
     { name = "alembic" },
     { name = "asyncpg" },
+    { name = "dependency-injector" },
     { name = "fastapi" },
     { name = "kernel-domain" },
     { name = "kernel-platform" },
@@ -1181,6 +1182,7 @@ dev = [
 requires-dist = [
     { name = "alembic", specifier = ">=1.19.1" },
     { name = "asyncpg", specifier = ">=0.31.0" },
+    { name = "dependency-injector", specifier = ">=4.49.1,<5" },
     { name = "fastapi", specifier = ">=0.141.1" },
     { name = "kernel-domain", editable = "libs/kernel-domain" },
     { name = "kernel-platform", editable = "libs/kernel-platform" },

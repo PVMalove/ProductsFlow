@@ -1,0 +1,76 @@
+from collections.abc import AsyncIterator
+from unittest.mock import AsyncMock
+
+import pytest
+from dependency_injector import providers
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+from core.container import build_container
+from hosts import migrator, outbox_worker
+from hosts.http_api.main import create_app
+from hosts.saga_worker import __main__ as saga_worker
+from settings import settings
+
+
+async def test_inventory_hosts_open_and_close_only_their_resources(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    graph = build_container(settings)
+    events: list[str] = []
+    engine = create_async_engine("postgresql+asyncpg://localhost/unused")
+
+    async def tracked(name: str, value: object) -> AsyncIterator[object]:
+        events.append(f"open:{name}")
+        try:
+            yield value
+        finally:
+            events.append(f"close:{name}")
+            if value is engine:
+                await engine.dispose()
+
+    broker = AsyncMock()
+    broker.channel.side_effect = RuntimeError("AMQP unavailable")
+    for name, value in {
+        "engine": engine,
+        "sessionmaker": async_sessionmaker(engine),
+        "read_engine": None,
+        "identity_http": AsyncMock(),
+        "identity": AsyncMock(),
+        "rabbitmq": broker,
+        "outbox_listener": AsyncMock(),
+    }.items():
+        getattr(graph, name).override(providers.Resource(tracked, name, value))
+
+    app = create_app(graph)
+    http_resources = [
+        "engine",
+        "sessionmaker",
+        "read_engine",
+        "identity_http",
+        "identity",
+    ]
+    async with app.router.lifespan_context(app):
+        assert set(events) == {f"open:{name}" for name in http_resources}
+    assert set(events[len(http_resources) :]) == {
+        f"close:{name}" for name in http_resources
+    }
+
+    for worker in (outbox_worker.main, saga_worker.main):
+        events.clear()
+        with pytest.raises(RuntimeError, match="AMQP unavailable"):
+            await worker(graph)
+        assert events == [
+            "open:engine",
+            "open:sessionmaker",
+            "open:rabbitmq",
+            "close:rabbitmq",
+            "close:sessionmaker",
+            "close:engine",
+        ]
+
+    events.clear()
+    check = AsyncMock()
+    monkeypatch.setattr(migrator, "check_database_connectivity", check)
+    await migrator.verify_database(graph)
+    check.assert_awaited_once_with(engine)
+    assert events == ["open:engine", "close:engine"]

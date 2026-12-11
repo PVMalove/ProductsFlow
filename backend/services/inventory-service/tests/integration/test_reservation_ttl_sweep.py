@@ -14,6 +14,7 @@ from kernel_platform.outbox.models import OutboxMessage
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from core.container import Container
 from core.domain.entities.reservation import (
     Reservation,
     ReservationLine,
@@ -38,6 +39,7 @@ async def sweep_session_factory(
 
 
 async def test_run_once_releases_only_expired_active_reservations(
+    inventory_graph: Container,
     sweep_session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     now = datetime(2026, 9, 12, 12, 0, tzinfo=UTC)
@@ -87,7 +89,7 @@ async def test_run_once_releases_only_expired_active_reservations(
         await reservation_repo.try_create(not_expired)
         await session.commit()
 
-    released_count = await run_once(sweep_session_factory, now=now)
+    released_count = await run_once(sweep_session_factory, inventory_graph, now=now)
 
     assert released_count == 1
 
@@ -125,10 +127,11 @@ async def test_run_once_releases_only_expired_active_reservations(
 
 
 async def test_run_once_is_a_noop_when_nothing_is_expired(
+    inventory_graph: Container,
     sweep_session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     now = datetime(2026, 9, 12, 12, 0, tzinfo=UTC)
 
-    released_count = await run_once(sweep_session_factory, now=now)
+    released_count = await run_once(sweep_session_factory, inventory_graph, now=now)
 
     assert released_count == 0

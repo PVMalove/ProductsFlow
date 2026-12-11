@@ -20,6 +20,7 @@ from kernel_platform.topology import declare_topology
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from core.container import Container
 from hosts.saga_worker.product_events import QUEUE_NAME, build_product_event_handler
 from infrastructure.db.entity_configurations.models import InventoryModel
 from infrastructure.db.processed_messages import ProcessedMessage
@@ -70,6 +71,7 @@ async def _wait_for_inventory_row(
 
 
 async def test_worker_creates_zero_inventory_row_idempotently_on_redelivery(
+    inventory_graph: Container,
     channel: AbstractChannel,
     worker_session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
@@ -83,7 +85,7 @@ async def test_worker_creates_zero_inventory_row_idempotently_on_redelivery(
         routing_keys=("product.created.v2",),
     )
     await queue.purge()
-    handler = build_product_event_handler(worker_session_factory)
+    handler = build_product_event_handler(worker_session_factory, inventory_graph)
     consumer_tag = await consume(queue, handler, prefetch_count=1)
     product_id = uuid.uuid4()
 

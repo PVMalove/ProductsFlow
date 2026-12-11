@@ -7,7 +7,7 @@ from kernel_platform.outbox.models import OutboxMessage
 from kernel_platform.outbox.trace_context import serialize_trace_context
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from contracts.stock_events import STOCK_UPDATED
 from core.domain.entities.inventory import Inventory
@@ -29,11 +29,20 @@ class InventoryRepository:
     принадлежит `InventoryUnitOfWork` (ADR 0006) — этот адаптер никогда не
     коммитит самостоятельно."""
 
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(
+        self, session: AsyncSession, *, read_engine: AsyncEngine | None = None
+    ) -> None:
         self.session = session
+        self._read_engine = read_engine
 
     async def get_by_product_id(self, product_id: uuid.UUID) -> Inventory | None:
-        row = await self.session.get(InventoryModel, product_id)
+        if self._read_engine is None:
+            row = await self.session.get(InventoryModel, product_id)
+        else:
+            row = await self.session.scalar(
+                select(InventoryModel).where(InventoryModel.product_id == product_id),
+                bind_arguments={"bind": self._read_engine.sync_engine},
+            )
         return _to_domain(row) if row is not None else None
 
     async def create_zero(self, product_id: uuid.UUID) -> bool:

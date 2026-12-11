@@ -20,7 +20,9 @@ def test_scan_reports_no_mixed_application_modules_after_support_migration() -> 
     assert mixed == set()
 
 
-@pytest.mark.parametrize("service", ["catalog", "identity", "support", "order"])
+@pytest.mark.parametrize(
+    "service", ["catalog", "identity", "support", "order", "inventory"]
+)
 def test_service_http_uses_container_without_legacy_registry(service: str) -> None:
     src = BACKEND / "services" / f"{service}-service" / "src"
     http = src / "hosts" / "http_api"

@@ -20,7 +20,8 @@ from kernel_platform.topology import COMMANDS_EXCHANGE_NAME, declare_command_top
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from hosts.saga_worker.commands.reservation_commands import handle_reserve_command
+from core.container import Container
+from hosts.saga_worker.commands.reservation_commands import build_command_handlers
 from infrastructure.db.entity_configurations.models import (
     InventoryModel,
     ReservationModel,
@@ -65,6 +66,7 @@ def _reserve_command(
 
 
 async def test_a_failure_after_inventory_mutation_rolls_back_the_whole_command(
+    inventory_graph: Container,
     channel: AbstractChannel,
     command_session_factory: async_sessionmaker[AsyncSession],
     monkeypatch: pytest.MonkeyPatch,
@@ -87,9 +89,11 @@ async def test_a_failure_after_inventory_mutation_rolls_back_the_whole_command(
     command = _reserve_command(order_id, product_id, 4)
     failed = asyncio.Event()
 
+    handlers = build_command_handlers(inventory_graph)
+
     async def handler(session: AsyncSession, received: Command) -> None:
         try:
-            await handle_reserve_command(session, received)
+            await handlers["inventory.reserve.v1"](session, received)
         finally:
             failed.set()
 
