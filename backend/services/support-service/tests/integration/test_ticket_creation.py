@@ -92,7 +92,9 @@ async def test_ticket_outbox_waits_for_a_durable_subscriber(
             )
 
         exchange = await channel.get_exchange(EVENTS_EXCHANGE_NAME)
-        queue = await channel.declare_queue("support.test.ticket-events", durable=True)
+        queue = await channel.declare_queue(
+            f"support.test.ticket-events.{ticket_id}", durable=True
+        )
         try:
             await queue.bind(exchange, routing_key="ticket.created.v1")
             await publisher.run_once()
@@ -101,7 +103,7 @@ async def test_ticket_outbox_waits_for_a_durable_subscriber(
             async with message.process():
                 assert json.loads(message.body) == {"ticket_id": str(ticket_id)}
         finally:
-            await queue.delete()
+            await queue.delete(if_empty=False)
 
         async with sessions() as session:
             outbox = await session.scalar(select(OutboxMessage).where(own_event))

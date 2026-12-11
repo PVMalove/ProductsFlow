@@ -6,13 +6,10 @@ from collections import OrderedDict
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from time import monotonic
-from typing import Annotated, Any
+from typing import Any
 
 import aioboto3
 from botocore.exceptions import ClientError
-from fastapi import Depends
-
-from infrastructure.settings import settings
 
 logger = logging.getLogger(__name__)
 
@@ -146,23 +143,3 @@ class S3ImageUrlSigner:
         if len(self._signed) > 1024:
             self._signed.popitem(last=False)
         return signed
-
-
-def get_storage() -> S3Storage:
-    return S3Storage(
-        endpoint_url=settings.minio_endpoint,
-        public_endpoint_url=settings.minio_public_endpoint,
-        access_key=settings.minio_root_user,
-        secret_key=settings.minio_root_password,
-    )
-
-
-StorageDI = Annotated[S3Storage, Depends(get_storage)]
-
-
-async def ensure_minio_bucket() -> None:
-    storage = get_storage()
-    await storage.ensure_bucket_exists(settings.minio_bucket_name_product)
-
-
-__all__ = ["S3Storage", "StorageDI", "ensure_minio_bucket", "get_storage"]

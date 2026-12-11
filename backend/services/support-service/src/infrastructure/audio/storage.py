@@ -7,8 +7,6 @@ from uuid import UUID
 import aioboto3
 from botocore.exceptions import BotoCoreError, ClientError
 
-from infrastructure.settings import settings
-
 MAX_AUDIO_BYTES = 8 * 1024 * 1024
 
 
@@ -75,12 +73,14 @@ class AudioStorage:
             raise AudioStorageError from None
 
 
-def configured_audio_storage() -> AudioStorage | None:
-    endpoint = settings.support_audio_s3_endpoint
+def configured_audio_storage(
+    endpoint: str,
+    bucket: str,
+    access_file: str,
+    secret_file: str,
+) -> AudioStorage | None:
     if not endpoint:
         return None
-    access_file = settings.support_audio_s3_access_file
-    secret_file = settings.support_audio_s3_secret_file
     if not access_file or not secret_file:
         raise RuntimeError("Support voice intake requires S3 credentials")
     access, secret = (
@@ -89,4 +89,4 @@ def configured_audio_storage() -> AudioStorage | None:
     )
     if not access or not secret:
         raise RuntimeError("Support audio credentials are empty")
-    return AudioStorage(endpoint, settings.support_audio_s3_bucket, access, secret)
+    return AudioStorage(endpoint, bucket, access, secret)

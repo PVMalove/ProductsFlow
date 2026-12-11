@@ -22,3 +22,7 @@ HTTP подтверждает приём до фонового создания 
 Из `backend/` выполните `make check pkg=support-service` и `make test pkg=support-service`.
 
 [README сервиса](../../README.md)
+
+## Композиция и ресурсы
+
+HTTP использует PostgreSQL, Redis и настроенное хранилище аудио. RabbitMQ открывает обработчик проекций и outbox. Воркеры обращений и Telegram открывают свои HTTP-клиенты, а bootstrap проверяет PostgreSQL. Подробнее в [ADR 0017](../../../../../docs/adr/0017-dependency-injector-composition-roots.md).

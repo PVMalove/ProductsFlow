@@ -1,5 +1,7 @@
 import uuid
+from collections.abc import Callable
 
+from dependency_injector import providers
 from fastapi.testclient import TestClient
 from kernel_domain.errors import Error, ErrorType
 from kernel_domain.result import Result
@@ -20,26 +22,19 @@ from core.application.queries import (
     TicketDetail,
 )
 from core.application.views import ticket_detail_view, ticket_view
+from core.container import Container
 from core.domain.entities.ticket import Ticket
 from core.domain.repositories import PageInfo, TicketPage
-from hosts.http_api.auth import get_current_actor
-from hosts.http_api.dependencies import (
-    get_add_ticket_message_handler,
-    get_change_ticket_status_handler,
-    get_delete_ticket_message_handler,
-    get_edit_ticket_message_handler,
-    get_list_admin_tickets_handler,
-    get_list_tickets_handler,
-    get_ticket_detail_handler,
-)
-from hosts.http_api.main import app
+from hosts.http_api.main import create_app
 
 
 def _actor(user_id: uuid.UUID, *, admin: bool = False) -> Actor:
     return Actor(id=user_id, role=ActorRole.ADMIN if admin else ActorRole.USER)
 
 
-def test_ticket_list_returns_the_callers_page() -> None:
+def test_ticket_list_returns_the_callers_page(
+    authenticated_graph: Callable[[Actor], Container],
+) -> None:
     author_id = uuid.uuid4()
     ticket = Ticket.create(
         author_id=author_id, subject="Mine", first_message="Body"
@@ -50,13 +45,12 @@ def test_ticket_list_returns_the_callers_page() -> None:
             assert query.author_id == author_id
             return TicketPage([ticket], PageInfo("next", None, True, False))
 
-    app.dependency_overrides[get_current_actor] = lambda: _actor(author_id)
-    app.dependency_overrides[get_list_tickets_handler] = lambda: FakeHandler()
-    try:
-        with TestClient(app) as client:
-            response = client.get("/api/v1/tickets")
-    finally:
-        app.dependency_overrides.clear()
+    graph = authenticated_graph(_actor(author_id))
+    graph.list_tickets.override(providers.Object(FakeHandler()))
+    with TestClient(
+        create_app(graph), headers={"Authorization": "Bearer fixture"}
+    ) as client:
+        response = client.get("/api/v1/tickets")
 
     assert response.status_code == 200
     body = response.json()
@@ -64,7 +58,9 @@ def test_ticket_list_returns_the_callers_page() -> None:
     assert body["meta"]["next_cursor"] == "next"
 
 
-def test_ticket_detail_is_404_when_not_owned_by_the_caller() -> None:
+def test_ticket_detail_is_404_when_not_owned_by_the_caller(
+    authenticated_graph: Callable[[Actor], Container],
+) -> None:
     class FakeHandler:
         async def execute(self, query: GetTicketDetailQuery) -> Result[TicketDetail]:
             return Result[TicketDetail].fail(
@@ -75,19 +71,20 @@ def test_ticket_detail_is_404_when_not_owned_by_the_caller() -> None:
                 )
             )
 
-    app.dependency_overrides[get_current_actor] = lambda: _actor(uuid.uuid4())
-    app.dependency_overrides[get_ticket_detail_handler] = lambda: FakeHandler()
-    try:
-        with TestClient(app) as client:
-            response = client.get(f"/api/v1/tickets/{uuid.uuid4()}")
-    finally:
-        app.dependency_overrides.clear()
+    graph = authenticated_graph(_actor(uuid.uuid4()))
+    graph.get_ticket.override(providers.Object(FakeHandler()))
+    with TestClient(
+        create_app(graph), headers={"Authorization": "Bearer fixture"}
+    ) as client:
+        response = client.get(f"/api/v1/tickets/{uuid.uuid4()}")
 
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "TICKET_NOT_FOUND"
 
 
-def test_ticket_detail_reads_messages_through_one_combined_query() -> None:
+def test_ticket_detail_reads_messages_through_one_combined_query(
+    authenticated_graph: Callable[[Actor], Container],
+) -> None:
     author_id = uuid.uuid4()
     ticket = Ticket.create(
         author_id=author_id, subject="Mine", first_message="Body"
@@ -102,13 +99,12 @@ def test_ticket_detail_reads_messages_through_one_combined_query() -> None:
                 )
             )
 
-    app.dependency_overrides[get_current_actor] = lambda: _actor(author_id)
-    app.dependency_overrides[get_ticket_detail_handler] = lambda: FakeHandler()
-    try:
-        with TestClient(app) as client:
-            response = client.get(f"/api/v1/tickets/{ticket.id.value}")
-    finally:
-        app.dependency_overrides.clear()
+    graph = authenticated_graph(_actor(author_id))
+    graph.get_ticket.override(providers.Object(FakeHandler()))
+    with TestClient(
+        create_app(graph), headers={"Authorization": "Bearer fixture"}
+    ) as client:
+        response = client.get(f"/api/v1/tickets/{ticket.id.value}")
 
     assert response.status_code == 200
     body = response.json()
@@ -121,7 +117,9 @@ def test_ticket_detail_reads_messages_through_one_combined_query() -> None:
     }
 
 
-def test_admin_ticket_detail_returns_any_ticket_for_an_admin() -> None:
+def test_admin_ticket_detail_returns_any_ticket_for_an_admin(
+    authenticated_graph: Callable[[Actor], Container],
+) -> None:
     author_id = uuid.uuid4()
     ticket = Ticket.create(
         author_id=author_id, subject="Mine", first_message="Body"
@@ -138,21 +136,20 @@ def test_admin_ticket_detail_returns_any_ticket_for_an_admin() -> None:
                 )
             )
 
-    app.dependency_overrides[get_current_actor] = lambda: _actor(
-        uuid.uuid4(), admin=True
-    )
-    app.dependency_overrides[get_ticket_detail_handler] = lambda: FakeHandler()
-    try:
-        with TestClient(app) as client:
-            response = client.get(f"/api/v1/tickets/admin/{ticket.id.value}")
-    finally:
-        app.dependency_overrides.clear()
+    graph = authenticated_graph(_actor(uuid.uuid4(), admin=True))
+    graph.get_ticket.override(providers.Object(FakeHandler()))
+    with TestClient(
+        create_app(graph), headers={"Authorization": "Bearer fixture"}
+    ) as client:
+        response = client.get(f"/api/v1/tickets/admin/{ticket.id.value}")
 
     assert response.status_code == 200
     assert response.json()["data"]["subject"] == "Mine"
 
 
-def test_non_admin_cannot_reach_the_admin_ticket_detail() -> None:
+def test_non_admin_cannot_reach_the_admin_ticket_detail(
+    authenticated_graph: Callable[[Actor], Container],
+) -> None:
     class FakeHandler:
         async def execute(self, query: GetTicketDetailQuery) -> Result[TicketDetail]:
             assert query.require_admin is True
@@ -165,19 +162,20 @@ def test_non_admin_cannot_reach_the_admin_ticket_detail() -> None:
                 )
             )
 
-    app.dependency_overrides[get_current_actor] = lambda: _actor(uuid.uuid4())
-    app.dependency_overrides[get_ticket_detail_handler] = lambda: FakeHandler()
-    try:
-        with TestClient(app) as client:
-            response = client.get(f"/api/v1/tickets/admin/{uuid.uuid4()}")
-    finally:
-        app.dependency_overrides.clear()
+    graph = authenticated_graph(_actor(uuid.uuid4()))
+    graph.get_ticket.override(providers.Object(FakeHandler()))
+    with TestClient(
+        create_app(graph), headers={"Authorization": "Bearer fixture"}
+    ) as client:
+        response = client.get(f"/api/v1/tickets/admin/{uuid.uuid4()}")
 
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "FORBIDDEN"
 
 
-def test_admin_ticket_list_is_available_through_admin_dependency() -> None:
+def test_admin_ticket_list_is_available_through_admin_dependency(
+    authenticated_graph: Callable[[Actor], Container],
+) -> None:
     class FakeHandler:
         async def execute(self, query: ListAdminTicketsQuery) -> Result[TicketPage]:
             assert query.is_admin is True
@@ -185,20 +183,19 @@ def test_admin_ticket_list_is_available_through_admin_dependency() -> None:
                 TicketPage([], PageInfo(None, None, False, False))
             )
 
-    app.dependency_overrides[get_current_actor] = lambda: _actor(
-        uuid.uuid4(), admin=True
-    )
-    app.dependency_overrides[get_list_admin_tickets_handler] = lambda: FakeHandler()
-    try:
-        with TestClient(app) as client:
-            response = client.get("/api/v1/tickets/admin")
-    finally:
-        app.dependency_overrides.clear()
+    graph = authenticated_graph(_actor(uuid.uuid4(), admin=True))
+    graph.list_admin_tickets.override(providers.Object(FakeHandler()))
+    with TestClient(
+        create_app(graph), headers={"Authorization": "Bearer fixture"}
+    ) as client:
+        response = client.get("/api/v1/tickets/admin")
 
     assert response.status_code == 200
 
 
-def test_non_admin_cannot_reach_the_admin_ticket_list() -> None:
+def test_non_admin_cannot_reach_the_admin_ticket_list(
+    authenticated_graph: Callable[[Actor], Container],
+) -> None:
     class FakeHandler:
         async def execute(self, query: ListAdminTicketsQuery) -> Result[TicketPage]:
             assert query.is_admin is False
@@ -210,19 +207,20 @@ def test_non_admin_cannot_reach_the_admin_ticket_list() -> None:
                 )
             )
 
-    app.dependency_overrides[get_current_actor] = lambda: _actor(uuid.uuid4())
-    app.dependency_overrides[get_list_admin_tickets_handler] = lambda: FakeHandler()
-    try:
-        with TestClient(app) as client:
-            response = client.get("/api/v1/tickets/admin")
-    finally:
-        app.dependency_overrides.clear()
+    graph = authenticated_graph(_actor(uuid.uuid4()))
+    graph.list_admin_tickets.override(providers.Object(FakeHandler()))
+    with TestClient(
+        create_app(graph), headers={"Authorization": "Bearer fixture"}
+    ) as client:
+        response = client.get("/api/v1/tickets/admin")
 
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "FORBIDDEN"
 
 
-def test_ticket_message_endpoint_passes_owner_or_admin_context() -> None:
+def test_ticket_message_endpoint_passes_owner_or_admin_context(
+    authenticated_graph: Callable[[Actor], Container],
+) -> None:
     author_id = uuid.uuid4()
     ticket = Ticket.create(
         author_id=author_id, subject="Mine", first_message="Body"
@@ -235,21 +233,22 @@ def test_ticket_message_endpoint_passes_owner_or_admin_context() -> None:
             assert command.is_admin is False
             return Result[TicketView].ok(ticket_view(ticket))
 
-    app.dependency_overrides[get_current_actor] = lambda: _actor(author_id)
-    app.dependency_overrides[get_add_ticket_message_handler] = lambda: FakeHandler()
-    try:
-        with TestClient(app) as client:
-            response = client.post(
-                f"/api/v1/tickets/{ticket.id.value}/messages", json={"body": "Reply"}
-            )
-    finally:
-        app.dependency_overrides.clear()
+    graph = authenticated_graph(_actor(author_id))
+    graph.add_message.override(providers.Object(FakeHandler()))
+    with TestClient(
+        create_app(graph), headers={"Authorization": "Bearer fixture"}
+    ) as client:
+        response = client.post(
+            f"/api/v1/tickets/{ticket.id.value}/messages", json={"body": "Reply"}
+        )
 
     assert response.status_code == 201
     assert response.json()["data"]["subject"] == "Mine"
 
 
-def test_admin_status_endpoint_passes_status_command() -> None:
+def test_admin_status_endpoint_passes_status_command(
+    authenticated_graph: Callable[[Actor], Container],
+) -> None:
     ticket = Ticket.create(
         author_id=uuid.uuid4(), subject="Subject", first_message="First message"
     ).value
@@ -265,21 +264,22 @@ def test_admin_status_endpoint_passes_status_command() -> None:
             assert command.is_admin is True
             return Result[TicketView].ok(ticket_view(ticket))
 
-    app.dependency_overrides[get_current_actor] = lambda: _actor(admin_id, admin=True)
-    app.dependency_overrides[get_change_ticket_status_handler] = lambda: FakeHandler()
-    try:
-        with TestClient(app) as client:
-            response = client.patch(
-                f"/api/v1/tickets/{ticket.id.value}/status",
-                json={"status": "IN_PROGRESS"},
-            )
-    finally:
-        app.dependency_overrides.clear()
+    graph = authenticated_graph(_actor(admin_id, admin=True))
+    graph.change_status.override(providers.Object(FakeHandler()))
+    with TestClient(
+        create_app(graph), headers={"Authorization": "Bearer fixture"}
+    ) as client:
+        response = client.patch(
+            f"/api/v1/tickets/{ticket.id.value}/status",
+            json={"status": "IN_PROGRESS"},
+        )
 
     assert response.status_code == 200
 
 
-def test_non_admin_status_change_is_forbidden() -> None:
+def test_non_admin_status_change_is_forbidden(
+    authenticated_graph: Callable[[Actor], Container],
+) -> None:
     ticket = Ticket.create(
         author_id=uuid.uuid4(), subject="Subject", first_message="First message"
     ).value
@@ -297,22 +297,23 @@ def test_non_admin_status_change_is_forbidden() -> None:
                 )
             )
 
-    app.dependency_overrides[get_current_actor] = lambda: _actor(uuid.uuid4())
-    app.dependency_overrides[get_change_ticket_status_handler] = lambda: FakeHandler()
-    try:
-        with TestClient(app) as client:
-            response = client.patch(
-                f"/api/v1/tickets/{ticket.id.value}/status",
-                json={"status": "IN_PROGRESS"},
-            )
-    finally:
-        app.dependency_overrides.clear()
+    graph = authenticated_graph(_actor(uuid.uuid4()))
+    graph.change_status.override(providers.Object(FakeHandler()))
+    with TestClient(
+        create_app(graph), headers={"Authorization": "Bearer fixture"}
+    ) as client:
+        response = client.patch(
+            f"/api/v1/tickets/{ticket.id.value}/status",
+            json={"status": "IN_PROGRESS"},
+        )
 
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "FORBIDDEN"
 
 
-def test_ticket_message_edit_endpoint_passes_message_command() -> None:
+def test_ticket_message_edit_endpoint_passes_message_command(
+    authenticated_graph: Callable[[Actor], Container],
+) -> None:
     author_id = uuid.uuid4()
     ticket = Ticket.create(
         author_id=author_id, subject="Mine", first_message="Body"
@@ -330,21 +331,22 @@ def test_ticket_message_edit_endpoint_passes_message_command() -> None:
             assert command.is_admin is True
             return Result[TicketView].ok(ticket_view(ticket))
 
-    app.dependency_overrides[get_current_actor] = lambda: _actor(author_id, admin=True)
-    app.dependency_overrides[get_edit_ticket_message_handler] = lambda: FakeHandler()
-    try:
-        with TestClient(app) as client:
-            response = client.patch(
-                f"/api/v1/tickets/{ticket.id.value}/messages/{message_id}",
-                json={"body": "Corrected"},
-            )
-    finally:
-        app.dependency_overrides.clear()
+    graph = authenticated_graph(_actor(author_id, admin=True))
+    graph.edit_message.override(providers.Object(FakeHandler()))
+    with TestClient(
+        create_app(graph), headers={"Authorization": "Bearer fixture"}
+    ) as client:
+        response = client.patch(
+            f"/api/v1/tickets/{ticket.id.value}/messages/{message_id}",
+            json={"body": "Corrected"},
+        )
 
     assert response.status_code == 200
 
 
-def test_ticket_message_delete_endpoint_returns_null_data() -> None:
+def test_ticket_message_delete_endpoint_returns_null_data(
+    authenticated_graph: Callable[[Actor], Container],
+) -> None:
     actor_id = uuid.uuid4()
     ticket = Ticket.create(
         author_id=uuid.uuid4(), subject="Subject", first_message="First message"
@@ -359,21 +361,22 @@ def test_ticket_message_delete_endpoint_returns_null_data() -> None:
             assert command.is_admin is True
             return Result[None].ok(None)
 
-    app.dependency_overrides[get_current_actor] = lambda: _actor(actor_id, admin=True)
-    app.dependency_overrides[get_delete_ticket_message_handler] = lambda: FakeHandler()
-    try:
-        with TestClient(app) as client:
-            response = client.delete(
-                f"/api/v1/tickets/{ticket.id.value}/messages/{message_id}"
-            )
-    finally:
-        app.dependency_overrides.clear()
+    graph = authenticated_graph(_actor(actor_id, admin=True))
+    graph.delete_message.override(providers.Object(FakeHandler()))
+    with TestClient(
+        create_app(graph), headers={"Authorization": "Bearer fixture"}
+    ) as client:
+        response = client.delete(
+            f"/api/v1/tickets/{ticket.id.value}/messages/{message_id}"
+        )
 
     assert response.status_code == 200
     assert response.json() == {"data": None, "meta": {}}
 
 
-def test_ticket_message_edit_maps_a_closed_ticket_to_conflict() -> None:
+def test_ticket_message_edit_maps_a_closed_ticket_to_conflict(
+    authenticated_graph: Callable[[Actor], Container],
+) -> None:
     author_id = uuid.uuid4()
     ticket = Ticket.create(
         author_id=author_id, subject="Mine", first_message="Body"
@@ -392,16 +395,15 @@ def test_ticket_message_edit_maps_a_closed_ticket_to_conflict() -> None:
                 )
             )
 
-    app.dependency_overrides[get_current_actor] = lambda: _actor(author_id)
-    app.dependency_overrides[get_edit_ticket_message_handler] = lambda: FakeHandler()
-    try:
-        with TestClient(app) as client:
-            response = client.patch(
-                f"/api/v1/tickets/{ticket.id.value}/messages/{message_id}",
-                json={"body": "Corrected"},
-            )
-    finally:
-        app.dependency_overrides.clear()
+    graph = authenticated_graph(_actor(author_id))
+    graph.edit_message.override(providers.Object(FakeHandler()))
+    with TestClient(
+        create_app(graph), headers={"Authorization": "Bearer fixture"}
+    ) as client:
+        response = client.patch(
+            f"/api/v1/tickets/{ticket.id.value}/messages/{message_id}",
+            json={"body": "Corrected"},
+        )
 
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "TICKET_MESSAGE_IMMUTABLE"

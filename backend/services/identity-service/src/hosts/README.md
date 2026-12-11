@@ -24,3 +24,7 @@
 Из `backend/` выполните `make check pkg=identity-service` и `make test pkg=identity-service`.
 
 [README сервиса](../../README.md)
+
+## Композиция и ресурсы
+
+`create_app(container)` привязывает маршруты к отдельному контейнеру. HTTP использует PostgreSQL и локальные JWT. RabbitMQ открывает outbox-воркер, а клиенты Keycloak и JWKS принадлежат своим процессам. Bootstrap и операторская команда используют только PostgreSQL. Подробнее в [ADR 0017](../../../../../docs/adr/0017-dependency-injector-composition-roots.md).

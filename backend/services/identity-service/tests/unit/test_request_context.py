@@ -5,7 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 from observability.context import actor_id_var
 
-from hosts.http_api.main import app
+from hosts.http_api.main import create_app
 from infrastructure.security.tokens import create_access_token
 
 pytestmark = pytest.mark.usefixtures("configured_key_path")
@@ -40,7 +40,7 @@ def test_valid_bearer_sets_actor_id_and_writes_one_access_log_line(
     logger.addHandler(handler)
     try:
         with caplog.at_level(logging.INFO, logger=_MIDDLEWARE_LOGGER):
-            with TestClient(app) as client:
+            with TestClient(create_app()) as client:
                 response = client.get(
                     "/.well-known/jwks.json",
                     headers={"Authorization": f"Bearer {token}"},
@@ -74,7 +74,7 @@ def test_missing_or_invalid_bearer_does_not_block_and_logs_actor_id_none(
     logger.addHandler(handler)
     try:
         with caplog.at_level(logging.INFO, logger=_MIDDLEWARE_LOGGER):
-            with TestClient(app) as client:
+            with TestClient(create_app()) as client:
                 response = client.get("/.well-known/jwks.json", headers=headers)
     finally:
         logger.removeHandler(handler)

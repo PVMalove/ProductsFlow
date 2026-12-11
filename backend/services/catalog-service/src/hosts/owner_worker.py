@@ -2,7 +2,6 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 
-import aio_pika
 from aio_pika.abc import AbstractIncomingMessage
 from kernel_platform.consumer import consume
 from kernel_platform.owner_barrier import (
@@ -15,8 +14,8 @@ from observability.tracing import configure_tracing
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from core.application.owner_lifecycle import parse_owner_lifecycle
+from core.container import Container, build_container, resolve, resources
 from hosts.owner_barrier_worker import commit_owner_barrier
-from infrastructure.db.engine import build_engine
 from infrastructure.db.owner_read_model import project_owner_read_model
 from infrastructure.settings import settings
 
@@ -48,44 +47,40 @@ def build_user_event_handler(
     return _handler
 
 
-async def main() -> None:
+async def main(container: Container | None = None) -> None:
     """Запускает воркер проекции user-событий catalog (ADR 0010/0011)."""
     configure_tracing("catalog-worker")
-    engine = build_engine(settings.catalog_database_url)
-    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    graph = container if container is not None else build_container(settings)
+    async with resources(graph.engine, graph.sessionmaker, graph.rabbitmq):
+        session_factory = await resolve(graph.sessionmaker)
+        connection = await resolve(graph.rabbitmq)
 
-    proof = (
-        OwnerBarrierProof.from_file(settings.catalog_owner_barrier_key_file)
-        if settings.catalog_owner_barrier_key_file
-        else None
-    )
-    if proof is not None:
+        proof = (
+            OwnerBarrierProof.from_file(graph.config.catalog_owner_barrier_key_file())
+            if graph.config.catalog_owner_barrier_key_file()
+            else None
+        )
+        if proof is not None:
 
-        async def apply_barrier(message: AbstractIncomingMessage) -> None:
-            await commit_owner_barrier(session_factory, proof, message)
+            async def apply_barrier(message: AbstractIncomingMessage) -> None:
+                await commit_owner_barrier(session_factory, proof, message)
 
-    try:
-        async with await aio_pika.connect_robust(
-            settings.catalog_amqp_url
-        ) as connection:
-            channel = await connection.channel()
-            queue = await declare_topology(channel, service_name="catalog")
-            await consume(
-                queue, build_user_event_handler(session_factory), prefetch_count=1
+        channel = await connection.channel()
+        queue = await declare_topology(channel, service_name="catalog")
+        await consume(
+            queue, build_user_event_handler(session_factory), prefetch_count=1
+        )
+        if proof is not None:
+            barrier_channel = await connection.channel()
+            barriers = await declare_topology(
+                barrier_channel,
+                service_name="catalog-owner-barrier",
+                queue_name=REQUEST_QUEUE,
+                routing_keys=(REQUEST_EVENT,),
             )
-            if proof is not None:
-                barrier_channel = await connection.channel()
-                barriers = await declare_topology(
-                    barrier_channel,
-                    service_name="catalog-owner-barrier",
-                    queue_name=REQUEST_QUEUE,
-                    routing_keys=(REQUEST_EVENT,),
-                )
-                await consume(barriers, apply_barrier, prefetch_count=1)
-            logger.info("catalog-worker: user-event consumer started")
-            await asyncio.Future()
-    finally:
-        await engine.dispose()
+            await consume(barriers, apply_barrier, prefetch_count=1)
+        logger.info("catalog-worker: user-event consumer started")
+        await asyncio.Future()
 
 
 if __name__ == "__main__":

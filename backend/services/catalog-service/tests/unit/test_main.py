@@ -1,7 +1,9 @@
 import pytest
+from dependency_injector import providers
 from fastapi.testclient import TestClient
 
-from hosts.http_api.main import app
+from core.container import build_container
+from hosts.http_api.main import create_app
 from infrastructure import storage as storage_module
 from infrastructure.settings import settings
 
@@ -28,5 +30,8 @@ def test_app_starts_without_invoking_minio_client(
 
     monkeypatch.setattr(storage_module.S3Storage, "__init__", _fail_if_constructed)
 
-    with TestClient(app):
+    graph = build_container(settings)
+    graph.rabbitmq.override(providers.Resource(_fail_if_constructed))
+    graph.outbox_listener.override(providers.Resource(_fail_if_constructed))
+    with TestClient(create_app(graph)):
         pass

@@ -9,6 +9,7 @@ dependencies = [
     "asyncpg>=0.31.0",
     "bcrypt>=4.0.0",
     "cryptography>=50.0.0",
+    "dependency-injector>=4.49.1,<5",
     "fastapi>=0.141.1",
     "httpx>=0.28.1",
     "kernel-domain",
