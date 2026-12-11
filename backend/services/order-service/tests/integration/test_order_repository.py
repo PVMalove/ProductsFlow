@@ -434,7 +434,11 @@ async def test_reservation_outbox_enqueue_persists_an_unpublished_row(
     assert row.command_type == "inventory.reserve.v1"
     assert row.payload["order_id"] == str(order_id)
     assert row.payload["lines"] == [
-        {"product_id": str(lines[0].product_id), "quantity": 3}
+        {
+            "product_id": str(lines[0].product_id),
+            "quantity": 3,
+            "unit_price_kopecks": lines[0].unit_price_kopecks,
+        }
     ]
 
 

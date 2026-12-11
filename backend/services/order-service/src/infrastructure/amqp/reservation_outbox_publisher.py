@@ -14,7 +14,8 @@ from typing import Any
 import aio_pika.exceptions
 from aio_pika.abc import AbstractExchange
 from aiormq.exceptions import DeliveryError
-from messaging_rabbitmq.commands import Command, publish_command
+from messaging_rabbitmq.commands import Command, build_command_message, publish_command
+from messaging_rabbitmq.saga import build_saga_command
 from pamqp.commands import Basic
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -59,11 +60,15 @@ class ReservationOutboxPublisher:
         *,
         batch_size: int = _DEFAULT_BATCH_SIZE,
         publish_timeout_seconds: float = _DEFAULT_PUBLISH_TIMEOUT_SECONDS,
+        use_mass_transit: bool = False,
     ) -> None:
         self._session_factory = session_factory
         self._exchange = exchange
         self._batch_size = batch_size
         self._publish_timeout_seconds = publish_timeout_seconds
+        self._build_message = (
+            build_saga_command if use_mass_transit else build_command_message
+        )
 
     async def run_once(self) -> None:
         async with self._session_factory() as session:
@@ -95,6 +100,7 @@ class ReservationOutboxPublisher:
                 self._exchange,
                 build_command(row),
                 timeout_seconds=self._publish_timeout_seconds,
+                message_builder=self._build_message,
             )
         except (
             DeliveryError,

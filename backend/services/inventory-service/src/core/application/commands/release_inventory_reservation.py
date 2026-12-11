@@ -20,6 +20,7 @@ ReleaseReason = Literal["manual", "expired"]
 class ReleaseInventoryReservationCommand:
     order_id: uuid.UUID
     reason: ReleaseReason
+    compensation_version: int = 0
 
 
 class ReleaseInventoryReservationCommandHandler:
@@ -44,7 +45,9 @@ class ReleaseInventoryReservationCommandHandler:
         if reservation is None:
             return
 
-        result = reservation.release(reason=command.reason)
+        result = reservation.release(
+            reason=command.reason, compensation_version=command.compensation_version
+        )
         if result.is_err:
             return
 

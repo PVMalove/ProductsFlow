@@ -2,9 +2,11 @@
 
 import asyncio
 import logging
+from functools import partial
 
 from messaging_rabbitmq.commands import consume_command
 from messaging_rabbitmq.consumer import consume
+from messaging_rabbitmq.saga import decode_saga_command
 from messaging_rabbitmq.topology import declare_command_topology, declare_topology
 from observability_core.tracing import configure_tracing
 
@@ -41,7 +43,12 @@ async def main(container: Container | None = None) -> None:
 
         for command_type, handler in build_command_handlers(graph).items():
             command_queue = await declare_command_topology(channel, command_type)
-            await consume_command(command_queue, session_factory, handler)
+            await consume_command(
+                command_queue,
+                session_factory,
+                handler,
+                decode=partial(decode_saga_command, expected_type=command_type),
+            )
         logger.info("inventory-worker: reservation command consumers started")
 
         await reservation_sweep.run(

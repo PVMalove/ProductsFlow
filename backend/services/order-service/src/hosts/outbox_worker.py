@@ -96,7 +96,9 @@ async def main(container: Container | None = None) -> None:
             EVENTS_EXCHANGE_NAME, ExchangeType.TOPIC, durable=True
         )
 
-        command_publisher = ReservationOutboxPublisher(session_factory, commands)
+        command_publisher = ReservationOutboxPublisher(
+            session_factory, commands, use_mass_transit=options.saga_masstransit_publish
+        )
         logger.info("Order outbox publishers started")
         async with (
             resources(graph.command_listener, graph.outbox_listener),

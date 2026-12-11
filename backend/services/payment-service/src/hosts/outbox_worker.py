@@ -3,7 +3,8 @@ import logging
 
 import aio_pika
 from kernel_platform.outbox.settings import EVENTS_EXCHANGE_NAME
-from messaging_rabbitmq.outbox import OutboxPublisher
+from messaging_rabbitmq.outbox import OutboxPublisher, build_message
+from messaging_rabbitmq.saga import build_saga_reply
 from observability_core.tracing import configure_tracing
 
 from core.container import Container, build_container, resolve, resources
@@ -27,7 +28,13 @@ async def main(container: Container | None = None) -> None:
         exchange = await channel.declare_exchange(
             EVENTS_EXCHANGE_NAME, aio_pika.ExchangeType.TOPIC, durable=True
         )
-        publisher = OutboxPublisher(session_factory, exchange)
+        publisher = OutboxPublisher(
+            session_factory,
+            exchange,
+            message_builder=build_saga_reply
+            if graph.config.saga_masstransit_publish()
+            else build_message,
+        )
         async with resources(graph.outbox_listener):
             listener = await resolve(graph.outbox_listener)
             logger.info("payment-outbox-worker: publisher started")

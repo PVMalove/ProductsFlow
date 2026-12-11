@@ -10,6 +10,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from aio_pika.abc import AbstractIncomingMessage
+from persistence_postgres.outbox.models import InboxMessage
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -43,9 +44,28 @@ def parse_outbox_message_id(message: AbstractIncomingMessage) -> int:
     return message_id
 
 
-async def claim_message(session: AsyncSession, *, source: str, message_id: int) -> bool:
+async def claim_message(
+    session: AsyncSession, *, source: str, message_id: int | uuid.UUID
+) -> bool:
     """`True`, если сообщение впервые захвачено этой транзакцией; `False` —
     уже обработано (повторная доставка)."""
+    if isinstance(message_id, uuid.UUID):
+        key = uuid.uuid5(
+            uuid.NAMESPACE_URL, f"productsflow:saga:incoming:{source}:{message_id}"
+        )
+        claimed = await session.scalar(
+            insert(InboxMessage)
+            .values(
+                command_id=key,
+                command_type=f"saga.{source}.reply",
+                causation_id=message_id,
+                correlation_id=str(message_id),
+            )
+            .on_conflict_do_nothing(index_elements=[InboxMessage.command_id])
+            .returning(InboxMessage.command_id)
+        )
+        return claimed is not None
+
     claimed_message_id = await session.scalar(
         insert(ProcessedMessageModel)
         .values(source=source, message_id=message_id)

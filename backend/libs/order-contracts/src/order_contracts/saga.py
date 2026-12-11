@@ -7,6 +7,11 @@ ALLOCATE_COMMAND_TYPE = "inventory.allocate.v1"
 CAPTURE_COMMAND_TYPE = "payment.capture.v1"
 LOOKUP_CAPTURE_COMMAND_TYPE = "payment.lookup_capture.v1"
 VOID_COMMAND_TYPE = "payment.void.v1"
+INVENTORY_COMMAND_TYPES = (
+    RESERVE_COMMAND_TYPE,
+    ALLOCATE_COMMAND_TYPE,
+    RELEASE_COMMAND_TYPE,
+)
 # Все типы, которые order-worker публикует — для объявления command-топологии.
 COMMAND_TYPES = (
     RESERVE_COMMAND_TYPE,

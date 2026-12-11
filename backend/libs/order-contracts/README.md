@@ -15,3 +15,10 @@ make test pkg=order-contracts
 что в C#. Ключи идемпотентности учитывают версию освобождения резерва. Токен
 оплаты скрыт из `repr`. Действующие Python-воркеры используют ключи
 маршрутизации из `saga` и свой транспортный конверт.
+
+### Совместимость с MassTransit
+
+`masstransit` кодирует и читает JSON-конверты 13 сообщений саги.
+Используются URN из пространства имён C#, camelCase и числовые значения
+перечислений. Python-воркеры Order, Inventory и Payment передают в `decode_envelope` тело
+и `Content-Type`, а при отправке устанавливают `MASS_TRANSIT_JSON`. [Формат MassTransit](https://masstransit.massient.com/configuration/serialization#message-envelope)

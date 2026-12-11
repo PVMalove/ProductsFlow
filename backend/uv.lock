@@ -1554,6 +1554,7 @@ dependencies = [
     { name = "kernel-platform" },
     { name = "observability-core" },
     { name = "opentelemetry-api" },
+    { name = "order-contracts" },
     { name = "pamqp" },
     { name = "persistence-postgres" },
     { name = "sqlalchemy", extra = ["asyncio"] },
@@ -1577,6 +1578,7 @@ requires-dist = [
     { name = "kernel-platform", editable = "libs/kernel-platform" },
     { name = "observability-core", editable = "libs/observability-core" },
     { name = "opentelemetry-api", specifier = ">=1.24.0" },
+    { name = "order-contracts", editable = "libs/order-contracts" },
     { name = "pamqp", specifier = ">=4.0.1" },
     { name = "persistence-postgres", editable = "libs/persistence-postgres" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0" },
@@ -1975,6 +1977,7 @@ version = "0.1.0"
 source = { editable = "libs/order-contracts" }
 dependencies = [
     { name = "contracts-grpc" },
+    { name = "pydantic" },
 ]
 
 [package.dev-dependencies]
@@ -1987,7 +1990,10 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "contracts-grpc", editable = "libs/contracts-grpc" }]
+requires-dist = [
+    { name = "contracts-grpc", editable = "libs/contracts-grpc" },
+    { name = "pydantic", specifier = ">=2.12.0" },
+]
 
 [package.metadata.requires-dev]
 dev = [
