@@ -3,6 +3,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
     app_env: str = "dev"
+    saga_masstransit_publish: bool = True
     payment_database_url: str = ""
     # Базовый URL identity-service для `IdentityClient` (JWKS-верификация,
     # ADR 0005/0011) — имя сервиса compose-сети (`backend/docker-compose.yml`),

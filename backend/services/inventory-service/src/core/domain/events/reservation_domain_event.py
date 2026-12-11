@@ -86,12 +86,13 @@ class InventoryReleased(DomainEvent):
     order_id: uuid.UUID
     reason: str
     released_lines: tuple[tuple[uuid.UUID, int], ...]
+    compensation_version: int = 0
 
     def aggregate_id(self) -> uuid.UUID:
         return self.order_id
 
     def to_payload(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "order_id": str(self.order_id),
             "reason": self.reason,
             "released_lines": [
@@ -99,3 +100,6 @@ class InventoryReleased(DomainEvent):
                 for product_id, quantity in self.released_lines
             ],
         }
+        if self.compensation_version:
+            payload["compensation_version"] = self.compensation_version
+        return payload

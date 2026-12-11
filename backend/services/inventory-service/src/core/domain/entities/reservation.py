@@ -120,7 +120,9 @@ class Reservation(Entity[uuid.UUID]):
             created_at=created_at,
         )
 
-    def release(self, *, reason: Literal["manual", "expired"]) -> Result[None]:
+    def release(
+        self, *, reason: Literal["manual", "expired"], compensation_version: int = 0
+    ) -> Result[None]:
         """Идемпотентный guard — второй, business-result слой идемпотентности
         (D3/находка 6, независимый от `inbox_messages`-гейта #365): повторный
         release уже неактивного резерва — `Result.fail`, не исключение,
@@ -144,7 +146,10 @@ class Reservation(Entity[uuid.UUID]):
         )
         self.add_domain_event(
             InventoryReleased(
-                order_id=self.id, reason=reason, released_lines=confirmed_lines
+                order_id=self.id,
+                reason=reason,
+                released_lines=confirmed_lines,
+                compensation_version=compensation_version,
             )
         )
         return Result[None].ok(None)

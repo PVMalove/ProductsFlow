@@ -4,7 +4,8 @@ import logging
 import aio_pika
 from kernel_platform.outbox.publisher import LeasedOutboxPublisher
 from kernel_platform.outbox.settings import EVENTS_EXCHANGE_NAME, OutboxRetentionOptions
-from messaging_rabbitmq.outbox import RabbitMqOutboxTransport
+from messaging_rabbitmq.outbox import RabbitMqOutboxTransport, build_message
+from messaging_rabbitmq.saga import build_saga_reply
 from messaging_rabbitmq.topology import declare_topology
 from observability_core.outbox_retention import OutboxRetentionCleanup
 from observability_core.tracing import configure_tracing
@@ -58,7 +59,12 @@ async def main(container: Container | None = None) -> None:
         )
         publisher = LeasedOutboxPublisher(
             PostgresLeasedOutbox(engine),
-            RabbitMqOutboxTransport(exchange),
+            RabbitMqOutboxTransport(
+                exchange,
+                message_builder=build_saga_reply
+                if graph.config.saga_masstransit_publish()
+                else build_message,
+            ),
             batch_size=graph.config.inventory_outbox_batch_size(),
         )
         options = OutboxRetentionOptions(**graph.config.inventory_outbox_retention())

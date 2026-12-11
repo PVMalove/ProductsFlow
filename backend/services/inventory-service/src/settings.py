@@ -5,6 +5,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
     app_env: str = "dev"
+    saga_masstransit_publish: bool = True
     inventory_database_url: str = ""
     inventory_read_database_url: str = ""
     inventory_amqp_url: str = "amqp://guest:guest@localhost:5672/"

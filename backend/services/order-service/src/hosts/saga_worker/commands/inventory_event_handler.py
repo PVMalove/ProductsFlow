@@ -17,6 +17,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from aio_pika.abc import AbstractIncomingMessage
+from messaging_rabbitmq.saga import decode_saga_reply, is_mass_transit
 from order_contracts.saga import (
     ALLOCATED_EVENT_TYPE,
     INVENTORY_EVENT_TYPES,
@@ -175,9 +176,13 @@ async def handle_inventory_event(
     *,
     payment_method_token: str,
 ) -> None:
-    event_type = _event_type(message)
-    message_id = parse_outbox_message_id(message)
-    event = _ROUTES[event_type](message.body, payment_method_token)
+    if is_mass_transit(message.content_type):
+        reply = decode_saga_reply(message, source=INVENTORY_SOURCE)
+        event_type, body, message_id = reply.event_type, reply.body, reply.message_id
+    else:
+        event_type, body = _event_type(message), message.body
+        message_id = parse_outbox_message_id(message)
+    event = _ROUTES[event_type](body, payment_method_token)
 
     async with session_factory() as session:
         async with session.begin():

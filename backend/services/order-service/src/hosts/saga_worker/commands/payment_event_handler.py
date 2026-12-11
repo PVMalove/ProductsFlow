@@ -9,6 +9,7 @@ from functools import partial
 from typing import Any
 
 from aio_pika.abc import AbstractIncomingMessage
+from messaging_rabbitmq.saga import decode_saga_reply, is_mass_transit
 from order_contracts.saga import (
     AUTHORIZATION_TIMED_OUT_EVENT_TYPE,
     AUTHORIZED_EVENT_TYPE,
@@ -190,9 +191,13 @@ async def handle_payment_event(
     message: AbstractIncomingMessage,
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
-    event_type = _event_type(message)
-    message_id = parse_outbox_message_id(message)
-    event = _ROUTES[event_type](message.body)
+    if is_mass_transit(message.content_type):
+        reply = decode_saga_reply(message, source=PAYMENT_SOURCE)
+        event_type, body, message_id = reply.event_type, reply.body, reply.message_id
+    else:
+        event_type, body = _event_type(message), message.body
+        message_id = parse_outbox_message_id(message)
+    event = _ROUTES[event_type](body)
 
     async with session_factory() as session:
         async with session.begin():

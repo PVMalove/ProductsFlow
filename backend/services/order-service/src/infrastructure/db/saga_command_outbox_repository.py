@@ -44,7 +44,11 @@ class SagaCommandOutboxRepository:
             payload={
                 "order_id": str(order_id),
                 "lines": [
-                    {"product_id": str(line.product_id), "quantity": line.quantity}
+                    {
+                        "product_id": str(line.product_id),
+                        "quantity": line.quantity,
+                        "unit_price_kopecks": line.unit_price_kopecks,
+                    }
                     for line in lines
                 ],
             },
@@ -117,10 +121,16 @@ class SagaCommandOutboxRepository:
             .limit(1)
         )
         if pending is None:
+            capture = await self.session.get(ReservationOutboxModel, capture_command_id)
+            payload = {"idempotency_key": str(capture_command_id)}
+            if capture is not None and capture.order_id == order_id:
+                authorization_id = capture.payload.get("authorization_id")
+                if isinstance(authorization_id, str):
+                    payload["authorization_id"] = authorization_id
             self._add(
                 order_id=order_id,
                 command_type=LOOKUP_CAPTURE_COMMAND_TYPE,
-                payload={"idempotency_key": str(capture_command_id)},
+                payload=payload,
             )
 
     async def is_capture_lookup(

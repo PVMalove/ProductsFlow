@@ -7,6 +7,7 @@ dependencies = [
     "aio-pika>=10.0.1",
     "aiormq>=7.0.0",
     "kernel-platform",
+    "order-contracts",
     "observability-core",
     "opentelemetry-api>=1.24.0",
     "pamqp>=4.0.1",
@@ -22,6 +23,7 @@ build-backend = "hatchling.build"
 packages = ["src/messaging_rabbitmq"]
 
 [tool.uv.sources]
+order-contracts = { workspace = true }
 kernel-platform = { workspace = true }
 observability-core = { workspace = true }
 persistence-postgres = { workspace = true }

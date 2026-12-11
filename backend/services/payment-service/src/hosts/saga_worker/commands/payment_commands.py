@@ -49,6 +49,7 @@ from core.application.commands.void_payment import (
 )
 from core.container import Container
 from core.domain.entities.payment_authorization import PaymentAuthorizationStatus
+from infrastructure.db.payment_repository import PaymentAuthorizationRepository
 
 logger = logging.getLogger(__name__)
 
@@ -194,12 +195,18 @@ async def handle_capture_command(
 async def handle_lookup_capture_command(
     session: AsyncSession, command: Command, *, graph: Container
 ) -> None:
+    capture_key = command.payload.get("idempotency_key")
+    if capture_key is None:
+        authorization = await PaymentAuthorizationRepository(session).get_by_id(
+            uuid.UUID(str(command.payload["authorization_id"]))
+        )
+        capture_key = authorization.capture_idempotency_key if authorization else None
+    if capture_key is None:
+        raise ValueError("payment.lookup_capture.v1 rejected: missing capture key")
+
     handler = graph.message_reconcile(uow__session=session)
     result = await handler.execute(
-        ReconcileCaptureCommand(
-            actor=_SYSTEM_ACTOR,
-            idempotency_key=str(command.payload["idempotency_key"]),
-        )
+        ReconcileCaptureCommand(actor=_SYSTEM_ACTOR, idempotency_key=str(capture_key))
     )
     if result.is_err:
         # authorization_not_found — ключ ещё не стал capture-ключом (capture-
@@ -220,11 +227,12 @@ async def handle_lookup_capture_command(
         raise ValueError(
             f"payment.lookup_capture.v1 rejected: unexpected status {view.status}"
         )
-    session.add(
-        _result_outbox_message(
-            event_type=event_type, authorization_id=view.id, command=command
-        )
+    message = _result_outbox_message(
+        event_type=event_type, authorization_id=view.id, command=command
     )
+    if event_type == CAPTURED_EVENT_TYPE:
+        message.payload["reconciled"] = True
+    session.add(message)
 
 
 def build_command_handlers(graph: Container) -> dict[str, CommandHandler]:

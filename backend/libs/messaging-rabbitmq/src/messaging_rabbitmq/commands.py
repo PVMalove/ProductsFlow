@@ -30,7 +30,9 @@ def command_from_message(message: AbstractIncomingMessage) -> Command:
     return Command.parse(message.body, message.message_id, message.type)
 
 
-def build_command_message(command: Command) -> Message:
+def build_command_message(
+    command: Command, headers: HeadersType | None = None
+) -> Message:
     """Builds a persistent AMQP message carrying the active W3C context."""
     return Message(
         body=command.serialize(),
@@ -38,18 +40,24 @@ def build_command_message(command: Command) -> Message:
         content_type="application/json",
         delivery_mode=DeliveryMode.PERSISTENT,
         type=command.command_type,
-        headers=cast(HeadersType, inject_trace_context()),
+        headers=headers
+        if headers is not None
+        else cast(HeadersType, inject_trace_context()),
     )
 
 
 async def publish_command(
-    exchange: AbstractExchange, command: Command, *, timeout_seconds: float
+    exchange: AbstractExchange,
+    command: Command,
+    *,
+    timeout_seconds: float,
+    message_builder: Callable[[Command, HeadersType], Message] = build_command_message,
 ) -> object:
     """Publishes a command under a producer span to its exact routing key."""
     tracer = trace.get_tracer(__name__)
     with tracer.start_as_current_span("publish_command", kind=SpanKind.PRODUCER):
         return await exchange.publish(
-            build_command_message(command),
+            message_builder(command, cast(HeadersType, inject_trace_context())),
             routing_key=command.command_type,
             mandatory=True,
             timeout=timeout_seconds,
@@ -60,6 +68,8 @@ async def consume_command(
     queue: AbstractQueue,
     session_factory: async_sessionmaker[AsyncSession],
     handler: CommandHandler,
+    *,
+    decode: Callable[[AbstractIncomingMessage], Command] = command_from_message,
 ) -> ConsumerTag:
     """Consumes commands idempotently and commits inbox plus local effects.
 
@@ -71,7 +81,7 @@ async def consume_command(
     """
 
     async def handle(message: AbstractIncomingMessage) -> None:
-        command = command_from_message(message)
+        command = decode(message)
         trace_carrier = w3c_carrier(dict(message.headers))
         trace_context = (
             json.dumps(trace_carrier, separators=(",", ":")) if trace_carrier else None

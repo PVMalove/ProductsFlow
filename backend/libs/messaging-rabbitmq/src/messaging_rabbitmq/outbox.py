@@ -3,7 +3,7 @@ import json
 import logging
 from collections.abc import Sequence
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Protocol
 
 import aio_pika.exceptions
 from aio_pika import DeliveryMode, Message
@@ -32,9 +32,14 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 logger = logging.getLogger(__name__)
 
 
-def build_message(
-    row: OutboxMessage | OutboxRecord, *, headers: dict[str, Any] | None = None
-) -> Message:
+type OutboxRow = OutboxMessage | OutboxRecord
+
+
+class MessageBuilder(Protocol):
+    def __call__(self, row: OutboxRow, *, headers: dict[str, Any]) -> Message: ...
+
+
+def build_message(row: OutboxRow, *, headers: dict[str, Any] | None = None) -> Message:
     """Пакует ORM-модель Outbox-сообщения в сырое AMQP сообщение `aio-pika`.
 
     Форсирует `message_id` из базы для дедупликации, выставляет `DeliveryMode.PERSISTENT` для надежности.
@@ -60,9 +65,10 @@ def build_message(
 
 async def publish_message(
     exchange: AbstractExchange,
-    row: OutboxMessage | OutboxRecord,
+    row: OutboxRow,
     *,
     timeout_seconds: float,
+    message_builder: MessageBuilder = build_message,
 ) -> object:
     """Publish one Outbox row under a child span of its stored trace context."""
     tracer = trace.get_tracer(__name__)
@@ -72,7 +78,7 @@ async def publish_message(
         kind=SpanKind.PRODUCER,
     ):
         return await exchange.publish(
-            build_message(row, headers=inject_trace_context()),
+            message_builder(row, headers=inject_trace_context()),
             routing_key=row.event_type,
             mandatory=True,
             timeout=timeout_seconds,
@@ -107,6 +113,7 @@ class OutboxPublisher:
         *,
         batch_size: int = DEFAULT_BATCH_SIZE,
         publish_timeout_seconds: float = DEFAULT_PUBLISH_TIMEOUT_SECONDS,
+        message_builder: MessageBuilder = build_message,
     ) -> None:
         """Инициализирует паблишер аутбокса.
 
@@ -120,6 +127,7 @@ class OutboxPublisher:
         self._exchange = exchange
         self._batch_size = batch_size
         self._publish_timeout_seconds = publish_timeout_seconds
+        self._message_builder = message_builder
 
     async def run_once(self) -> None:
         """Прокручивает один цикл транзакционного аутбокса.
@@ -173,6 +181,7 @@ class OutboxPublisher:
                 self._exchange,
                 row,
                 timeout_seconds=self._publish_timeout_seconds,
+                message_builder=self._message_builder,
             )
         except (
             DeliveryError,
@@ -212,14 +221,19 @@ class RabbitMqOutboxTransport:
         exchange: AbstractExchange,
         *,
         timeout_seconds: float = DEFAULT_PUBLISH_TIMEOUT_SECONDS,
+        message_builder: MessageBuilder = build_message,
     ) -> None:
         self._exchange = exchange
         self._timeout_seconds = timeout_seconds
+        self._message_builder = message_builder
 
     async def publish(self, record: OutboxRecord) -> bool:
         try:
             confirmation = await publish_message(
-                self._exchange, record, timeout_seconds=self._timeout_seconds
+                self._exchange,
+                record,
+                timeout_seconds=self._timeout_seconds,
+                message_builder=self._message_builder,
             )
         except (
             aio_pika.exceptions.AMQPException,

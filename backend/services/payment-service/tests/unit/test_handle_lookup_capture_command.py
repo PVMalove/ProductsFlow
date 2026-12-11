@@ -115,11 +115,14 @@ async def test_lookup_of_an_unknown_capture_reconciles_and_adds_the_final_fact(
     assert row.event_type == expected_event_type
     assert row.aggregate_type == "PaymentAuthorization"
     assert row.aggregate_id == payment.id
-    assert row.payload == {
+    expected_payload: dict[str, object] = {
         "authorization_id": str(payment.id),
         "correlation_id": command.correlation_id,
         "causation_id": str(command.causation_id),
     }
+    if lookup_outcome is PspCaptureLookupOutcome.CAPTURED:
+        expected_payload["reconciled"] = True
+    assert row.payload == expected_payload
 
 
 async def test_lookup_of_a_captured_payment_adds_captured_without_a_psp_call(

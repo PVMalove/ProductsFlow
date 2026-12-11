@@ -16,7 +16,14 @@ import pytest
 from aio_pika.abc import AbstractIncomingMessage
 from kernel_domain.result import Result
 from kernel_platform.security import Actor, ActorRole
-from persistence_postgres.outbox.models import OutboxMessage
+from messaging_rabbitmq.saga import build_saga_reply
+from order_contracts.masstransit import (
+    MASS_TRANSIT_JSON,
+    MassTransitEnvelope,
+    encode_envelope,
+)
+from order_contracts.saga_messages import OrderInventoryReserved
+from persistence_postgres.outbox.models import InboxMessage, OutboxMessage
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -63,6 +70,7 @@ class _StubMessage:
     message_id: str
     body: bytes
     routing_key: str | None = None
+    content_type: str = "application/json"
 
 
 def _message(
@@ -1441,7 +1449,9 @@ async def test_capture_uncertainty_uses_the_original_key_and_completes_after_loo
     assert order.status is OrderStatus.PENDING
     rows = await _outbox_rows(saga_session_factory, checkout.order_id)
     lookups = _rows_of_type(rows, "payment.lookup_capture.v1")
-    assert [row.payload for row in lookups] == [{"idempotency_key": str(capture.id)}]
+    assert [row.payload for row in lookups] == [
+        {"idempotency_key": str(capture.id), "authorization_id": str(authorization_id)}
+    ]
 
     await _deliver_captured(
         saga_session_factory,
@@ -1477,7 +1487,9 @@ async def test_capture_deadline_retries_lookup_and_accepts_only_correlated_absen
     rows = await _outbox_rows(saga_session_factory, checkout.order_id)
     capture = _rows_of_type(rows, "payment.capture.v1")[0]
     lookups = _rows_of_type(rows, "payment.lookup_capture.v1")
-    assert [row.payload for row in lookups] == [{"idempotency_key": str(capture.id)}]
+    assert [row.payload for row in lookups] == [
+        {"idempotency_key": str(capture.id), "authorization_id": str(authorization_id)}
+    ]
 
     await _deliver_capture_uncertainty(
         saga_session_factory,
@@ -1510,3 +1522,91 @@ async def test_capture_deadline_retries_lookup_and_accepts_only_correlated_absen
     assert _payloads(rows, "payment.void.v1") == [
         {"authorization_id": str(authorization_id)}
     ]
+
+
+async def test_mass_transit_reservation_uses_the_existing_outbox_dedup_key(
+    saga_session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    checkout = await _checked_out_order(saga_session_factory)
+    row = OutboxMessage(
+        id=10_000,
+        aggregate_type="Reservation",
+        aggregate_id=checkout.order_id,
+        event_type="inventory.reserved.v1",
+        occurred_at=fixed_utc_now(),
+        payload={
+            "order_id": str(checkout.order_id),
+            "confirmed_lines": [{"product_id": str(checkout.confirmed.product_id)}],
+        },
+    )
+    encoded = build_saga_reply(row, headers={})
+    assert encoded.content_type == MASS_TRANSIT_JSON
+    message = cast(
+        "AbstractIncomingMessage",
+        _StubMessage(
+            row.event_type,
+            str(encoded.message_id),
+            encoded.body,
+            content_type=MASS_TRANSIT_JSON,
+        ),
+    )
+    await handle_inventory_event(
+        message, saga_session_factory, payment_method_token=PAYMENT_METHOD_TOKEN
+    )
+    await _deliver_reserved(saga_session_factory, checkout, message_id=row.id)
+    async with saga_session_factory() as session:
+        claims = (
+            await session.scalars(
+                select(ProcessedMessageModel).where(
+                    ProcessedMessageModel.message_id == row.id
+                )
+            )
+        ).all()
+        commands = (
+            await session.scalars(
+                select(ReservationOutboxModel).where(
+                    ReservationOutboxModel.order_id == checkout.order_id,
+                    ReservationOutboxModel.command_type == "payment.authorize.v1",
+                )
+            )
+        ).all()
+    assert len(claims) == len(commands) == 1
+
+
+async def test_mass_transit_reservation_with_native_guid_is_processed_once(
+    saga_session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    checkout = await _checked_out_order(saga_session_factory)
+    message_id = uuid.uuid4()
+    envelope = MassTransitEnvelope(
+        message_id,
+        OrderInventoryReserved(checkout.order_id, (checkout.confirmed.product_id,)),
+    )
+    message = cast(
+        "AbstractIncomingMessage",
+        _StubMessage(
+            "inventory.reserved.v1",
+            str(message_id),
+            encode_envelope(envelope),
+            content_type=MASS_TRANSIT_JSON,
+        ),
+    )
+    for _ in range(2):
+        await handle_inventory_event(
+            message, saga_session_factory, payment_method_token=PAYMENT_METHOD_TOKEN
+        )
+    async with saga_session_factory() as session:
+        claims = (
+            await session.scalars(
+                select(InboxMessage).where(InboxMessage.causation_id == message_id)
+            )
+        ).all()
+        commands = (
+            await session.scalars(
+                select(ReservationOutboxModel).where(
+                    ReservationOutboxModel.order_id == checkout.order_id,
+                    ReservationOutboxModel.command_type == "payment.authorize.v1",
+                )
+            )
+        ).all()
+    assert len(claims) == len(commands) == 1

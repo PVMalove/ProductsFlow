@@ -16,12 +16,19 @@ commit-visibility race."""
 import asyncio
 import uuid
 from collections.abc import Awaitable, Callable
+from functools import partial
 
 import pytest
 import pytest_asyncio
 from aio_pika.abc import AbstractChannel
 from dependency_injector import providers
-from messaging_rabbitmq.commands import Command, consume_command, publish_command
+from messaging_rabbitmq.commands import (
+    Command,
+    build_command_message,
+    consume_command,
+    publish_command,
+)
+from messaging_rabbitmq.saga import build_saga_command, decode_saga_command
 from messaging_rabbitmq.topology import COMMANDS_EXCHANGE_NAME, declare_command_topology
 from persistence_postgres.outbox.models import InboxMessage, OutboxMessage
 from sqlalchemy import func, select
@@ -212,13 +219,16 @@ async def test_capture_of_an_authorized_payment_emits_captured(
         await queue.cancel(consumer_tag)
 
 
+@pytest.mark.parametrize("mass_transit", [False, True], ids=["legacy", "masstransit"])
 async def test_unknown_capture_is_reconciled_by_lookup_into_captured(
     payment_graph: Container,
     channel: AbstractChannel,
     command_session_factory: async_sessionmaker[AsyncSession],
     spy_psp: _SpyPspAdapter,
+    mass_transit: bool,
 ) -> None:
     handlers = build_command_handlers(payment_graph)
+    builder = build_saga_command if mass_transit else build_command_message
     capture_queue = await declare_command_topology(channel, "payment.capture.v1")
     lookup_queue = await declare_command_topology(channel, "payment.lookup_capture.v1")
     await capture_queue.purge()
@@ -234,16 +244,20 @@ async def test_unknown_capture_is_reconciled_by_lookup_into_captured(
         capture_queue,
         command_session_factory,
         _signalling(handlers["payment.capture.v1"], captured_event),
+        decode=partial(decode_saga_command, expected_type="payment.capture.v1"),
     )
     lookup_tag = await consume_command(
         lookup_queue,
         command_session_factory,
         _signalling(handlers["payment.lookup_capture.v1"], looked_up_event),
+        decode=partial(decode_saga_command, expected_type="payment.lookup_capture.v1"),
     )
     try:
         capture_command = _capture_command(authorization_id)
         capture_key = str(capture_command.command_id)
-        await publish_command(exchange, capture_command, timeout_seconds=5.0)
+        await publish_command(
+            exchange, capture_command, timeout_seconds=5.0, message_builder=builder
+        )
         await asyncio.wait_for(captured_event.wait(), timeout=5)
         await _wait_for_row(
             command_session_factory,
@@ -259,7 +273,10 @@ async def test_unknown_capture_is_reconciled_by_lookup_into_captured(
         )
 
         await publish_command(
-            exchange, _lookup_capture_command(capture_key), timeout_seconds=5.0
+            exchange,
+            _lookup_capture_command(capture_key),
+            timeout_seconds=5.0,
+            message_builder=builder,
         )
         await asyncio.wait_for(looked_up_event.wait(), timeout=5)
 

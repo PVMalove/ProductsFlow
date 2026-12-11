@@ -46,7 +46,11 @@ def _parse_release_payload(
     payload: dict[str, Any],
 ) -> ReleaseInventoryReservationCommand:
     order_id = uuid.UUID(str(payload["order_id"]))
-    return ReleaseInventoryReservationCommand(order_id=order_id, reason="manual")
+    return ReleaseInventoryReservationCommand(
+        order_id=order_id,
+        reason="manual",
+        compensation_version=int(payload.get("compensation_version", 0)),
+    )
 
 
 def _parse_allocate_payload(

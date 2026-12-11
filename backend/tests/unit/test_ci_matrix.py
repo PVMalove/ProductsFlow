@@ -27,9 +27,11 @@ def test_select_targets_expands_transitive_contract_dependencies() -> None:
     )
     assert result["members"] == [
         "contracts-grpc",
+        "messaging-rabbitmq",
         "order-contracts",
         "identity-service",
         "catalog-service",
+        "support-service",
         "inventory-service",
         "payment-service",
         "order-service",
