@@ -23,8 +23,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from testcontainers.community.postgres import PostgresContainer
 
+from core.container import COMMAND_WAKEUP_CHANNEL
 from core.domain.entities.cart import Cart
-from hosts.outbox_worker import COMMAND_WAKEUP_CHANNEL
 from infrastructure.db.cart_repository import CartRepository
 from infrastructure.db.entity_configurations import models as _models
 from infrastructure.db.entity_configurations.models import (

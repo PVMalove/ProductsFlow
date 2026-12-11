@@ -21,3 +21,7 @@
 Из `backend/` выполните `make check pkg=order-service` и `make test pkg=order-service`.
 
 [README сервиса](../../README.md)
+
+## Композиция и ресурсы
+
+REST использует PostgreSQL, Identity и Catalog. gRPC использует PostgreSQL, отдельный HTTP-клиент Keycloak и gRPC-клиент Catalog. Saga и outbox открывают RabbitMQ отдельно, а outbox также владеет подписками PostgreSQL на уведомления. Bootstrap проверяет PostgreSQL. Подробнее в [ADR 0017](../../../../../docs/adr/0017-dependency-injector-composition-roots.md).

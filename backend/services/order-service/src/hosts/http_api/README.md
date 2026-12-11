@@ -5,11 +5,10 @@
 ## Состав
 
 - [`auth.py`](auth.py)
-- [`dependencies.py`](dependencies.py)
+- [`composition.py`](composition.py)
 - [`endpoints`](endpoints)
 - [`main.py`](main.py)
 - [`schemas.py`](schemas.py)
-- [`session.py`](session.py)
 
 ## Правило слоя
 
@@ -18,3 +17,5 @@
 При чтении заказа активность и роль вызывающего сверяются с Identity. Заказ с владельцем доступен владельцу. Анонимизированный заказ администратор может читать без связи с прежним владельцем.
 
 [Описание родительского слоя](../README.md)
+
+`create_app(container)` привязывает маршруты и авторизацию к контейнеру приложения. `Closing` завершает сессию после ответа.
