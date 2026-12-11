@@ -23,9 +23,9 @@ Python workspace содержит по одному дистрибутиву н�
 `ImageContentType` и `ProductEventType` в Catalog, `UserEventType` в Identity,
 `InventoryEventType` в Inventory, `OrderEventType` и `OrderFailureReason` в Order.
 
-Действующие сервисы хранят данные в PostgreSQL и продолжают публиковать события
-через существующие outbox-воркеры. Аренда, retention и HTTP hardening доступны
-для подключения в хостах. Формат RabbitMQ-команд и Kafka ID в действующих
+Действующие сервисы хранят данные в PostgreSQL. Inventory публикует события
+с арендой и очищает опубликованные записи по сроку хранения. HTTP hardening
+доступен для подключения в хостах. Формат RabbitMQ-команд и Kafka ID в действующих
 сервисах сохранены для совместимости с сообщениями в очередях и журналом
 дедупликации. DTO саги и генератор Kafka ID по алгоритму C# доступны отдельно.
 Совместная доставка C# MassTransit ↔ Python требует адаптера его wire-формата.

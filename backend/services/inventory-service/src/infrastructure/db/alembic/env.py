@@ -2,8 +2,9 @@ import asyncio
 from logging.config import fileConfig
 
 from alembic import context
+from persistence_postgres.outbox.leased import leased_outbox
 from persistence_postgres.outbox.models import Base
-from sqlalchemy import pool
+from sqlalchemy import MetaData, pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
@@ -25,7 +26,13 @@ if config.config_file_name is not None:
 
 # add your model's MetaData object here
 # for 'autogenerate' support
-target_metadata = Base.metadata
+# Keep the Inventory-specific lease columns and indexes in autogenerate,
+# while writers still use the shared outbox model.
+target_metadata = MetaData(naming_convention=Base.metadata.naming_convention)
+for table in Base.metadata.tables.values():
+    if table.key != leased_outbox.key:
+        table.to_metadata(target_metadata)
+leased_outbox.to_metadata(target_metadata)
 
 # other values from the config, defined by the needs of env.py,
 # can be acquired:

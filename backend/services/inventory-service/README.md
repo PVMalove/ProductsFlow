@@ -47,3 +47,18 @@ uv run pytest tests/e2e/test_checkout_saga.py
 - [Контракты](src/contracts/README.md)
 - [Хосты](src/hosts/README.md)
 - [Инфраструктура](src/infrastructure/README.md)
+
+### Доставка outbox
+
+Inventory забирает пакеты с короткой арендой PostgreSQL, затем публикует
+события в RabbitMQ и сохраняет результат по токену аренды. Параметры
+`INVENTORY_OUTBOX_BATCH_SIZE`, `INVENTORY_OUTBOX_POLL_INTERVAL_SECONDS` и
+`INVENTORY_OUTBOX_RECONNECT_DELAY_SECONDS` управляют размером пакета и паузами.
+
+По умолчанию воркер каждые 15 минут удаляет опубликованные записи старше
+7 дней. Очистку можно отключить через
+`INVENTORY_OUTBOX_RETENTION__ENABLED=false`. Её объём и частоту регулируют
+`INVENTORY_OUTBOX_RETENTION__RETENTION_DAYS`,
+`INVENTORY_OUTBOX_RETENTION__BATCH_SIZE`,
+`INVENTORY_OUTBOX_RETENTION__MAX_BATCHES` и
+`INVENTORY_OUTBOX_RETENTION__INTERVAL_MINUTES`.
