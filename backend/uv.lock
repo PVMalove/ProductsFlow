@@ -1761,6 +1761,7 @@ source = { virtual = "services/order-service" }
 dependencies = [
     { name = "alembic" },
     { name = "asyncpg" },
+    { name = "dependency-injector" },
     { name = "fastapi" },
     { name = "googleapis-common-protos" },
     { name = "kernel-domain" },
@@ -1786,6 +1787,7 @@ dev = [
 requires-dist = [
     { name = "alembic", specifier = ">=1.19.1" },
     { name = "asyncpg", specifier = ">=0.31.0" },
+    { name = "dependency-injector", specifier = ">=4.49.1,<5" },
     { name = "fastapi", specifier = ">=0.141.1" },
     { name = "googleapis-common-protos" },
     { name = "kernel-domain", editable = "libs/kernel-domain" },

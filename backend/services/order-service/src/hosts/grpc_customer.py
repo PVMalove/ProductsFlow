@@ -1,14 +1,12 @@
 """Order customer gRPC transport for the Storefront BFF."""
 
 import asyncio
-from contextlib import AsyncExitStack
 from pathlib import Path
 from typing import NoReturn
 from urllib.parse import urlsplit
 from uuid import UUID
 
 import grpc
-import httpx
 from google.protobuf.timestamp_pb2 import Timestamp
 from google.rpc import error_details_pb2, status_pb2
 from kernel_domain.errors import ErrorType
@@ -50,15 +48,14 @@ from core.application.errors import (
 from core.application.ports import CatalogQuotePort
 from core.application.queries import GetOrderQuery, GetOrderQueryHandler
 from core.application.queries.confirmed_checkout import checkout_quote, checkout_result
+from core.container import Container, build_container, resolve, resources
 from core.domain.entities.cart import Cart
 from infrastructure.clock import utc_now
 from infrastructure.db.cart_repository import CartRepository
-from infrastructure.db.engine import build_engine
 from infrastructure.db.order_repository import OrderRepository
 from infrastructure.db.unit_of_work import SqlOrderServiceUnitOfWork
-from infrastructure.rpc.catalog_client import GrpcCatalogClient
 from infrastructure.rpc.delegating_catalog import DelegatingCatalogClient
-from settings import settings
+from settings import Settings, settings
 
 _STATUS = {
     ErrorType.VALIDATION: grpc.StatusCode.INVALID_ARGUMENT,
@@ -356,96 +353,82 @@ class OrderCustomerService:
         return _order_wire(await _value(result, context))
 
 
-def _bind(server: grpc.aio.Server, *, production: bool) -> None:
+def _bind(server: grpc.aio.Server, options: Settings, *, production: bool) -> None:
     key, cert = (
-        settings.order_customer_tls_key_file,
-        settings.order_customer_tls_cert_file,
+        options.order_customer_tls_key_file,
+        options.order_customer_tls_cert_file,
     )
     if key and cert:
         credentials = grpc.ssl_server_credentials(
             [(Path(key).read_bytes(), Path(cert).read_bytes())]
         )
-        server.add_secure_port(settings.order_customer_grpc_bind, credentials)
+        server.add_secure_port(options.order_customer_grpc_bind, credentials)
     elif production or key or cert:
         raise RuntimeError("Order customer gRPC requires a TLS certificate and key")
     else:
-        server.add_insecure_port(settings.order_customer_grpc_bind)
+        server.add_insecure_port(options.order_customer_grpc_bind)
 
 
-async def main() -> None:
-    issuer = settings.order_customer_keycloak_issuer
-    jwks_url = settings.order_customer_keycloak_jwks_url
-    production = settings.app_env.lower() in {"prod", "production"}
+async def main(container: Container | None = None) -> None:
+    graph = container if container is not None else build_container(settings)
+    options = Settings(**graph.config())
+    issuer = options.order_customer_keycloak_issuer
+    jwks_url = options.order_customer_keycloak_jwks_url
+    production = options.app_env.lower() in {"prod", "production"}
     allowed_schemes = {"https"} if production else {"https", "http"}
     if (
         any(
             (url := urlsplit(value)).scheme not in allowed_schemes or not url.hostname
             for value in (issuer, jwks_url)
         )
-        or not settings.order_catalog_grpc_target
+        or not options.order_catalog_grpc_target
     ):
         raise RuntimeError("Order customer gRPC requires Keycloak and Catalog gRPC")
-    secret = Path(settings.order_catalog_exchange_secret_file).read_text().strip()
+    secret = Path(options.order_catalog_exchange_secret_file).read_text().strip()
     if not secret:
         raise RuntimeError("Order Catalog exchange client secret is empty")
 
-    engine = build_engine(settings.order_database_url)
-    try:
-        async with AsyncExitStack() as stack:
-            http = await stack.enter_async_context(httpx.AsyncClient(timeout=5))
-            verifier = KeycloakAccessVerifier(
-                http,
-                issuer=issuer,
-                jwks_url=jwks_url,
-                audience="order-api",
-                authorized_party="productsflow-bff",
-                scope="order-access",
-            )
-            exchange = KeycloakExchange(
-                http,
-                issuer=issuer,
-                jwks_url=jwks_url,
-                client_id="order-api",
-                client_secret=secret,
-                audience="catalog-checkout",
-                scope="checkout-quote",
-            )
-            ca = settings.order_catalog_grpc_root_cert_path
-            target = settings.order_catalog_grpc_target
-            if production or ca:
-                root = Path(ca).read_bytes() if ca else None
-                channel = grpc.aio.secure_channel(
-                    target, grpc.ssl_channel_credentials(root)
-                )
-            else:
-                channel = grpc.aio.insecure_channel(target)
-            await stack.enter_async_context(channel)
-            gateway = DelegatingCatalogClient(
-                GrpcCatalogClient(channel, settings.order_catalog_grpc_timeout_seconds),
+    async with resources(
+        graph.engine, graph.sessionmaker, graph.profile_http, graph.customer_catalog
+    ):
+        http = await resolve(graph.profile_http)
+        sessions = await resolve(graph.sessionmaker)
+        verifier = KeycloakAccessVerifier(
+            http,
+            issuer=issuer,
+            jwks_url=jwks_url,
+            audience="order-api",
+            authorized_party="productsflow-bff",
+            scope="order-access",
+        )
+        exchange = KeycloakExchange(
+            http,
+            issuer=issuer,
+            jwks_url=jwks_url,
+            client_id="order-api",
+            client_secret=secret,
+            audience="catalog-checkout",
+            scope="checkout-quote",
+        )
+        client = await resolve(graph.customer_catalog)
+        gateway = DelegatingCatalogClient(client, verifier, exchange)
+        server = grpc.aio.server(options=(("grpc.max_receive_message_length", 4096),))
+        services.add_OrderCustomerServiceServicer_to_server(
+            OrderCustomerService(
+                sessions,
                 verifier,
-                exchange,
-            )
-            server = grpc.aio.server(
-                options=(("grpc.max_receive_message_length", 4096),)
-            )
-            services.add_OrderCustomerServiceServicer_to_server(
-                OrderCustomerService(
-                    async_sessionmaker(engine, expire_on_commit=False),
-                    verifier,
-                    gateway,
-                    simulate_payment=settings.app_env.lower()
-                    in {"dev", "development", "test", "testing", "e2e", "local"},
-                ),
-                server,
-            )
-            _bind(server, production=production)
-            await server.start()
-            try:
-                await server.wait_for_termination()
-            finally:
-                await server.stop(grace=5)
-    finally:
-        await engine.dispose()
+                gateway,
+                simulate_payment=options.app_env.lower()
+                in {"dev", "development", "test", "testing", "e2e", "local"},
+            ),
+            server,
+        )
+        _bind(server, options, production=production)
+        await server.start()
+        try:
+            await server.wait_for_termination()
+        finally:
+            await server.stop(grace=5)
 
 
 if __name__ == "__main__":

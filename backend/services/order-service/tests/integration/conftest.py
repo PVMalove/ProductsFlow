@@ -1,14 +1,16 @@
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 import httpx
 import pytest
 import pytest_asyncio
+from dependency_injector import providers
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from hosts.http_api.auth import get_identity_client
-from hosts.http_api.dependencies import get_catalog_client
-from hosts.http_api.session import get_db_session
+from core.container import build_container
+from hosts.http_api.main import create_app
 from infrastructure.db.entity_configurations.models import Base
+from settings import settings
 from tests.integration.fake_identity_client import FakeIdentityClient
 from tests.unit.fake_catalog_client import FakeCatalogClient
 
@@ -68,19 +70,17 @@ async def cart_client(
     (`db_session`, savepoint на тест) и фейковых identity/catalog клиентов —
     HTTP-слой прогоняется целиком, identity-service/catalog-service — нет
     (DoD п.10, issue #372 seam #10)."""
-    from hosts.http_api.main import app
 
-    async def _override_session() -> AsyncIterator[AsyncSession]:
+    @asynccontextmanager
+    async def override_session() -> AsyncIterator[AsyncSession]:
         yield db_session
 
-    app.dependency_overrides[get_db_session] = _override_session
-    app.dependency_overrides[get_identity_client] = lambda: identity_client
-    app.dependency_overrides[get_catalog_client] = lambda: catalog_client
-    try:
-        transport = httpx.ASGITransport(app=app)
-        async with httpx.AsyncClient(
-            transport=transport, base_url="http://order"
-        ) as client:
-            yield client
-    finally:
-        app.dependency_overrides.clear()
+    graph = build_container(settings)
+    graph.sessionmaker.override(providers.Object(override_session))
+    graph.identity.override(providers.Object(identity_client))
+    graph.catalog.override(providers.Object(catalog_client))
+    transport = httpx.ASGITransport(app=create_app(graph))
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://order"
+    ) as client:
+        yield client

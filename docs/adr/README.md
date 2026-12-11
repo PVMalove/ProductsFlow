@@ -46,7 +46,7 @@
 | ADR | Название |
 |---|---|
 | [0015](0015-observability-and-asynchronous-trace-propagation.md) | Наблюдаемость: локальный стек и асинхронная W3C-трассировка |
-| [0017](0017-dependency-injector-composition-roots.md) | Composition roots Catalog, Identity и Support, сессия на HTTP-запрос и ресурсы процессов |
+| [0017](0017-dependency-injector-composition-roots.md) | Composition roots Catalog, Identity, Support и Order, сессия на HTTP-запрос и ресурсы процессов |
 
 ## 7. Контракт ошибок
 
