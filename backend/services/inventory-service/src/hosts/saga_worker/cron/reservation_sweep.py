@@ -15,16 +15,17 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from core.application.commands.release_inventory_reservation import (
     ReleaseInventoryReservationCommand,
-    ReleaseInventoryReservationCommandHandler,
 )
-from infrastructure.db.inventory_repository import InventoryRepository
-from infrastructure.db.reservation_repository import ReservationRepository
+from core.container import Container
 
 logger = logging.getLogger(__name__)
 
 
 async def run_once(
-    session_factory: async_sessionmaker[AsyncSession], *, now: datetime
+    session_factory: async_sessionmaker[AsyncSession],
+    graph: Container,
+    *,
+    now: datetime,
 ) -> int:
     """Один sweep-проход: одна транзакция на каждый просроченный `ACTIVE`-
     резерв, повторяется, пока `claim_expired` находит хотя бы один. Возвращает
@@ -33,13 +34,13 @@ async def run_once(
     while True:
         async with session_factory() as session:
             async with session.begin():
-                reservation_repo = ReservationRepository(session)
+                reservation_repo = graph.message_reservations(session=session)
                 expired = await reservation_repo.claim_expired(now=now, limit=1)
                 if not expired:
                     return released
 
-                handler = ReleaseInventoryReservationCommandHandler(
-                    InventoryRepository(session), reservation_repo
+                handler = graph.release(
+                    inventory_repo__session=session, reservation_repo=reservation_repo
                 )
                 await handler.execute(
                     ReleaseInventoryReservationCommand(
@@ -50,11 +51,14 @@ async def run_once(
 
 
 async def run(
-    session_factory: async_sessionmaker[AsyncSession], *, interval_seconds: float
+    session_factory: async_sessionmaker[AsyncSession],
+    graph: Container,
+    *,
+    interval_seconds: float,
 ) -> None:
     while True:
         try:
-            released = await run_once(session_factory, now=datetime.now(UTC))
+            released = await run_once(session_factory, graph, now=datetime.now(UTC))
             if released:
                 logger.info(
                     "inventory-worker: TTL sweep released %d expired reservation(s)",

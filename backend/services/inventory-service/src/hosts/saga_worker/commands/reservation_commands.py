@@ -1,15 +1,10 @@
 # ruff: noqa: E501
-"""Message-driven адаптеры `inventory.reserve.v1`/`inventory.release.v1`/
-`inventory.allocate.v1` (issue #373) — `CommandHandler`-форма
-(`kernel_platform.commands.CommandHandler`), мирруют
-`api/worker.py::handle_product_event` (issue #367, находка 3): чистая функция
-`(session, command) -> None`, инстанцирует репозитории напрямую поверх
-переданной сессии — никакого UoW/`.commit()`, транзакцией управляет
-`consume_command` (issue #370, D8)."""
+"""Decode reservation commands inside the transaction owned by the consumer."""
 
 import logging
 import uuid
 from datetime import UTC, datetime
+from functools import partial
 from typing import Any
 
 from kernel_platform.commands import Command, CommandHandler
@@ -17,20 +12,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.application.commands.allocate_inventory_reservation import (
     AllocateInventoryReservationCommand,
-    AllocateInventoryReservationCommandHandler,
 )
 from core.application.commands.release_inventory_reservation import (
     ReleaseInventoryReservationCommand,
-    ReleaseInventoryReservationCommandHandler,
 )
 from core.application.commands.reserve_inventory_lines import (
     ReservationLineRequest,
     ReserveInventoryLinesCommand,
-    ReserveInventoryLinesCommandHandler,
 )
-from infrastructure.db.inventory_repository import InventoryRepository
-from infrastructure.db.reservation_repository import ReservationRepository
-from settings import settings
+from core.container import Container
 
 logger = logging.getLogger(__name__)
 
@@ -61,12 +51,12 @@ def _parse_allocate_payload(
     return AllocateInventoryReservationCommand(order_id=order_id)
 
 
-async def handle_reserve_command(session: AsyncSession, command: Command) -> None:
+async def _handle_reserve_command(
+    session: AsyncSession, command: Command, *, graph: Container
+) -> None:
     reserve_command = _parse_reserve_payload(command.payload)
-    handler = ReserveInventoryLinesCommandHandler(
-        InventoryRepository(session),
-        ReservationRepository(session),
-        ttl_minutes=settings.inventory_reservation_ttl_minutes,
+    handler = graph.reserve(
+        inventory_repo__session=session, reservation_repo__session=session
     )
     await handler.execute(reserve_command, now=datetime.now(UTC))
     logger.info(
@@ -75,10 +65,12 @@ async def handle_reserve_command(session: AsyncSession, command: Command) -> Non
     )
 
 
-async def handle_release_command(session: AsyncSession, command: Command) -> None:
+async def _handle_release_command(
+    session: AsyncSession, command: Command, *, graph: Container
+) -> None:
     release_command = _parse_release_payload(command.payload)
-    handler = ReleaseInventoryReservationCommandHandler(
-        InventoryRepository(session), ReservationRepository(session)
+    handler = graph.release(
+        inventory_repo__session=session, reservation_repo__session=session
     )
     await handler.execute(release_command)
     logger.info(
@@ -87,9 +79,11 @@ async def handle_release_command(session: AsyncSession, command: Command) -> Non
     )
 
 
-async def handle_allocate_command(session: AsyncSession, command: Command) -> None:
+async def _handle_allocate_command(
+    session: AsyncSession, command: Command, *, graph: Container
+) -> None:
     allocate_command = _parse_allocate_payload(command.payload)
-    handler = AllocateInventoryReservationCommandHandler(ReservationRepository(session))
+    handler = graph.allocate(reservation_repo__session=session)
     await handler.execute(allocate_command)
     logger.info(
         "inventory-worker: processed inventory.allocate.v1 for order_id=%s",
@@ -97,11 +91,9 @@ async def handle_allocate_command(session: AsyncSession, command: Command) -> No
     )
 
 
-# Единый реестр command_type -> handler (issue #370, Seams for TDD #6; issue
-# #373 добавляет allocate) — `api/worker.py::main()` регистрирует консьюмеры
-# по нему, тест `test_reservation_worker_seams.py` ловит забытую регистрацию.
-COMMAND_HANDLERS: dict[str, CommandHandler] = {
-    "inventory.reserve.v1": handle_reserve_command,
-    "inventory.release.v1": handle_release_command,
-    "inventory.allocate.v1": handle_allocate_command,
-}
+def build_command_handlers(graph: Container) -> dict[str, CommandHandler]:
+    return {
+        "inventory.reserve.v1": partial(_handle_reserve_command, graph=graph),
+        "inventory.release.v1": partial(_handle_release_command, graph=graph),
+        "inventory.allocate.v1": partial(_handle_allocate_command, graph=graph),
+    }

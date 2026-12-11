@@ -7,7 +7,7 @@ from aio_pika.abc import AbstractIncomingMessage
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from infrastructure.db.inventory_repository import InventoryRepository
+from core.container import Container
 from infrastructure.db.processed_messages import ProcessedMessage
 
 logger = logging.getLogger(__name__)
@@ -59,6 +59,7 @@ def parse_product_created_snapshot(body: bytes) -> uuid.UUID:
 async def handle_product_event(
     message: AbstractIncomingMessage,
     session_factory: async_sessionmaker[AsyncSession],
+    graph: Container,
 ) -> None:
     """Атомарно создаёт нулевую Inventory-запись и фиксирует id обработанного
     сообщения. Идемпотентность двухуровневая (issue #367, риск 2): (a)
@@ -84,7 +85,7 @@ async def handle_product_event(
                 return
 
             product_id = parse_product_created_snapshot(message.body)
-            await InventoryRepository(session).create_zero(product_id)
+            await graph.message_inventory(session=session).create_zero(product_id)
 
     logger.info(
         "inventory-worker: applied %s for product %s at outbox message %s",
@@ -96,8 +97,9 @@ async def handle_product_event(
 
 def build_product_event_handler(
     session_factory: async_sessionmaker[AsyncSession],
+    graph: Container,
 ) -> Callable[[AbstractIncomingMessage], Awaitable[None]]:
     async def _handler(message: AbstractIncomingMessage) -> None:
-        await handle_product_event(message, session_factory)
+        await handle_product_event(message, session_factory, graph)
 
     return _handler

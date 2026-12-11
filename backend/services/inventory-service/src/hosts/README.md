@@ -21,3 +21,7 @@
 Из `backend/` выполните `make check pkg=inventory-service` и `make test pkg=inventory-service`.
 
 [README сервиса](../../README.md)
+
+## Композиция и ресурсы
+
+REST открывает PostgreSQL, настроенную реплику и клиент Identity. Saga и outbox открывают RabbitMQ, а outbox также подписывается на уведомления PostgreSQL. Bootstrap использует только PostgreSQL. Подробнее в [ADR 0017](../../../../../docs/adr/0017-dependency-injector-composition-roots.md).

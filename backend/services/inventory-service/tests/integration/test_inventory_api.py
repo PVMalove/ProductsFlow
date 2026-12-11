@@ -6,10 +6,16 @@ import uuid
 
 import httpx
 import pytest
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+from dependency_injector import providers
+from kernel_platform.outbox.models import Base
+from sqlalchemy import delete, insert, select
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+from testcontainers.community.postgres import PostgresContainer
 
+from core.container import Container
+from hosts.http_api.main import create_app
 from infrastructure.db.audit import InventoryAuditLog
+from infrastructure.db.engine import build_engine
 from infrastructure.db.entity_configurations.models import InventoryModel
 from tests.integration.fake_identity_client import FakeIdentityClient
 
@@ -173,3 +179,66 @@ async def test_v2_stock_representation_and_audited_adjustment(
     absent = await inventory_client.get(f"/api/v2/inventory/{uuid.uuid4()}")
     assert absent.status_code == 404
     assert absent.headers["content-type"] == "application/problem+json"
+
+
+async def test_stock_reads_replica_and_adjustments_use_primary(
+    db_engine: AsyncEngine,
+    inventory_graph: Container,
+    identity_client: FakeIdentityClient,
+) -> None:
+    product_id = uuid.uuid4()
+    async with db_engine.begin() as connection:
+        await connection.execute(
+            insert(InventoryModel).values(product_id=product_id, quantity=5)
+        )
+    inventory_graph.sessionmaker.override(
+        providers.Object(async_sessionmaker(db_engine, expire_on_commit=False))
+    )
+    inventory_graph.identity.override(providers.Object(identity_client))
+    identity_client.register("admin-token", user_id=uuid.uuid4(), role="admin")
+
+    try:
+        with PostgresContainer("postgres:18.0", driver="asyncpg") as postgres:
+            replica = build_engine(postgres.get_connection_url())
+            try:
+                async with replica.begin() as connection:
+                    await connection.run_sync(Base.metadata.create_all)
+                    await connection.execute(
+                        insert(InventoryModel).values(product_id=product_id, quantity=9)
+                    )
+                inventory_graph.read_engine.override(providers.Object(replica))
+                transport = httpx.ASGITransport(app=create_app(inventory_graph))
+                async with httpx.AsyncClient(
+                    transport=transport, base_url="http://inventory"
+                ) as client:
+                    root = f"/api/v2/inventory/{product_id}"
+                    before = await client.get(root)
+                    changed = await client.post(
+                        f"{root}/adjustments",
+                        headers={"Authorization": "Bearer admin-token"},
+                        json={"delta": 2, "reason": "приход"},
+                    )
+                    after = await client.get(root)
+                assert (
+                    before.status_code
+                    == after.status_code
+                    == changed.status_code
+                    == 200
+                )
+                assert before.json()["quantity"] == after.json()["quantity"] == 9
+                assert after.headers["etag"] == before.headers["etag"]
+                assert changed.json()["quantity"] == 7
+                async with db_engine.connect() as connection:
+                    quantity = await connection.scalar(
+                        select(InventoryModel.quantity).where(
+                            InventoryModel.product_id == product_id
+                        )
+                    )
+                    assert quantity == 7
+            finally:
+                await replica.dispose()
+    finally:
+        async with db_engine.begin() as connection:
+            await connection.execute(
+                delete(InventoryModel).where(InventoryModel.product_id == product_id)
+            )

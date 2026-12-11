@@ -19,11 +19,8 @@ from kernel_platform.topology import COMMANDS_EXCHANGE_NAME, declare_command_top
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from hosts.saga_worker.commands.reservation_commands import (
-    handle_allocate_command,
-    handle_release_command,
-    handle_reserve_command,
-)
+from core.container import Container
+from hosts.saga_worker.commands.reservation_commands import build_command_handlers
 from infrastructure.db.entity_configurations.models import (
     InventoryModel,
     ReservationModel,
@@ -152,6 +149,7 @@ async def _wait_for_reservation_status(
 
 
 async def test_duplicate_command_id_redelivery_does_not_double_reserve(
+    inventory_graph: Container,
     channel: AbstractChannel,
     command_session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
@@ -164,8 +162,10 @@ async def test_duplicate_command_id_redelivery_does_not_double_reserve(
     command = _reserve_command(order_id, [(product_id, 4)])
     handled = asyncio.Event()
 
+    handlers = build_command_handlers(inventory_graph)
+
     async def handler(session: AsyncSession, received: Command) -> None:
-        await handle_reserve_command(session, received)
+        await handlers["inventory.reserve.v1"](session, received)
         handled.set()
 
     consumer_tag = await consume_command(queue, command_session_factory, handler)
@@ -196,6 +196,7 @@ async def test_duplicate_command_id_redelivery_does_not_double_reserve(
 
 
 async def test_different_command_id_same_order_id_does_not_double_reserve(
+    inventory_graph: Container,
     channel: AbstractChannel,
     command_session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
@@ -207,8 +208,10 @@ async def test_different_command_id_same_order_id_does_not_double_reserve(
     await _seed_inventory(command_session_factory, product_id, 10)
     handled = asyncio.Event()
 
+    handlers = build_command_handlers(inventory_graph)
+
     async def handler(session: AsyncSession, received: Command) -> None:
-        await handle_reserve_command(session, received)
+        await handlers["inventory.reserve.v1"](session, received)
         handled.set()
 
     consumer_tag = await consume_command(queue, command_session_factory, handler)
@@ -244,6 +247,7 @@ async def test_different_command_id_same_order_id_does_not_double_reserve(
 
 
 async def test_release_after_reserve_restores_reserved_and_is_idempotent(
+    inventory_graph: Container,
     channel: AbstractChannel,
     command_session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
@@ -258,12 +262,14 @@ async def test_release_after_reserve_restores_reserved_and_is_idempotent(
     reserved_event = asyncio.Event()
     released_event = asyncio.Event()
 
+    handlers = build_command_handlers(inventory_graph)
+
     async def reserve_handler(session: AsyncSession, received: Command) -> None:
-        await handle_reserve_command(session, received)
+        await handlers["inventory.reserve.v1"](session, received)
         reserved_event.set()
 
     async def release_handler(session: AsyncSession, received: Command) -> None:
-        await handle_release_command(session, received)
+        await handlers["inventory.release.v1"](session, received)
         released_event.set()
 
     reserve_tag = await consume_command(
@@ -337,6 +343,7 @@ async def test_release_after_reserve_restores_reserved_and_is_idempotent(
 
 
 async def test_full_cycle_reserve_allocate_release_transitions_status_and_restores_reserved_once(
+    inventory_graph: Container,
     channel: AbstractChannel,
     command_session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
@@ -358,16 +365,18 @@ async def test_full_cycle_reserve_allocate_release_transitions_status_and_restor
     allocated_event = asyncio.Event()
     released_event = asyncio.Event()
 
+    handlers = build_command_handlers(inventory_graph)
+
     async def reserve_handler(session: AsyncSession, received: Command) -> None:
-        await handle_reserve_command(session, received)
+        await handlers["inventory.reserve.v1"](session, received)
         reserved_event.set()
 
     async def allocate_handler(session: AsyncSession, received: Command) -> None:
-        await handle_allocate_command(session, received)
+        await handlers["inventory.allocate.v1"](session, received)
         allocated_event.set()
 
     async def release_handler(session: AsyncSession, received: Command) -> None:
-        await handle_release_command(session, received)
+        await handlers["inventory.release.v1"](session, received)
         released_event.set()
 
     reserve_tag = await consume_command(

@@ -7,7 +7,7 @@ from alembic.config import Config
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from infrastructure.db.engine import build_engine
+from core.container import Container, build_container, resolve, resources
 from settings import settings
 
 logger = logging.getLogger(__name__)
@@ -19,12 +19,10 @@ async def check_database_connectivity(engine: AsyncEngine) -> None:
         await connection.execute(text("SELECT 1"))
 
 
-async def verify_database() -> None:
-    engine = build_engine(settings.inventory_database_url)
-    try:
-        await check_database_connectivity(engine)
-    finally:
-        await engine.dispose()
+async def verify_database(container: Container | None = None) -> None:
+    graph = container if container is not None else build_container(settings)
+    async with resources(graph.engine):
+        await check_database_connectivity(await resolve(graph.engine))
     logger.info("inventory-bootstrap: database connectivity verified")
 
 

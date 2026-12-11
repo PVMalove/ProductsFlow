@@ -2,7 +2,7 @@
 
 **Status** Accepted.
 
-Catalog, Identity, Support, and Order each own a declarative Dependency Injector container in
+Catalog, Identity, Support, Order, and Inventory each own a declarative Dependency Injector container in
 `core/container.py`. Service settings enter through a `Configuration` provider.
 The container assembles adapters, repositories, units of work, and CQRS handlers.
 The shared platform libraries provide infrastructure primitives and remain independent
@@ -37,6 +37,7 @@ CLI jobs open a bounded database session for a message, a batch, or a job.
 | Identity | PostgreSQL and local JWT verification | RabbitMQ for outbox, dedicated HTTP clients for the Keycloak worker and gRPC profile, PostgreSQL for bootstrap and account binding |
 | Support | PostgreSQL, optional read replica, Redis board listener, configured audio storage and webhook credentials | RabbitMQ for ticket and projection worker, HTTP clients for voice transcription and Telegram, PostgreSQL for bootstrap |
 | Order | PostgreSQL, Identity preload, Catalog HTTP or gRPC | RabbitMQ for saga and outbox, PostgreSQL notifications for the outbox relay, dedicated Keycloak and Catalog gRPC clients for the customer RPC host, PostgreSQL for bootstrap |
+| Inventory | PostgreSQL, optional stock-read replica, and Identity preload | RabbitMQ for saga and outbox, PostgreSQL notifications for outbox, PostgreSQL for bootstrap |
 
 The processes keep their existing readiness checks. Application state is supplied through
 providers. Framework instrumentation may keep its registration flags in framework state.
