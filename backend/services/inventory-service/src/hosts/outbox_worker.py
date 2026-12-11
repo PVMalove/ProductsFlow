@@ -2,10 +2,10 @@ import asyncio
 import logging
 
 import aio_pika
-from kernel_platform.outbox.publisher import OutboxPublisher
 from kernel_platform.outbox.settings import EVENTS_EXCHANGE_NAME
-from kernel_platform.topology import declare_topology
-from observability.tracing import configure_tracing
+from messaging_rabbitmq.outbox import OutboxPublisher
+from messaging_rabbitmq.topology import declare_topology
+from observability_core.tracing import configure_tracing
 
 from contracts.stock_events import STOCK_PROJECTION_QUEUE, STOCK_UPDATED
 from core.container import Container, build_container, resolve, resources

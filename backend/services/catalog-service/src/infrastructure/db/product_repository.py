@@ -3,7 +3,7 @@ from collections.abc import Sequence
 from datetime import datetime
 
 from kernel_domain.result import Result
-from kernel_platform.outbox.drain import drain_events_to_outbox
+from persistence_postgres.outbox.drain import drain_events_to_outbox
 from sqlalchemy import Select, delete, func, select, tuple_
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession

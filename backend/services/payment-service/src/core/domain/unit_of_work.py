@@ -2,7 +2,7 @@
 
 from typing import Protocol
 
-from kernel_platform.unit_of_work import UnitOfWork
+from persistence_postgres.unit_of_work import UnitOfWork
 
 from core.domain.repositories import PaymentAuthorizationRepository
 

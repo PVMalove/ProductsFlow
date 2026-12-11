@@ -5,8 +5,8 @@ import uuid
 from typing import NoReturn
 
 import grpc
-from kernel_platform.grpc_contracts import catalog_read_pb2 as wire
-from kernel_platform.grpc_contracts.money_pb2 import Money
+from contracts_grpc import catalog_read_pb2 as wire
+from contracts_grpc.money_pb2 import Money
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from contracts.money import rubles_to_kopecks

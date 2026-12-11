@@ -23,7 +23,7 @@ def upgrade() -> None:
     """Upgrade schema."""
     # issue #376, D6: order-service becomes a domain-event producer
     # (`order.completed.v1`) and switches to the shared
-    # `kernel_platform.outbox.models.Base`. Same shape as payment-service's
+    # `persistence_postgres.outbox.models.Base`. Same shape as payment-service's
     # b611da1d508d_payment_outbox_inbox.py. `inbox_messages` is created only
     # because the shared metadata registers it (R5 of the brief).
     op.create_table(

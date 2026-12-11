@@ -3,8 +3,8 @@ from collections.abc import Sequence
 from itertools import batched
 
 import grpc
-from kernel_platform.grpc_contracts import catalog_quote_pb2 as messages
-from kernel_platform.grpc_contracts import catalog_quote_pb2_grpc as services
+from contracts_grpc import catalog_quote_pb2 as messages
+from contracts_grpc import catalog_quote_pb2_grpc as services
 
 from core.application.ports import QuoteLine
 

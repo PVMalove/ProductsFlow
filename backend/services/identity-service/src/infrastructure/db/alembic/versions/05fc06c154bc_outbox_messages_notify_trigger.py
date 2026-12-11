@@ -16,7 +16,7 @@ down_revision: Union[str, Sequence[str], None] = '672e9d689f15'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
-# Канал должен совпадать буквально с kernel_platform.outbox.listener.NOTIFICATION_CHANNEL
+# Канал должен совпадать буквально с persistence_postgres.outbox.listener.NOTIFICATION_CHANNEL
 # — оба конца (INSERT-триггер здесь, LISTEN в OutboxListener) координируются
 # только через это имя, без общего импорта между Alembic и приложением.
 NOTIFICATION_CHANNEL = "outbox_messages_inserted"

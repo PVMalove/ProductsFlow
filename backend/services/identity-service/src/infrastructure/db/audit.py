@@ -2,8 +2,8 @@ import uuid
 from datetime import datetime
 from math import ceil
 
-from kernel_platform.outbox.models import Base
 from observability.context import actor_id_var
+from persistence_postgres.outbox.models import Base
 from sqlalchemy import (
     BigInteger,
     DateTime,

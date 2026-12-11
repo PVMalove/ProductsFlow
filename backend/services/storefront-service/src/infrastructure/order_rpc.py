@@ -3,18 +3,17 @@ from datetime import UTC
 from uuid import UUID
 
 import grpc
-from google.protobuf.message import DecodeError
-from google.rpc import error_details_pb2, status_pb2
-from kernel_platform.grpc_contracts import order_customer_pb2 as wire
-from kernel_platform.grpc_contracts import order_customer_pb2_grpc as services
-from kernel_platform.grpc_contracts.money_pb2 import Money as WireMoney
-from kernel_platform.security.keycloak_access import (
+from contracts_grpc.money_pb2 import Money as WireMoney
+from contracts_grpc.rich_status import read_error_reason
+from order_contracts import order_customer_pb2 as wire
+from order_contracts import order_customer_pb2_grpc as services
+from pydantic import ValidationError
+from security_identity.keycloak_access import (
     InvalidAccessToken,
     KeycloakAccessVerifier,
     KeycloakExchange,
     KeycloakUnavailable,
 )
-from pydantic import ValidationError
 
 from contracts.catalog import Money
 from contracts.order import Cart, CartLine, CheckoutQuote, Order, OrderLine
@@ -32,20 +31,12 @@ _CONFLICTS = {
 
 
 def _order_error(error: grpc.aio.AioRpcError) -> OrderFailure:
-    reason = ""
-    for key, value in error.trailing_metadata() or ():
-        if key == "grpc-status-details-bin" and isinstance(value, bytes):
-            try:
-                for packed in status_pb2.Status.FromString(value).details:
-                    detail = error_details_pb2.ErrorInfo()
-                    if (
-                        packed.Unpack(detail)
-                        and detail.domain == "productsflow.order.v1"
-                    ):
-                        reason = detail.reason.lower()
-                        break
-            except DecodeError:
-                break
+    reason = (
+        read_error_reason(
+            error.trailing_metadata() or (), domain="productsflow.order.v1"
+        )
+        or ""
+    ).lower()
     match error.code():
         case grpc.StatusCode.UNAUTHENTICATED:
             return OrderFailure("invalid_token", 401)

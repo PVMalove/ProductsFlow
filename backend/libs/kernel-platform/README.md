@@ -1,12 +1,12 @@
-# Kernel Platform · Платформенные адаптеры
+# kernel-platform
 
-- [HTTP](src/kernel_platform/http) связывает доменные результаты с ответами REST и Problem Details.
-- [Unit of Work](src/kernel_platform/unit_of_work.py) определяет явную фиксацию транзакции и откат.
-- [Outbox](src/kernel_platform/outbox) сохраняет события для доставки в RabbitMQ и Kafka.
-- [Consumer](src/kernel_platform/consumer.py) подтверждает обработку и использует повторную доставку.
-- [gRPC-контракты](src/kernel_platform/grpc_contracts) определяют сообщения Catalog, Identity и Order.
-- [Барьер владельца](src/kernel_platform/owner_barrier.py) связывает подпись подтверждения с пользователем, операцией и версией события.
+Общие примитивы HTTP, Actor и проверка ролей, пагинация, порт хранилища
+событий, правила backoff и HTTP circuit breaker. Доменные правила живут
+в сервисах, работа с брокерами и хранилищами — в соответствующих пакетах.
 
-Пакет содержит транспортные и транзакционные механизмы. Каждую очередь и обработчик компонует сервис, который им владеет.
+[Карта библиотек](../README.md)
 
-Из `backend/` выполните `make check pkg=kernel-platform` и `make test pkg=kernel-platform`.
+`Command` и `process_command` задают общий контракт для конверта команды и
+атомарной обработки inbox. `LeasedOutboxPublisher` работает с портами
+`LeasedOutbox` и `OutboxTransport`, фиксирует частично обработанный пакет при
+остановке и экспортирует метрики подтверждений и повторов.

@@ -7,15 +7,15 @@ from urllib.parse import urlsplit
 from uuid import UUID
 
 import grpc
+from contracts_grpc.money_pb2 import Money
+from contracts_grpc.rich_status import STATUS_DETAILS_KEY, encode_error_info
 from google.protobuf.timestamp_pb2 import Timestamp
-from google.rpc import error_details_pb2, status_pb2
 from kernel_domain.errors import ErrorType
 from kernel_domain.result import Result
-from kernel_platform.grpc_contracts import order_customer_pb2 as wire
-from kernel_platform.grpc_contracts import order_customer_pb2_grpc as services
-from kernel_platform.grpc_contracts.money_pb2 import Money
 from kernel_platform.security import Actor, ActorRole
-from kernel_platform.security.keycloak_access import (
+from order_contracts import order_customer_pb2 as wire
+from order_contracts import order_customer_pb2_grpc as services
+from security_identity.keycloak_access import (
     InvalidAccessToken,
     KeycloakAccessVerifier,
     KeycloakExchange,
@@ -77,18 +77,10 @@ _SIMULATOR_METHODS = frozenset({"success", "decline", "timeout", "unknown_captur
 async def _abort(
     context: grpc.aio.ServicerContext, status: grpc.StatusCode, reason: str
 ) -> NoReturn:
-    status_detail = status_pb2.Status(code=status.value[0], message=reason.upper())
-    status_detail.details.add().Pack(
-        error_details_pb2.ErrorInfo(
-            reason=reason.upper(), domain="productsflow.order.v1"
-        )
-    )
+    reason = reason.upper()
+    detail = encode_error_info(status.value[0], reason, domain="productsflow.order.v1")
     await context.abort(
-        status,
-        reason.upper(),
-        trailing_metadata=(
-            ("grpc-status-details-bin", status_detail.SerializeToString()),
-        ),
+        status, reason, trailing_metadata=((STATUS_DETAILS_KEY, detail),)
     )
     raise AssertionError("gRPC abort returned")
 

@@ -22,3 +22,7 @@
 Из `backend/` выполните `make check pkg=order-service` и `make test pkg=order-service`.
 
 [README сервиса](../../../README.md)
+
+`OrderEventType` хранит контрактное имя, топик и версию события
+`order.completed.v1`. `OrderFailureReason` задаёт коды причин и их признаки
+компенсации. API и БД используют строковые значения кодов.

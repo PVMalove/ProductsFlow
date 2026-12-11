@@ -7,7 +7,12 @@ from datetime import UTC, datetime
 from functools import partial
 from typing import Any
 
-from kernel_platform.commands import Command, CommandHandler
+from messaging_rabbitmq.commands import Command, CommandHandler
+from order_contracts.saga import (
+    ALLOCATE_COMMAND_TYPE,
+    RELEASE_COMMAND_TYPE,
+    RESERVE_COMMAND_TYPE,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.application.commands.allocate_inventory_reservation import (
@@ -93,7 +98,7 @@ async def _handle_allocate_command(
 
 def build_command_handlers(graph: Container) -> dict[str, CommandHandler]:
     return {
-        "inventory.reserve.v1": partial(_handle_reserve_command, graph=graph),
-        "inventory.release.v1": partial(_handle_release_command, graph=graph),
-        "inventory.allocate.v1": partial(_handle_allocate_command, graph=graph),
+        RESERVE_COMMAND_TYPE: partial(_handle_reserve_command, graph=graph),
+        RELEASE_COMMAND_TYPE: partial(_handle_release_command, graph=graph),
+        ALLOCATE_COMMAND_TYPE: partial(_handle_allocate_command, graph=graph),
     }

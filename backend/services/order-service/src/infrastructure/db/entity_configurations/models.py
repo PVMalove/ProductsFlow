@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from kernel_platform.outbox.models import Base
+from persistence_postgres.outbox.models import Base
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
@@ -20,7 +20,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-# Общий `kernel_platform.outbox.models.Base` (issue #376, архитектурный бриф
+# Общий `persistence_postgres.outbox.models.Base` (issue #376, архитектурный бриф
 # D6) — разворот решения #369/#372 (собственный `Base`), по прецеденту
 # payment-service #371: order-service теперь эмитит доменное событие
 # `order.completed.v1` через `drain_events_to_outbox` в общий

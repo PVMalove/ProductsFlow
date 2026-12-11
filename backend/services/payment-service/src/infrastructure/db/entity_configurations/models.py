@@ -1,12 +1,12 @@
 import uuid
 from datetime import datetime
 
-from kernel_platform.outbox.models import Base
+from persistence_postgres.outbox.models import Base
 from sqlalchemy import DateTime, Integer, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-# Общий `kernel_platform.outbox.models.Base` (issue #371, архитектурный бриф
+# Общий `persistence_postgres.outbox.models.Base` (issue #371, архитектурный бриф
 # D1) — разворот issue #368's исходного решения (собственный, изолированный
 # `Base`, оставленного явно открытым для #371/#374): payment-service теперь
 # потребляет `payment.authorize.v1`/`payment.void.v1` и публикует

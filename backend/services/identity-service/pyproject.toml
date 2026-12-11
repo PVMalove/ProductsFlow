@@ -4,6 +4,11 @@ version = "0.1.0"
 description = "identity-service — RS256-подпись/верификация токенов, JWKS, outbox-воркер (ADR 0011/0014/0020)."
 requires-python = ">=3.14"
 dependencies = [
+    "contracts-grpc",
+    "security-identity",
+    "messaging-rabbitmq",
+    "persistence-postgres",
+    "observability-core",
     "aio-pika>=10.0.1",
     "alembic>=1.19.1",
     "asyncpg>=0.31.0",
@@ -13,7 +18,7 @@ dependencies = [
     "fastapi>=0.141.1",
     "httpx>=0.28.1",
     "kernel-domain",
-    "kernel-platform[grpc]",
+    "kernel-platform",
     "observability",
     "pydantic-settings>=2.0.0",
     "pyjwt>=2.13.0",
@@ -23,6 +28,11 @@ dependencies = [
 ]
 
 [tool.uv.sources]
+contracts-grpc = { workspace = true }
+security-identity = { workspace = true }
+messaging-rabbitmq = { workspace = true }
+persistence-postgres = { workspace = true }
+observability-core = { workspace = true }
 kernel-domain = { workspace = true }
 kernel-platform = { workspace = true }
 observability = { workspace = true }

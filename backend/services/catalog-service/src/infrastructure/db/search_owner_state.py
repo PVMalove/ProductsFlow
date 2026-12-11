@@ -2,7 +2,7 @@ import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from kernel_platform.outbox.models import Base
+from persistence_postgres.outbox.models import Base
 from sqlalchemy import BigInteger, Boolean
 from sqlalchemy.dialects.postgresql import UUID, insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker

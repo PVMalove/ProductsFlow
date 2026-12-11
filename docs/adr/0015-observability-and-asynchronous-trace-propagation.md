@@ -8,7 +8,7 @@
 
 - OpenTelemetry SDK запускается в каждом API- и worker-процессе с его точным именем сервиса.
 - Экспорт трейсов best-effort: недоступность Tempo и переполнение ограниченной очереди BatchSpanProcessor не блокируют приложение.
-- Точки RabbitMQ-потребления инструментируются в `kernel_platform.consumer`; PostgreSQL `LISTEN/NOTIFY` остаётся только механизмом пробуждения Outbox publisher.
+- Точки RabbitMQ-потребления инструментируются в `messaging_rabbitmq.consumer`; PostgreSQL `LISTEN/NOTIFY` остаётся только механизмом пробуждения Outbox publisher.
 - Prometheus собирает HTTP-метрики API, длительности и ошибки SQL-запросов, состояние SQLAlchemy connection pool и счётчики неожиданных исключений. Он также scrape-ит внутренний `/metrics` `catalog-search-worker` для lag/DLQ. Локальный overlay загружает rules для service health, 5xx, restart-loop, DB saturation/failures и Catalog Search; Alertmanager не входит в состав overlay, потому что адресаты и секреты доставки принадлежат конкретной среде. `/metrics` не проходит через Gateway и исключён из HTTP-метрик и трейсов; метки не содержат пользовательских данных или значений с высокой кардинальностью.
 - Loki и Tempo получают отдельные buckets в уже существующем MinIO; одноразовый `monitoring-minio-init` идемпотентно создаёт их до старта хранилищ, поэтому их создание не относится к bootstrap Catalog.
 - Наружу опубликован только Grafana `localhost:3300` (внутри контейнера — `3000`); Tempo OTLP, Loki, Prometheus, MinIO и вспомогательный Redis остаются во внутренней Docker-сети. Grafana использует локальные `admin`/`admin`, переопределяемые переменными окружения.

@@ -8,7 +8,7 @@ from dependency_injector.wiring import Provide, inject
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from kernel_platform.security import ActorRole
-from kernel_platform.security.identity_client import IdentityClient
+from security_identity.identity_client import IdentityClient
 
 from core.container import Container
 

@@ -22,3 +22,7 @@
 Из `backend/` выполните `make check pkg=catalog-service` и `make test pkg=catalog-service`.
 
 [README сервиса](../../../README.md)
+
+`ImageContentType` задаёт MIME-типы и расширения изображений.
+`ProductEventType` хранит стабильные имена событий и признаки начала потока,
+терминального события и необходимости публикации.

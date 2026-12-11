@@ -7,7 +7,7 @@ import uuid
 import httpx
 import pytest
 from dependency_injector import providers
-from kernel_platform.outbox.models import Base
+from persistence_postgres.outbox.models import Base
 from sqlalchemy import delete, insert, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from testcontainers.community.postgres import PostgresContainer

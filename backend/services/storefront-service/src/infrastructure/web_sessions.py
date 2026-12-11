@@ -10,15 +10,15 @@ import httpx
 import jwt
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from kernel_platform.security.identity_client import IdentityClient
-from kernel_platform.security.keycloak_access import (
+from pydantic import BaseModel, Field, ValidationError
+from redis.asyncio import Redis
+from redis.exceptions import RedisError
+from security_identity.identity_client import IdentityClient
+from security_identity.keycloak_access import (
     InvalidAccessToken,
     KeycloakAccessVerifier,
     KeycloakUnavailable,
 )
-from pydantic import BaseModel, Field, ValidationError
-from redis.asyncio import Redis
-from redis.exceptions import RedisError
 
 _WEB_CLIENT = "productsflow-web"
 _LOGIN_SECONDS = 300

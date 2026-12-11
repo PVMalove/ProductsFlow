@@ -9,6 +9,16 @@ from functools import partial
 from typing import Any
 
 from aio_pika.abc import AbstractIncomingMessage
+from order_contracts.saga import (
+    AUTHORIZATION_TIMED_OUT_EVENT_TYPE,
+    AUTHORIZED_EVENT_TYPE,
+    CAPTURE_NOT_FOUND_EVENT_TYPE,
+    CAPTURE_UNKNOWN_EVENT_TYPE,
+    CAPTURED_EVENT_TYPE,
+    DECLINED_EVENT_TYPE,
+    PAYMENT_EVENT_TYPES,
+    VOIDED_EVENT_TYPE,
+)
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from core.application.commands.apply_authorization_result import (
@@ -26,16 +36,6 @@ from hosts.saga_worker.commands.inbox import (
     ParsedEvent,
     claim_message,
     parse_outbox_message_id,
-)
-from infrastructure.amqp.reply_topology import (
-    AUTHORIZATION_TIMED_OUT_EVENT_TYPE,
-    AUTHORIZED_EVENT_TYPE,
-    CAPTURE_NOT_FOUND_EVENT_TYPE,
-    CAPTURE_UNKNOWN_EVENT_TYPE,
-    CAPTURED_EVENT_TYPE,
-    DECLINED_EVENT_TYPE,
-    PAYMENT_EVENT_TYPES,
-    VOIDED_EVENT_TYPE,
 )
 from infrastructure.clock import utc_now
 from infrastructure.db.order_repository import OrderRepository

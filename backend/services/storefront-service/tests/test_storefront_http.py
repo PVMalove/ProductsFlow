@@ -4,9 +4,9 @@ from pathlib import Path
 import grpc
 import httpx
 import pytest
-from kernel_platform.grpc_contracts import catalog_read_pb2 as messages
-from kernel_platform.grpc_contracts import catalog_read_pb2_grpc as services
-from kernel_platform.grpc_contracts.money_pb2 import Money
+from contracts_grpc import catalog_read_pb2 as messages
+from contracts_grpc import catalog_read_pb2_grpc as services
+from contracts_grpc.money_pb2 import Money
 
 from hosts.http_api import app
 

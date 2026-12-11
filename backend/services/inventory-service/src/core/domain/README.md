@@ -20,3 +20,6 @@
 Из `backend/` выполните `make check pkg=inventory-service` и `make test pkg=inventory-service`.
 
 [README сервиса](../../../README.md)
+
+`InventoryEventType` связывает стабильные имена событий с типом агрегата
+и Kafka-топиком контракта.

@@ -1,6 +1,6 @@
 # ruff: noqa: E501
 """Message-driven адаптеры `payment.authorize.v1`/`payment.void.v1` (issue #371)
-— `CommandHandler`-форма (`kernel_platform.commands.CommandHandler`): claims
+— `CommandHandler`-форма (`messaging_rabbitmq.commands.CommandHandler`): claims
 the inbox row (уже даёт `consume_command` бесплатно), вызывает неизменные
 `AuthorizePaymentCommandHandler`/`VoidPaymentCommandHandler` (issue #368)
 внутри `PaymentCommandUnitOfWork` (архитектурный бриф D5), и вставляет
@@ -16,9 +16,22 @@ import uuid
 from datetime import UTC, datetime
 from functools import partial
 
-from kernel_platform.commands import Command, CommandHandler
-from kernel_platform.outbox.models import OutboxMessage
-from kernel_platform.outbox.trace_context import serialize_trace_context
+from messaging_rabbitmq.commands import Command, CommandHandler
+from observability_core.trace_context import serialize_trace_context
+from order_contracts.saga import (
+    AUTHORIZATION_TIMED_OUT_EVENT_TYPE,
+    AUTHORIZE_COMMAND_TYPE,
+    AUTHORIZED_EVENT_TYPE,
+    CAPTURE_COMMAND_TYPE,
+    CAPTURE_NOT_FOUND_EVENT_TYPE,
+    CAPTURE_UNKNOWN_EVENT_TYPE,
+    CAPTURED_EVENT_TYPE,
+    DECLINED_EVENT_TYPE,
+    LOOKUP_CAPTURE_COMMAND_TYPE,
+    VOID_COMMAND_TYPE,
+    VOIDED_EVENT_TYPE,
+)
+from persistence_postgres.outbox.models import OutboxMessage
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.application.caller import SagaCaller
@@ -49,22 +62,22 @@ _SYSTEM_ACTOR = SagaCaller()
 # `PaymentAuthorization.create()` персистит строку в обоих случаях, различие
 # идёт по `view.status`, не по `result.is_err`.
 _AUTHORIZE_EVENT_TYPE_BY_STATUS: dict[PaymentAuthorizationStatus, str] = {
-    PaymentAuthorizationStatus.AUTHORIZED: "payment.authorized.v1",
-    PaymentAuthorizationStatus.DECLINED: "payment.authorization_declined.v1",
-    PaymentAuthorizationStatus.AUTHORIZATION_UNKNOWN: "payment.authorization_timed_out.v1",
+    PaymentAuthorizationStatus.AUTHORIZED: AUTHORIZED_EVENT_TYPE,
+    PaymentAuthorizationStatus.DECLINED: DECLINED_EVENT_TYPE,
+    PaymentAuthorizationStatus.AUTHORIZATION_UNKNOWN: AUTHORIZATION_TIMED_OUT_EVENT_TYPE,
 }
 
 # Issue #374 (архитектурный бриф D1/D7): CAPTURE_UNKNOWN — тоже `Result.ok`,
 # различие идёт по `view.status`, как у authorize.
 _CAPTURE_EVENT_TYPE_BY_STATUS: dict[PaymentAuthorizationStatus, str] = {
-    PaymentAuthorizationStatus.CAPTURED: "payment.captured.v1",
-    PaymentAuthorizationStatus.CAPTURE_UNKNOWN: "payment.capture_unknown.v1",
+    PaymentAuthorizationStatus.CAPTURED: CAPTURED_EVENT_TYPE,
+    PaymentAuthorizationStatus.CAPTURE_UNKNOWN: CAPTURE_UNKNOWN_EVENT_TYPE,
 }
 
 # AUTHORIZED после сверки = отсутствие capture у PSP подтверждено (бриф D4).
 _LOOKUP_CAPTURE_EVENT_TYPE_BY_STATUS: dict[PaymentAuthorizationStatus, str] = {
-    PaymentAuthorizationStatus.CAPTURED: "payment.captured.v1",
-    PaymentAuthorizationStatus.AUTHORIZED: "payment.capture_not_found.v1",
+    PaymentAuthorizationStatus.CAPTURED: CAPTURED_EVENT_TYPE,
+    PaymentAuthorizationStatus.AUTHORIZED: CAPTURE_NOT_FOUND_EVENT_TYPE,
 }
 
 
@@ -143,7 +156,7 @@ async def handle_void_command(
 
     session.add(
         _result_outbox_message(
-            event_type="payment.voided.v1",
+            event_type=VOIDED_EVENT_TYPE,
             authorization_id=authorization_id,
             command=command,
         )
@@ -216,10 +229,10 @@ async def handle_lookup_capture_command(
 
 def build_command_handlers(graph: Container) -> dict[str, CommandHandler]:
     return {
-        "payment.authorize.v1": partial(handle_authorize_command, graph=graph),
-        "payment.void.v1": partial(handle_void_command, graph=graph),
-        "payment.capture.v1": partial(handle_capture_command, graph=graph),
-        "payment.lookup_capture.v1": partial(
+        AUTHORIZE_COMMAND_TYPE: partial(handle_authorize_command, graph=graph),
+        VOID_COMMAND_TYPE: partial(handle_void_command, graph=graph),
+        CAPTURE_COMMAND_TYPE: partial(handle_capture_command, graph=graph),
+        LOOKUP_CAPTURE_COMMAND_TYPE: partial(
             handle_lookup_capture_command, graph=graph
         ),
     }

@@ -3,14 +3,14 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from aio_pika.abc import AbstractIncomingMessage
-from kernel_platform.outbox.models import OutboxMessage
-from kernel_platform.outbox.trace_context import serialize_trace_context
 from kernel_platform.owner_barrier import (
     CONFIRMATION_EVENT,
     REQUEST_EVENT,
     OwnerBarrier,
     OwnerBarrierProof,
 )
+from observability_core.trace_context import serialize_trace_context
+from persistence_postgres.outbox.models import OutboxMessage
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 

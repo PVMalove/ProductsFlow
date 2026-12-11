@@ -7,13 +7,13 @@ from datetime import UTC, datetime
 import pytest
 from aiokafka import AIOKafkaConsumer
 from aiokafka.admin import AIOKafkaAdminClient, NewTopic
-from kernel_platform.outbox.kafka import (
+from messaging_kafka.outbox import (
     ORDER_COMPLETED,
     OrderKafkaDelivery,
     kafka_broker,
     open_producer,
 )
-from kernel_platform.outbox.models import OutboxMessage
+from persistence_postgres.outbox.models import OutboxMessage
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from infrastructure.db.product_sales import ProductSalesRow

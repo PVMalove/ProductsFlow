@@ -10,7 +10,7 @@ import aio_pika
 import httpx
 from aio_pika.abc import AbstractRobustConnection
 from dependency_injector import containers, providers
-from kernel_platform.outbox.listener import OutboxListener, to_asyncpg_dsn
+from persistence_postgres.outbox.listener import OutboxListener, to_asyncpg_dsn
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from core.application.commands import (

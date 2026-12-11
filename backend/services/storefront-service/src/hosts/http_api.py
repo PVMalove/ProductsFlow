@@ -12,13 +12,13 @@ from fastapi import APIRouter, Depends, FastAPI, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from kernel_platform.http.envelope import ApiResponse
-from kernel_platform.security.keycloak_access import (
-    KeycloakAccessVerifier,
-    KeycloakExchange,
-)
 from observability.middleware import RequestContextMiddleware
 from pydantic import BaseModel, Field
 from redis.asyncio import Redis
+from security_identity.keycloak_access import (
+    KeycloakAccessVerifier,
+    KeycloakExchange,
+)
 
 from contracts.catalog import (
     MAX_MONEY_MINOR,

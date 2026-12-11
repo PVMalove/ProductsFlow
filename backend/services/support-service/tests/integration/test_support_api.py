@@ -16,7 +16,7 @@ import uvicorn
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from dependency_injector import providers
-from kernel_platform.outbox.models import Base
+from persistence_postgres.outbox.models import Base
 from redis.asyncio import Redis
 from sqlalchemy import delete, insert, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker

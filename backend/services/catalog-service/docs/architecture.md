@@ -81,7 +81,7 @@ handler зависит только от порта поисковой read-mode
 отслеживает возраст сообщений, которые воркер сейчас активно обрабатывает
 (RabbitMQ не даёт неразрушающе заглянуть в голову очереди); DLQ depth
 опрашивается через RabbitMQ Management API по имени `{queue}.dlq` — та же
-конвенция, что `kernel_platform.topology.declare_topology` использует для
+конвенция, что `messaging_rabbitmq.topology.declare_topology` использует для
 остальных consumer'ов платформы. `catalog.search-events.dlq` создаётся вместе
 с основной очередью; до старта worker метрика корректно остаётся на нуле (404
 от Management API).

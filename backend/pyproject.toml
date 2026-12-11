@@ -15,6 +15,7 @@ dev = [
 
 [tool.uv.workspace]
 members = ["libs/*", "services/*"]
+exclude = ["libs/README.md"]
 
 
 [tool.ruff]

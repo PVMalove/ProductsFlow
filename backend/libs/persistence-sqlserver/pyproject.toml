@@ -1,0 +1,29 @@
+[project]
+name = "persistence-sqlserver"
+version = "0.1.0"
+description = "Хранилище потоков событий и транзакционный outbox для SQL Server."
+requires-python = ">=3.14"
+dependencies = ["kernel-domain", "kernel-platform", "sqlalchemy[asyncio]>=2.0"]
+
+[project.optional-dependencies]
+odbc = ["aioodbc>=0.5.0"]
+
+[tool.uv.sources]
+kernel-domain = { workspace = true }
+kernel-platform = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/persistence_sqlserver"]
+
+[dependency-groups]
+dev = ["mypy>=2.3.1", "pytest>=9.1.1", "pytest-asyncio>=1.0.0", "ruff>=0.16.1", "vulture>=2.14"]
+
+[tool.ruff]
+extend = "../../pyproject.toml"
+
+[tool.vulture]
+min_confidence = 80

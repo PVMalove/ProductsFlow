@@ -3,8 +3,8 @@ import uuid
 from datetime import UTC, datetime
 
 import pytest
-from kernel_platform.outbox.models import OutboxMessage
 from opentelemetry.sdk.trace import TracerProvider
+from persistence_postgres.outbox.models import OutboxMessage
 
 from contracts.ticket_status import TicketStatus
 from core.domain.entities.ticket import (

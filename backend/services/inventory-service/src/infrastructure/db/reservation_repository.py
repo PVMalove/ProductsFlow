@@ -2,7 +2,7 @@
 import uuid
 from datetime import datetime
 
-from kernel_platform.outbox.drain import drain_events_to_outbox
+from persistence_postgres.outbox.drain import drain_events_to_outbox
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession

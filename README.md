@@ -18,6 +18,8 @@ ProductsFlow — микросервисная платформа на Python д�
 | [Storefront](backend/services/storefront-service/README.md) | BFF для Web и iOS. Публичная витрина, а при настройке Keycloak — профиль и сценарии покупателя. |
 | [Support](backend/services/support-service/README.md) | Тикеты, сообщения и уведомления. Опциональные профили принимают текст и голос из Telegram и обрабатывают аудио через Whisper. |
 
+Общие пакеты backend и их соответствие C# описаны в [карте библиотек](backend/libs/README.md).
+
 ## Как взаимодействуют сервисы
 
 ```mermaid

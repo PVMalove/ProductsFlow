@@ -1,7 +1,7 @@
 from collections.abc import Mapping
 
 from aio_pika.abc import AbstractChannel, AbstractQueue
-from kernel_platform.topology import declare_topology
+from messaging_rabbitmq.topology import declare_topology
 
 from core.application.owner_lifecycle import SEARCH_OWNER_EVENT_TYPES
 

@@ -4,6 +4,7 @@ from typing import Any
 
 from kernel_domain.domain_event import DomainEvent
 
+from core.domain.events.user_event_type import UserEventType
 from core.domain.role import Role
 from core.domain.value_objects.email import Email
 from core.domain.value_objects.user_id import UserId
@@ -25,7 +26,7 @@ class UserEvent(DomainEvent):
 
 @dataclass(frozen=True, kw_only=True)
 class UserRegistered(UserEvent):
-    event_type: str = "user.registered.v1"
+    event_type: str = UserEventType.REGISTERED.wire_name
     email: Email
 
     def to_payload(self) -> dict[str, Any]:
@@ -34,27 +35,27 @@ class UserRegistered(UserEvent):
 
 @dataclass(frozen=True, kw_only=True)
 class PasswordChanged(UserEvent):
-    event_type: str = "user.password_changed.v1"
+    event_type: str = UserEventType.PASSWORD_CHANGED.wire_name
 
 
 @dataclass(frozen=True, kw_only=True)
 class Deactivated(UserEvent):
-    event_type: str = "user.deactivated.v1"
+    event_type: str = UserEventType.DEACTIVATED.wire_name
 
 
 @dataclass(frozen=True, kw_only=True)
 class Deleted(UserEvent):
-    event_type: str = "user.deleted.v1"
+    event_type: str = UserEventType.DELETED.wire_name
 
 
 @dataclass(frozen=True, kw_only=True)
 class Activated(UserEvent):
-    event_type: str = "user.activated.v1"
+    event_type: str = UserEventType.ACTIVATED.wire_name
 
 
 @dataclass(frozen=True, kw_only=True)
 class RoleChanged(UserEvent):
-    event_type: str = "user.role_changed.v1"
+    event_type: str = UserEventType.ROLE_CHANGED.wire_name
     role: Role
     is_active: bool | None = None
 

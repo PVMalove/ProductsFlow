@@ -2,7 +2,7 @@ import uuid
 from collections.abc import Mapping
 from datetime import datetime
 
-from kernel_platform.outbox.models import Base
+from persistence_postgres.outbox.models import Base
 from sqlalchemy import BigInteger, CheckConstraint, DateTime, func
 from sqlalchemy.dialects.postgresql import UUID, insert
 from sqlalchemy.ext.asyncio import AsyncSession

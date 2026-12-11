@@ -4,6 +4,8 @@ from typing import Any
 
 from kernel_domain.domain_event import DomainEvent
 
+from core.domain.events.inventory_event_type import InventoryEventType
+
 
 @dataclass(frozen=True, kw_only=True)
 class InventoryAdjusted(DomainEvent):
@@ -12,8 +14,8 @@ class InventoryAdjusted(DomainEvent):
     с появлением order-service/reservation (см. Trade-offs архитектурного
     брифа #367)."""
 
-    aggregate_type: str = "Inventory"
-    event_type: str = "inventory.adjusted.v1"
+    aggregate_type: str = InventoryEventType.STOCK_ADJUSTED.aggregate_type
+    event_type: str = InventoryEventType.STOCK_ADJUSTED.wire_name
 
     product_id: uuid.UUID
     delta: int

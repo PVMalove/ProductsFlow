@@ -3,11 +3,11 @@ from uuid import uuid4
 
 import pytest
 from aio_pika.abc import AbstractChannel
-from kernel_platform.outbox.kafka import ORDER_COMPLETED
-from kernel_platform.outbox.models import OutboxMessage
-from kernel_platform.outbox.publisher import OutboxPublisher
 from kernel_platform.outbox.settings import EVENTS_EXCHANGE_NAME
-from kernel_platform.topology import declare_topology
+from messaging_kafka.outbox import ORDER_COMPLETED
+from messaging_rabbitmq.outbox import OutboxPublisher
+from messaging_rabbitmq.topology import declare_topology
+from persistence_postgres.outbox.models import OutboxMessage
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from infrastructure.db.entity_configurations.models import OrderKafkaDeliveryModel

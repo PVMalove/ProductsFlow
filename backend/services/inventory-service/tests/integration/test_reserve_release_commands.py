@@ -13,9 +13,9 @@ import uuid
 import pytest
 import pytest_asyncio
 from aio_pika.abc import AbstractChannel
-from kernel_platform.commands import Command, consume_command, publish_command
-from kernel_platform.outbox.models import InboxMessage, OutboxMessage
-from kernel_platform.topology import COMMANDS_EXCHANGE_NAME, declare_command_topology
+from messaging_rabbitmq.commands import Command, consume_command, publish_command
+from messaging_rabbitmq.topology import COMMANDS_EXCHANGE_NAME, declare_command_topology
+from persistence_postgres.outbox.models import InboxMessage, OutboxMessage
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 

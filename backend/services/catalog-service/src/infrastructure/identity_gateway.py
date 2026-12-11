@@ -1,7 +1,7 @@
 from typing import Any, Protocol
 
 import httpx
-from kernel_platform.security.identity_client import CurrentUserInfo
+from security_identity.identity_client import CurrentUserInfo
 
 from core.application.errors import IdentityUnavailableError
 from core.application.ports import (
@@ -13,7 +13,7 @@ from core.application.ports import (
 
 
 class IdentityGateway(Protocol):
-    """Форма, совместимая с `kernel_platform.security.identity_client.IdentityClient`
+    """Форма, совместимая с `security_identity.identity_client.IdentityClient`
     (ADR 0005) — в production за ней стоит настоящий `IdentityClient`, в
     интеграционных тестах (ADR 0013, Seam A) — фейковый TokenVerifier."""
 

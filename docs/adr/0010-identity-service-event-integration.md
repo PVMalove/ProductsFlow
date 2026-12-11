@@ -32,7 +32,7 @@ Routing key = `user.<событие>.v1`, exchange `productsflow.events` (topic,
 
 ## Generic DomainEvent → Outbox drain (kernel-platform)
 
-`kernel_domain.DomainEvent` даёт контракт (`aggregate_id()`, `to_payload()`, [ADR 0006](0006-service-internal-architecture-baseline.md)); `kernel_platform.outbox.drain.drain_events_to_outbox(session, entity)` — generic-операция, вызывающая `entity.pull_events()` и добавляющая в переданную сессию по одному `OutboxMessage` на событие (без коммита — транзакция за вызывающим репозиторием). Функция ничего не знает о конкретных агрегатах, полностью управляется контрактом `DomainEvent`. Вызывается явно из repository-метода в точке мутации (не автоматически из `session.new`/`session.dirty`) — тот же код обслуживает и `identity`'s `User`, и `catalog`'s `Product`.
+`kernel_domain.DomainEvent` даёт контракт (`aggregate_id()`, `to_payload()`, [ADR 0006](0006-service-internal-architecture-baseline.md)); `persistence_postgres.outbox.drain.drain_events_to_outbox(session, entity)` — generic-операция, вызывающая `entity.pull_events()` и добавляющая в переданную сессию по одному `OutboxMessage` на событие (без коммита — транзакция за вызывающим репозиторием). Функция ничего не знает о конкретных агрегатах, полностью управляется контрактом `DomainEvent`. Вызывается явно из repository-метода в точке мутации (не автоматически из `session.new`/`session.dirty`) — тот же код обслуживает и `identity`'s `User`, и `catalog`'s `Product`.
 
 ## RabbitMQ-топология, которую identity объявляет
 

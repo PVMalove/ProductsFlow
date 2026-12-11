@@ -7,10 +7,10 @@ from collections.abc import Awaitable, Callable
 from typing import Annotated
 
 from aio_pika.abc import AbstractIncomingMessage
-from kernel_platform.consumer import consume
-from kernel_platform.outbox.kafka import ORDER_COMPLETED, kafka_broker
-from kernel_platform.topology import declare_topology
-from observability.tracing import configure_tracing
+from messaging_kafka.outbox import ORDER_COMPLETED, kafka_broker
+from messaging_rabbitmq.consumer import consume
+from messaging_rabbitmq.topology import declare_topology
+from observability_core.tracing import configure_tracing
 from pydantic import BaseModel, Field, Strict
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 

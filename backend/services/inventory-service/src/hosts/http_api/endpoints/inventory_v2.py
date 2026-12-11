@@ -9,6 +9,7 @@ from kernel_platform.http.errors import ApiError
 from kernel_platform.http.match import unwrap_result
 from kernel_platform.http.problem_details import ProblemRoute
 from kernel_platform.security import Actor
+from observability.http_cache import matches_if_none_match
 
 from contracts.inventory import InventoryView, StockView
 from core.application.commands import AdjustInventoryStockCommandHandler
@@ -44,12 +45,7 @@ def build_router(admin: AdminDependency) -> tuple[APIRouter, APIRouter]:
         fingerprint = f"{product_id}:{view.quantity}:{view.reserved}".encode()
         etag = f'"{hashlib.sha256(fingerprint).hexdigest()}"'
         headers = {"ETag": etag, "Cache-Control": "public, max-age=5"}
-        validators = request.headers.getlist("if-none-match")
-        if any(
-            candidate.strip().removeprefix("W/") in {etag, "*"}
-            for header in validators
-            for candidate in header.split(",")
-        ):
+        if matches_if_none_match(request.headers, etag):
             return Response(status_code=304, headers=headers)
         response.headers.update(headers)
         return view

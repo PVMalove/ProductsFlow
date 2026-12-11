@@ -3,8 +3,8 @@ from datetime import UTC, datetime
 
 import grpc
 import pytest
-from kernel_platform.grpc_contracts import catalog_read_pb2 as messages
-from kernel_platform.grpc_contracts import catalog_read_pb2_grpc as services
+from contracts_grpc import catalog_read_pb2 as messages
+from contracts_grpc import catalog_read_pb2_grpc as services
 from sqlalchemy import delete, insert, update
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 

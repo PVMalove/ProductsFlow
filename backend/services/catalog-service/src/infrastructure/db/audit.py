@@ -1,8 +1,8 @@
 import uuid
 from datetime import datetime
 
-from kernel_platform.outbox.models import Base
 from observability.context import actor_id_var
+from persistence_postgres.outbox.models import Base
 from sqlalchemy import BigInteger, Identity, Text, event, func, insert, inspect, select
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.engine import Connection

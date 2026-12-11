@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from kernel_platform.outbox.models import Base
+from persistence_postgres.outbox.models import Base
 from sqlalchemy import (
     BigInteger,
     ForeignKey,

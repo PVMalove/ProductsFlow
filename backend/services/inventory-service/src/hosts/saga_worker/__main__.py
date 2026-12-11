@@ -3,10 +3,10 @@
 import asyncio
 import logging
 
-from kernel_platform.commands import consume_command
-from kernel_platform.consumer import consume
-from kernel_platform.topology import declare_command_topology, declare_topology
-from observability.tracing import configure_tracing
+from messaging_rabbitmq.commands import consume_command
+from messaging_rabbitmq.consumer import consume
+from messaging_rabbitmq.topology import declare_command_topology, declare_topology
+from observability_core.tracing import configure_tracing
 
 from core.container import Container, build_container, resolve, resources
 from hosts.saga_worker.commands.reservation_commands import build_command_handlers

@@ -45,7 +45,7 @@ def test_base_domain_event_leaves_aggregate_id_and_payload_unimplemented() -> No
 
 
 def test_a_subclass_implementing_the_contract_is_driven_entirely_by_it() -> None:
-    """Generic drain-в-outbox (`kernel_platform.outbox.drain`) читает ровно
+    """Generic drain-в-outbox (`persistence_postgres.outbox.drain`) читает ровно
     эти четыре атрибута/метода — тест доказывает, что их реализации в
     подклассе достаточно, без знания о его специфичных полях."""
 

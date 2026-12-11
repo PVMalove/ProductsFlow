@@ -5,7 +5,10 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
+import tomllib
 from collections.abc import Iterable, Mapping
+from functools import lru_cache
 from pathlib import Path
 
 SERVICES = (
@@ -17,23 +20,61 @@ SERVICES = (
     "order-service",
     "storefront-service",
 )
-LIBRARIES = ("kernel-domain", "kernel-platform", "observability", "test-support")
+BACKEND = Path(__file__).resolve().parents[1]
+LIBRARIES = tuple(
+    sorted(path.parent.name for path in (BACKEND / "libs").glob("*/pyproject.toml"))
+)
 MEMBERS = (*LIBRARIES, *SERVICES)
 
 PACKAGE_PATHS = {
     **{f"backend/libs/{library}/": library for library in LIBRARIES},
     **{f"backend/services/{service}/": service for service in SERVICES},
 }
-DEPENDENTS = {
-    "kernel-domain": {"kernel-platform", *SERVICES},
-    "kernel-platform": set(SERVICES),
-    "observability": set(SERVICES),
-    "test-support": {"kernel-platform", *SERVICES} - {"identity-service", "storefront-service"},
-}
+
+
+@lru_cache(maxsize=1)
+def _dependents() -> dict[str, set[str]]:
+    dependents: dict[str, set[str]] = {member: set() for member in MEMBERS}
+    for prefix, member in PACKAGE_PATHS.items():
+        path = BACKEND.parent / prefix / "pyproject.toml"
+        config = tomllib.loads(path.read_text(encoding="utf-8"))
+        project = config["project"]
+        requirements = [
+            *project.get("dependencies", []),
+            *(
+                item
+                for group in project.get("optional-dependencies", {}).values()
+                for item in group
+            ),
+            *(
+                item
+                for group in config.get("dependency-groups", {}).values()
+                for item in group
+                if isinstance(item, str)
+            ),
+        ]
+        for requirement in requirements:
+            name = re.split(r"[\s\[<>=!~;@]", requirement, maxsplit=1)[0]
+            if name in dependents:
+                dependents[name].add(member)
+    return dependents
+
+
+def _expand_dependents(affected: set[str]) -> set[str]:
+    pending = list(affected)
+    dependents = _dependents()
+    while pending:
+        direct = dependents[pending.pop()] - affected
+        affected.update(direct)
+        pending.extend(direct)
+    return affected
+
+
 SHARED_INFRASTRUCTURE_FILES = {
     ".github/workflows/ci.yml",
     "backend/Makefile",
     "backend/pyproject.toml",
+    "backend/uv.lock",
     "backend/scripts/ci_matrix.py",
 }
 
@@ -53,15 +94,8 @@ def select_targets(changed_paths: Iterable[str]) -> dict[str, object]:
             for prefix, member in PACKAGE_PATHS.items()
             if path.startswith(prefix)
         }
-        members = tuple(
-            member
-            for member in MEMBERS
-            if member in affected_members
-            or any(
-                member in DEPENDENTS.get(affected, set())
-                for affected in affected_members
-            )
-        )
+        affected_members = _expand_dependents(affected_members)
+        members = tuple(member for member in MEMBERS if member in affected_members)
 
     return {
         "members": list(members),

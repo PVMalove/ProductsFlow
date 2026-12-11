@@ -6,14 +6,14 @@ import grpc
 import httpx
 import jwt
 import pytest
+from contracts_grpc import catalog_quote_pb2 as catalog_wire
+from contracts_grpc import catalog_quote_pb2_grpc as catalog_services
+from contracts_grpc.money_pb2 import Money
 from cryptography.hazmat.primitives.asymmetric import rsa
 from jwt.algorithms import RSAAlgorithm
-from kernel_platform.grpc_contracts import catalog_quote_pb2 as catalog_wire
-from kernel_platform.grpc_contracts import catalog_quote_pb2_grpc as catalog_services
-from kernel_platform.grpc_contracts import order_customer_pb2 as wire
-from kernel_platform.grpc_contracts import order_customer_pb2_grpc as services
-from kernel_platform.grpc_contracts.money_pb2 import Money
-from kernel_platform.security.keycloak_access import (
+from order_contracts import order_customer_pb2 as wire
+from order_contracts import order_customer_pb2_grpc as services
+from security_identity.keycloak_access import (
     KeycloakAccessVerifier,
     KeycloakExchange,
 )

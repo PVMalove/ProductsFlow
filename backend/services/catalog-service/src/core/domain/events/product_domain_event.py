@@ -5,6 +5,7 @@ from typing import Any
 
 from kernel_domain.domain_event import DomainEvent
 
+from core.domain.events.product_event_type import ProductEventType
 from core.domain.value_objects.product_id import ProductId
 
 
@@ -57,22 +58,22 @@ class ProductSnapshotEvent(ProductEvent):
 
 @dataclass(frozen=True, kw_only=True)
 class ProductCreated(ProductSnapshotEvent):
-    event_type: str = "product.created.v2"
+    event_type: str = ProductEventType.CREATED.wire_name
 
 
 @dataclass(frozen=True, kw_only=True)
 class ProductUpdated(ProductSnapshotEvent):
-    event_type: str = "product.updated.v2"
+    event_type: str = ProductEventType.UPDATED.wire_name
 
 
 @dataclass(frozen=True, kw_only=True)
 class ProductActivated(ProductSnapshotEvent):
-    event_type: str = "product.activated.v2"
+    event_type: str = ProductEventType.ACTIVATED.wire_name
 
 
 @dataclass(frozen=True, kw_only=True)
 class ProductDeactivated(ProductSnapshotEvent):
-    event_type: str = "product.deactivated.v2"
+    event_type: str = ProductEventType.DEACTIVATED.wire_name
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -86,7 +87,7 @@ class ProductDeleted(ProductEvent):
 
     user_id: uuid.UUID
     search_revision: int
-    event_type: str = "product.deleted.v2"
+    event_type: str = ProductEventType.DELETED.wire_name
 
     def to_payload(self) -> dict[str, Any]:
         return {

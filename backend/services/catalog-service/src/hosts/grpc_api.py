@@ -11,10 +11,10 @@ from urllib.parse import urlsplit
 import grpc
 import httpx
 import jwt
-from kernel_platform.grpc_contracts import catalog_quote_pb2 as messages
-from kernel_platform.grpc_contracts import catalog_quote_pb2_grpc as services
-from kernel_platform.grpc_contracts import catalog_read_pb2_grpc
-from kernel_platform.security.keycloak_access import (
+from contracts_grpc import catalog_quote_pb2 as messages
+from contracts_grpc import catalog_quote_pb2_grpc as services
+from contracts_grpc import catalog_read_pb2_grpc
+from security_identity.keycloak_access import (
     InvalidAccessToken,
     KeycloakAccessVerifier,
     KeycloakUnavailable,

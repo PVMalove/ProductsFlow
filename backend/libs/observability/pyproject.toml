@@ -4,21 +4,25 @@ version = "0.1.0"
 description = "Логирование/request-context ProductsFlow (formatters/ContextVar/RequestContextMiddleware) — выделено из kernel-platform ."
 requires-python = ">=3.14"
 dependencies = [
+    "observability-core",
     # RequestContextMiddleware  — ASGI-примитив, не завязан на
     # fastapi целиком.
     "starlette>=1.6.0",
+    "starlette-compress>=3.0.1,<4",
     "fastapi>=0.141.1",
     "prometheus-client>=0.21.0",
     "prometheus-fastapi-instrumentator>=7.0.0",
     "opentelemetry-api>=1.24.0",
     "opentelemetry-sdk>=1.24.0",
-    "opentelemetry-exporter-otlp-proto-grpc>=1.24.0",
     "opentelemetry-instrumentation-fastapi>=0.45b0",
     "opentelemetry-instrumentation-httpx>=0.45b0",
     "opentelemetry-instrumentation-sqlalchemy>=0.45b0",
     "opentelemetry-instrumentation-aio-pika>=0.45b0",
     "sqlalchemy[asyncio]>=2.0",
 ]
+
+[tool.uv.sources]
+observability-core = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]

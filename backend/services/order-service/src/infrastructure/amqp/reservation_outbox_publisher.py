@@ -1,8 +1,8 @@
 # ruff: noqa: E501
 """Дренаж/публикация `reservation_outbox` (issue #372, D6) — тот же
-`FOR UPDATE SKIP LOCKED`/backoff идиом, что `kernel_platform.outbox.publisher
+`FOR UPDATE SKIP LOCKED`/backoff идиом, что `messaging_rabbitmq.outbox
 .OutboxPublisher`, но публикует `Command` через
-`kernel_platform.commands.publish_command`, не доменное событие: собственная
+`messaging_rabbitmq.commands.publish_command`, не доменное событие: собственная
 таблица `reservation_outbox` (UUID PK, годится напрямую как
 `Command.command_id` — находка 5, `OutboxMessage`'s BigInt PK несовместим).
 issue #375, D3: тип команды берётся из строки (`row.command_type`)."""
@@ -14,7 +14,7 @@ from typing import Any
 import aio_pika.exceptions
 from aio_pika.abc import AbstractExchange
 from aiormq.exceptions import DeliveryError
-from kernel_platform.commands import Command, publish_command
+from messaging_rabbitmq.commands import Command, publish_command
 from pamqp.commands import Basic
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker

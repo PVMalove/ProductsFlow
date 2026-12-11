@@ -5,7 +5,13 @@ from uuid import UUID
 from aiokafka import AIOKafkaConsumer, AIOKafkaProducer, TopicPartition
 from aiokafka.errors import KafkaError
 from aiokafka.structs import ConsumerRecord
-from kernel_platform.outbox.kafka import ORDER_COMPLETED, BrokerOptions, open_producer
+from messaging_kafka.codec import (
+    CONTENT_TYPE,
+    SCHEMA_VERSION,
+    dead_letter_topic,
+    try_decode,
+)
+from messaging_kafka.outbox import ORDER_COMPLETED, BrokerOptions, open_producer
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -15,17 +21,25 @@ logger = logging.getLogger(__name__)
 
 
 def _order_id(message: ConsumerRecord) -> UUID:
-    headers = dict(message.headers)
+    fields = dict(message.headers)
+    decoded, reason = try_decode(
+        message.key,
+        message.value,
+        message.headers,
+        message.timestamp,
+        aggregate_id_header="order-id",
+    )
+    if decoded is None:
+        raise ValueError(reason)
     if (
-        headers["event-type"] != ORDER_COMPLETED.encode()
-        or headers["schema-version"] != b"1"
-        or headers["content-type"] != b"application/json"
-        or message.key != headers["order-id"]
-        or not UUID(headers["event-id"].decode()).int
-        or not message.value
+        decoded.event_type != ORDER_COMPLETED
+        or fields.get(SCHEMA_VERSION) != b"1"
+        or fields.get(CONTENT_TYPE) != b"application/json"
+        or message.key != fields.get("order-id")
+        or message.key is None
     ):
         raise ValueError("Invalid sales Kafka envelope")
-    return UUID(headers["order-id"].decode())
+    return UUID(decoded.partition_key)
 
 
 async def _consume(
@@ -41,7 +55,7 @@ async def _consume(
         except KeyError, ValueError, AttributeError:
             async with asyncio.timeout(10):
                 await dead_letters.send_and_wait(
-                    message.topic + ".dlq.v1",
+                    dead_letter_topic(message.topic),
                     message.value or b"",
                     key=message.key,
                     headers=[

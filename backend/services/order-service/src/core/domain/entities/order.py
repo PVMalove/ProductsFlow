@@ -21,6 +21,7 @@ from enum import Enum, StrEnum
 from kernel_domain.entity import Entity
 
 from core.domain.events.order_domain_event import OrderCompleted, SoldOrderItem
+from core.domain.order_failure_reason import OrderFailureReason
 
 
 class OrderStatus(Enum):
@@ -106,12 +107,14 @@ class ReservationReleaseOutcome(Enum):
     EXPIRED_LINES_LOCKED = "expired_lines_locked"
 
 
-FAILURE_REASON_PAYMENT_DECLINED = "PAYMENT_DECLINED"
-FAILURE_REASON_PAYMENT_TIMED_OUT = "PAYMENT_TIMED_OUT"
+FAILURE_REASON_PAYMENT_DECLINED = OrderFailureReason.PAYMENT_DECLINED.wire_name
+FAILURE_REASON_PAYMENT_TIMED_OUT = OrderFailureReason.PAYMENT_TIMED_OUT.wire_name
 # issue #377, D1: `failure_reason` несёт и причину отмены/истечения — она же
 # попадает в `unavailable_reason` возвращённых строк Cart.
-FAILURE_REASON_CANCELLED_BY_CUSTOMER = "CANCELLED_BY_CUSTOMER"
-FAILURE_REASON_RESERVATION_EXPIRED = "RESERVATION_EXPIRED"
+FAILURE_REASON_CANCELLED_BY_CUSTOMER = (
+    OrderFailureReason.CANCELLED_BY_CUSTOMER.wire_name
+)
+FAILURE_REASON_RESERVATION_EXPIRED = OrderFailureReason.RESERVATION_EXPIRED.wire_name
 FAILURE_REASON_SAGA_TIMED_OUT = "SAGA_TIMED_OUT"
 FAILURE_REASON_CAPTURE_NOT_COMPLETED = "CAPTURE_NOT_COMPLETED"
 
@@ -290,7 +293,7 @@ class Order(Entity[uuid.UUID]):
         if not confirmed_product_ids:
             self._status = OrderStatus.FAILED
             self._saga_step = OrderSagaStep.RESERVATION_FAILED
-            self._failure_reason = "NO_ITEMS_AVAILABLE"
+            self._failure_reason = OrderFailureReason.NO_ITEMS_AVAILABLE.wire_name
             return True
 
         self._keep_confirmed_lines(confirmed_product_ids)

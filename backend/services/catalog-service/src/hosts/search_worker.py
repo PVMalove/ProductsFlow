@@ -7,8 +7,8 @@ from contextlib import suppress
 from datetime import UTC, datetime
 
 from aio_pika.abc import AbstractIncomingMessage
-from kernel_platform.consumer import consume
-from observability.tracing import configure_tracing
+from messaging_rabbitmq.consumer import consume
+from observability_core.tracing import configure_tracing
 from prometheus_client import start_http_server
 
 from core.application.owner_lifecycle import (

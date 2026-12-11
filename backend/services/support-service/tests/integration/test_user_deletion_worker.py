@@ -9,10 +9,10 @@ import pytest_asyncio
 from aio_pika import ExchangeType
 from aio_pika.abc import AbstractChannel
 from kernel_domain.result import Result
-from kernel_platform.consumer import consume
-from kernel_platform.outbox.models import Base, OutboxMessage
 from kernel_platform.outbox.settings import EVENTS_EXCHANGE_NAME
-from kernel_platform.topology import declare_topology
+from messaging_rabbitmq.consumer import consume
+from messaging_rabbitmq.topology import declare_topology
+from persistence_postgres.outbox.models import Base, OutboxMessage
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
