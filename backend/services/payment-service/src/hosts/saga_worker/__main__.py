@@ -1,42 +1,31 @@
 import asyncio
 import logging
 
-import aio_pika
 from kernel_platform.commands import consume_command
 from kernel_platform.topology import declare_command_topology
 from observability.tracing import configure_tracing
-from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from hosts.saga_worker.commands.payment_commands import COMMAND_HANDLERS
-from infrastructure.db.engine import build_engine
-from infrastructure.psp.factory import build_psp_client
+from core.container import Container, build_container, resolve, resources
+from hosts.saga_worker.commands.payment_commands import build_command_handlers
 from settings import settings
 
 logger = logging.getLogger(__name__)
 
 
-async def main() -> None:
+async def main(container: Container | None = None) -> None:
     """Запускает обработчики авторизации, списания, сверки и void."""
+    graph = container if container is not None else build_container(settings)
     configure_tracing("payment-worker")
-    # Fail-fast под APP_ENV=prod (issue #368, архитектурный бриф D5) — тот же
-    # гейт, что payment-api's lifespan, теперь и для воркера.
-    build_psp_client(settings)
-    engine = build_engine(settings.payment_database_url)
-    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    async with resources(graph.psp, graph.engine, graph.sessionmaker, graph.rabbitmq):
+        session_factory = await resolve(graph.sessionmaker)
+        connection = await resolve(graph.rabbitmq)
+        channel = await connection.channel()
+        for command_type, handler in build_command_handlers(graph).items():
+            queue = await declare_command_topology(channel, command_type)
+            await consume_command(queue, session_factory, handler)
+        logger.info("payment-worker: command consumers started")
 
-    try:
-        async with await aio_pika.connect_robust(
-            settings.payment_amqp_url
-        ) as connection:
-            channel = await connection.channel()
-            for command_type, handler in COMMAND_HANDLERS.items():
-                queue = await declare_command_topology(channel, command_type)
-                await consume_command(queue, session_factory, handler)
-            logger.info("payment-worker: command consumers started")
-
-            await asyncio.Future()
-    finally:
-        await engine.dispose()
+        await asyncio.Future()
 
 
 if __name__ == "__main__":

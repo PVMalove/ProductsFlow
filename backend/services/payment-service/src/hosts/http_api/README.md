@@ -5,14 +5,15 @@
 ## Состав
 
 - [`auth.py`](auth.py)
-- [`dependencies.py`](dependencies.py)
+- [`composition.py`](composition.py)
 - [`endpoints`](endpoints)
 - [`main.py`](main.py)
 - [`schemas.py`](schemas.py)
-- [`session.py`](session.py)
 
 ## Правило слоя
 
 Бизнес-правила размещаются в прикладных сценариях. Схемы запроса и коды ответа определяются на HTTP-границе.
 
 [Описание родительского слоя](../README.md)
+
+`create_app(container)` привязывает авторизацию и обработчики к контейнеру приложения. `Closing` освобождает сессию по завершении запроса.

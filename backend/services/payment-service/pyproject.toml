@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "payment-service — детерминированный Test PSP и идемпотентные платёжные операции (ADR 0016, issue #368): PaymentAuthorization/Capture за REST API."
 requires-python = ">=3.14"
 dependencies = [
+    "dependency-injector>=4.49.1,<5",
     "alembic>=1.19.1",
     "asyncpg>=0.31.0",
     "fastapi>=0.141.1",

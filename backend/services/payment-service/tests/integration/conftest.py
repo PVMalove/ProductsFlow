@@ -1,14 +1,17 @@
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 import httpx
 import pytest
 import pytest_asyncio
+from dependency_injector import providers
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
-from hosts.http_api.auth import get_identity_client
-from hosts.http_api.session import get_db_session
+from core.container import Container, build_container
+from hosts.http_api.main import create_app
 from infrastructure.db.entity_configurations.models import Base
 from infrastructure.psp.mock_psp_adapter import MockPspAdapter
+from settings import settings
 from tests.integration.fake_identity_client import FakeIdentityClient
 
 
@@ -24,6 +27,11 @@ async def _schema(db_engine: AsyncEngine) -> AsyncIterator[None]:
     finally:
         async with db_engine.begin() as connection:
             await connection.run_sync(Base.metadata.drop_all)
+
+
+@pytest.fixture
+def payment_graph() -> Container:
+    return build_container(settings)
 
 
 @pytest.fixture
@@ -59,25 +67,22 @@ async def payment_client(
     db_session: AsyncSession,
     identity_client: FakeIdentityClient,
     psp_client: SpyPspAdapter,
+    payment_graph: Container,
 ) -> AsyncIterator[httpx.AsyncClient]:
     """ASGI-тестклиент (ADR 0013, Seam A) поверх настоящего Postgres
     (`db_session`, savepoint на тест), фейкового identity-клиента и реального
     (детерминированного, без I/O) `MockPspAdapter` — HTTP-слой прогоняется
     целиком, identity-service — нет, реального PSP не существует (DoD п.7)."""
-    from hosts.http_api.dependencies import get_psp_client
-    from hosts.http_api.main import app
 
-    async def _override_session() -> AsyncIterator[AsyncSession]:
+    @asynccontextmanager
+    async def override_session() -> AsyncIterator[AsyncSession]:
         yield db_session
 
-    app.dependency_overrides[get_db_session] = _override_session
-    app.dependency_overrides[get_identity_client] = lambda: identity_client
-    app.dependency_overrides[get_psp_client] = lambda: psp_client
-    try:
-        transport = httpx.ASGITransport(app=app)
-        async with httpx.AsyncClient(
-            transport=transport, base_url="http://payment"
-        ) as client:
-            yield client
-    finally:
-        app.dependency_overrides.clear()
+    payment_graph.sessionmaker.override(providers.Object(override_session))
+    payment_graph.identity.override(providers.Object(identity_client))
+    payment_graph.psp.override(providers.Object(psp_client))
+    transport = httpx.ASGITransport(app=create_app(payment_graph))
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://payment"
+    ) as client:
+        yield client

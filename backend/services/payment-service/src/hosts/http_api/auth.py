@@ -1,10 +1,14 @@
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, Request, status
+from dependency_injector.wiring import Provide, inject
+from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from kernel_platform.security.identity_client import IdentityClient
+
+from core.container import Container
 
 # `auto_error=False`: обрабатываем отсутствие токена сами (401 через
 # `_AUTH_REQUIRED`), а не полагаемся на дефолтное поведение HTTPBearer.
@@ -26,14 +30,6 @@ class AuthContext:
     user_id: uuid.UUID
 
 
-def get_identity_client(request: Request) -> IdentityClient:
-    client: IdentityClient = request.app.state.identity_client
-    return client
-
-
-IdentityClientDI = Annotated[IdentityClient, Depends(get_identity_client)]
-
-
 async def _authenticate(
     credentials: HTTPAuthorizationCredentials, identity: IdentityClient
 ) -> AuthContext:
@@ -53,24 +49,19 @@ async def _authenticate(
     return AuthContext(token=token, user_id=user_id)
 
 
-async def get_required_auth(
-    credentials: Annotated[
-        HTTPAuthorizationCredentials | None, Depends(_bearer_scheme)
-    ],
-    identity: IdentityClientDI,
-) -> AuthContext:
-    if credentials is None:
-        raise _AUTH_REQUIRED
-    return await _authenticate(credentials, identity)
+AuthDependency = Callable[..., Awaitable[AuthContext]]
 
 
-RequiredAuth = Annotated[AuthContext, Depends(get_required_auth)]
+def build_auth() -> AuthDependency:
+    @inject
+    async def get_required_auth(
+        credentials: Annotated[
+            HTTPAuthorizationCredentials | None, Depends(_bearer_scheme)
+        ],
+        identity: Annotated[IdentityClient, Depends(Provide[Container.identity])],
+    ) -> AuthContext:
+        if credentials is None:
+            raise _AUTH_REQUIRED
+        return await _authenticate(credentials, identity)
 
-
-__all__ = [
-    "AuthContext",
-    "IdentityClientDI",
-    "RequiredAuth",
-    "get_identity_client",
-    "get_required_auth",
-]
+    return get_required_auth

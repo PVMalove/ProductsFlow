@@ -20,7 +20,8 @@ from kernel_platform.topology import COMMANDS_EXCHANGE_NAME, declare_command_top
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from hosts.saga_worker.commands.payment_commands import handle_authorize_command
+from core.container import Container
+from hosts.saga_worker.commands.payment_commands import build_command_handlers
 from infrastructure.db.entity_configurations.models import PaymentAuthorizationModel
 from infrastructure.psp.mock_psp_adapter import MockPspAdapter
 
@@ -45,10 +46,13 @@ def _authorize_command(*, command_id: uuid.UUID | None = None) -> Command:
 
 
 async def test_a_failure_after_inbox_claim_rolls_back_the_whole_command(
+    payment_graph: Container,
     channel: AbstractChannel,
     command_session_factory: async_sessionmaker[AsyncSession],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    handlers = build_command_handlers(payment_graph)
+
     async def failing_authorize(
         self: MockPspAdapter, payment_method_token: str, amount: int
     ) -> object:
@@ -66,7 +70,7 @@ async def test_a_failure_after_inbox_claim_rolls_back_the_whole_command(
 
     async def handler(session: AsyncSession, received: Command) -> None:
         try:
-            await handle_authorize_command(session, received)
+            await handlers["payment.authorize.v1"](session, received)
         finally:
             failed.set()
 

@@ -7,16 +7,20 @@ once and emits `payment.captured.v1` (status CAPTURED) or
 already final row emits the same fact without a PSP call; a key that is not a
 capture key raises `ValueError` without a PSP call or an outbox row — "not
 found locally" is never a confirmation of absence at the PSP. Persistence and
-the PSP are faked via monkeypatched `PaymentCommandUnitOfWork`/
+the PSP are faked via overridden `PaymentCommandUnitOfWork`/
 `build_psp_client` factories, as in `test_handle_capture_command.py`."""
 
 import uuid
+from typing import cast
 
 import pytest
+from dependency_injector import providers
 from kernel_platform.commands import Command
 from kernel_platform.outbox.models import OutboxMessage
+from sqlalchemy.ext.asyncio import AsyncSession
 
 import hosts.saga_worker.commands.payment_commands as payment_commands
+from core.container import Container
 from core.domain.entities.payment_authorization import (
     PaymentAuthorization,
     PaymentAuthorizationStatus,
@@ -58,16 +62,12 @@ def _lookup_capture_command(idempotency_key: str) -> Command:
 
 
 def _patch(
-    monkeypatch: pytest.MonkeyPatch,
+    payment_graph: Container,
     repo: FakePaymentAuthorizationRepository,
     psp: FakePspClient,
 ) -> None:
-    monkeypatch.setattr(
-        payment_commands,
-        "PaymentCommandUnitOfWork",
-        lambda session: FakePaymentUnitOfWork(repo),
-    )
-    monkeypatch.setattr(payment_commands, "build_psp_client", lambda settings: psp)
+    payment_graph.message_uow.override(providers.Object(FakePaymentUnitOfWork(repo)))
+    payment_graph.psp.override(providers.Object(psp))
 
 
 def _single_outbox_message(session: _RecordingSession) -> OutboxMessage:
@@ -93,7 +93,7 @@ def _single_outbox_message(session: _RecordingSession) -> OutboxMessage:
     ],
 )
 async def test_lookup_of_an_unknown_capture_reconciles_and_adds_the_final_fact(
-    monkeypatch: pytest.MonkeyPatch,
+    payment_graph: Container,
     lookup_outcome: PspCaptureLookupOutcome,
     expected_status: PaymentAuthorizationStatus,
     expected_event_type: str,
@@ -101,11 +101,13 @@ async def test_lookup_of_an_unknown_capture_reconciles_and_adds_the_final_fact(
     payment = _payment_with_capture(PspCaptureOutcome.UNKNOWN)
     repo = FakePaymentAuthorizationRepository([payment])
     psp = FakePspClient(lookup_outcome=lookup_outcome)
-    _patch(monkeypatch, repo, psp)
+    _patch(payment_graph, repo, psp)
     session = _RecordingSession()
     command = _lookup_capture_command("capture-key-1")
 
-    await payment_commands.handle_lookup_capture_command(session, command)  # type: ignore[arg-type]
+    await payment_commands.handle_lookup_capture_command(
+        cast(AsyncSession, session), command, graph=payment_graph
+    )
 
     assert psp.lookup_capture_calls == [("unknown_capture", "capture-key-1")]
     assert repo.save_calls[-1].status is expected_status
@@ -121,17 +123,18 @@ async def test_lookup_of_an_unknown_capture_reconciles_and_adds_the_final_fact(
 
 
 async def test_lookup_of_a_captured_payment_adds_captured_without_a_psp_call(
-    monkeypatch: pytest.MonkeyPatch,
+    payment_graph: Container,
 ) -> None:
     payment = _payment_with_capture(PspCaptureOutcome.CAPTURED)
     repo = FakePaymentAuthorizationRepository([payment])
     psp = FakePspClient()
-    _patch(monkeypatch, repo, psp)
+    _patch(payment_graph, repo, psp)
     session = _RecordingSession()
 
     await payment_commands.handle_lookup_capture_command(
-        session,  # type: ignore[arg-type]
+        cast(AsyncSession, session),
         _lookup_capture_command("capture-key-1"),
+        graph=payment_graph,
     )
 
     assert psp.lookup_capture_calls == []
@@ -140,18 +143,19 @@ async def test_lookup_of_a_captured_payment_adds_captured_without_a_psp_call(
 
 
 async def test_repeat_lookup_after_confirmed_absence_adds_not_found_without_a_psp_call(
-    monkeypatch: pytest.MonkeyPatch,
+    payment_graph: Container,
 ) -> None:
     payment = _payment_with_capture(PspCaptureOutcome.UNKNOWN)
     payment.reconcile_capture("capture-key-1", PspCaptureLookupOutcome.NOT_FOUND)
     repo = FakePaymentAuthorizationRepository([payment])
     psp = FakePspClient()
-    _patch(monkeypatch, repo, psp)
+    _patch(payment_graph, repo, psp)
     session = _RecordingSession()
 
     await payment_commands.handle_lookup_capture_command(
-        session,  # type: ignore[arg-type]
+        cast(AsyncSession, session),
         _lookup_capture_command("capture-key-1"),
+        graph=payment_graph,
     )
 
     assert psp.lookup_capture_calls == []
@@ -160,7 +164,7 @@ async def test_repeat_lookup_after_confirmed_absence_adds_not_found_without_a_ps
 
 
 async def test_lookup_of_a_voided_capture_key_raises_an_explicit_rejection(
-    monkeypatch: pytest.MonkeyPatch,
+    payment_graph: Container,
 ) -> None:
     # Confirmed absence -> AUTHORIZED keeps the capture key -> void() -> VOIDED:
     # D7 maps only CAPTURED/AUTHORIZED, so the adapter must reject explicitly
@@ -170,15 +174,16 @@ async def test_lookup_of_a_voided_capture_key_raises_an_explicit_rejection(
     payment.void("void-key-1")
     repo = FakePaymentAuthorizationRepository([payment])
     psp = FakePspClient()
-    _patch(monkeypatch, repo, psp)
+    _patch(payment_graph, repo, psp)
     session = _RecordingSession()
 
     with pytest.raises(
         ValueError, match="payment.lookup_capture.v1 rejected: unexpected status voided"
     ):
         await payment_commands.handle_lookup_capture_command(
-            session,  # type: ignore[arg-type]
+            cast(AsyncSession, session),
             _lookup_capture_command("capture-key-1"),
+            graph=payment_graph,
         )
 
     assert psp.lookup_capture_calls == []
@@ -186,17 +191,18 @@ async def test_lookup_of_a_voided_capture_key_raises_an_explicit_rejection(
 
 
 async def test_lookup_of_an_unknown_key_raises_without_a_psp_call(
-    monkeypatch: pytest.MonkeyPatch,
+    payment_graph: Container,
 ) -> None:
     repo = FakePaymentAuthorizationRepository()
     psp = FakePspClient()
-    _patch(monkeypatch, repo, psp)
+    _patch(payment_graph, repo, psp)
     session = _RecordingSession()
 
     with pytest.raises(ValueError, match="authorization_not_found"):
         await payment_commands.handle_lookup_capture_command(
-            session,  # type: ignore[arg-type]
+            cast(AsyncSession, session),
             _lookup_capture_command("capture-key-1"),
+            graph=payment_graph,
         )
 
     assert psp.lookup_capture_calls == []

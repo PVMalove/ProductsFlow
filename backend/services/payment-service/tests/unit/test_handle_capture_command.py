@@ -7,17 +7,21 @@ persists `capture_idempotency_key = str(command_id)`; every rejection
 (`authorization_not_found`, `invalid_authorization_state`,
 `capture_pending_reconciliation`) raises `ValueError` so `consume()`'s
 retry/DLQ ladder handles it as a producer defect — without a PSP call, a
-write or an outbox row. Persistence and the PSP are faked via monkeypatched
+write or an outbox row. Persistence and the PSP are faked via overridden
 `PaymentCommandUnitOfWork`/`build_psp_client` factories, the same technique
 as `test_handle_authorize_command.py`."""
 
 import uuid
+from typing import cast
 
 import pytest
+from dependency_injector import providers
 from kernel_platform.commands import Command
 from kernel_platform.outbox.models import OutboxMessage
+from sqlalchemy.ext.asyncio import AsyncSession
 
 import hosts.saga_worker.commands.payment_commands as payment_commands
+from core.container import Container
 from core.domain.entities.payment_authorization import (
     PaymentAuthorization,
     PaymentAuthorizationStatus,
@@ -53,16 +57,12 @@ def _capture_command(authorization_id: uuid.UUID) -> Command:
 
 
 def _patch(
-    monkeypatch: pytest.MonkeyPatch,
+    payment_graph: Container,
     repo: FakePaymentAuthorizationRepository,
     psp: FakePspClient,
 ) -> None:
-    monkeypatch.setattr(
-        payment_commands,
-        "PaymentCommandUnitOfWork",
-        lambda session: FakePaymentUnitOfWork(repo),
-    )
-    monkeypatch.setattr(payment_commands, "build_psp_client", lambda settings: psp)
+    payment_graph.message_uow.override(providers.Object(FakePaymentUnitOfWork(repo)))
+    payment_graph.psp.override(providers.Object(psp))
 
 
 @pytest.mark.parametrize(
@@ -81,7 +81,7 @@ def _patch(
     ],
 )
 async def test_capture_of_an_authorized_payment_adds_the_matching_outbox_message(
-    monkeypatch: pytest.MonkeyPatch,
+    payment_graph: Container,
     capture_outcome: PspCaptureOutcome,
     expected_status: PaymentAuthorizationStatus,
     expected_event_type: str,
@@ -89,11 +89,13 @@ async def test_capture_of_an_authorized_payment_adds_the_matching_outbox_message
     payment = _authorized_payment()
     repo = FakePaymentAuthorizationRepository([payment])
     psp = FakePspClient(capture_outcome=capture_outcome)
-    _patch(monkeypatch, repo, psp)
+    _patch(payment_graph, repo, psp)
     session = _RecordingSession()
     command = _capture_command(payment.id)
 
-    await payment_commands.handle_capture_command(session, command)  # type: ignore[arg-type]
+    await payment_commands.handle_capture_command(
+        cast(AsyncSession, session), command, graph=payment_graph
+    )
 
     assert psp.capture_calls == ["success"]
     assert repo.save_calls[-1].status is expected_status
@@ -112,17 +114,18 @@ async def test_capture_of_an_authorized_payment_adds_the_matching_outbox_message
 
 
 async def test_capture_of_an_unknown_authorization_raises_without_a_psp_call(
-    monkeypatch: pytest.MonkeyPatch,
+    payment_graph: Container,
 ) -> None:
     repo = FakePaymentAuthorizationRepository()
     psp = FakePspClient()
-    _patch(monkeypatch, repo, psp)
+    _patch(payment_graph, repo, psp)
     session = _RecordingSession()
 
     with pytest.raises(ValueError, match="authorization_not_found"):
         await payment_commands.handle_capture_command(
-            session,  # type: ignore[arg-type]
+            cast(AsyncSession, session),
             _capture_command(uuid.uuid4()),
+            graph=payment_graph,
         )
 
     assert psp.capture_calls == []
@@ -131,19 +134,20 @@ async def test_capture_of_an_unknown_authorization_raises_without_a_psp_call(
 
 
 async def test_capture_of_a_non_authorized_payment_raises_without_a_psp_call(
-    monkeypatch: pytest.MonkeyPatch,
+    payment_graph: Container,
 ) -> None:
     payment = _authorized_payment()
     payment.void("void-key-1")
     repo = FakePaymentAuthorizationRepository([payment])
     psp = FakePspClient()
-    _patch(monkeypatch, repo, psp)
+    _patch(payment_graph, repo, psp)
     session = _RecordingSession()
 
     with pytest.raises(ValueError, match="invalid_authorization_state"):
         await payment_commands.handle_capture_command(
-            session,  # type: ignore[arg-type]
+            cast(AsyncSession, session),
             _capture_command(payment.id),
+            graph=payment_graph,
         )
 
     assert psp.capture_calls == []
@@ -154,19 +158,20 @@ async def test_capture_of_a_non_authorized_payment_raises_without_a_psp_call(
 
 
 async def test_capture_with_a_new_key_before_reconciliation_raises_without_a_psp_call(
-    monkeypatch: pytest.MonkeyPatch,
+    payment_graph: Container,
 ) -> None:
     payment = _authorized_payment()
     payment.capture("earlier-capture-key", PspCaptureOutcome.UNKNOWN)
     repo = FakePaymentAuthorizationRepository([payment])
     psp = FakePspClient()
-    _patch(monkeypatch, repo, psp)
+    _patch(payment_graph, repo, psp)
     session = _RecordingSession()
 
     with pytest.raises(ValueError, match="capture_pending_reconciliation"):
         await payment_commands.handle_capture_command(
-            session,  # type: ignore[arg-type]
+            cast(AsyncSession, session),
             _capture_command(payment.id),
+            graph=payment_graph,
         )
 
     assert psp.capture_calls == []
