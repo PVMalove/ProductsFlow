@@ -52,7 +52,7 @@ async def test_index_uses_product_revision_for_opensearch_external_versioning() 
         owner_is_active=True,
     )
 
-    create_index, alias, request, rebuild_request = request_log
+    create_index, request, rebuild_request = request_log
     assert create_index.url.path == "/catalog-products-v1"
     assert json.loads(create_index.content)["settings"] == {
         "number_of_shards": 1,
@@ -61,11 +61,7 @@ async def test_index_uses_product_revision_for_opensearch_external_versioning() 
             "normalizer": {"lowercase": {"type": "custom", "filter": ["lowercase"]}}
         },
     }
-    assert json.loads(alias.content) == {
-        "actions": [
-            {"add": {"index": "catalog-products-v1", "alias": "catalog-products"}}
-        ]
-    }
+    assert json.loads(create_index.content)["aliases"] == {"catalog-products": {}}
     assert request.method == "PUT"
     assert request.url.path == f"/catalog-products/_doc/{product_id}"
     assert dict(request.url.params) == {"version": "3", "version_type": "external_gte"}
@@ -148,14 +144,11 @@ async def test_reindex_mirrors_live_writes_then_switches_the_alias_atomically() 
     await search.complete_reindex()
 
     methods_and_paths = [(request.method, request.url.path) for request in request_log]
-    assert methods_and_paths[0:2] == [
-        ("PUT", "/catalog-products-v1"),
-        ("POST", "/_aliases"),
-    ]
-    assert methods_and_paths[2][0] == "PUT"
-    assert methods_and_paths[2][1].startswith("/catalog-products-v")
-    rebuild_alias_action = json.loads(request_log[3].content)
-    live_write, mirrored_write = request_log[4:6]
+    assert methods_and_paths[0] == ("PUT", "/catalog-products-v1")
+    assert methods_and_paths[1][0] == "PUT"
+    assert methods_and_paths[1][1].startswith("/catalog-products-v")
+    rebuild_alias_action = json.loads(request_log[2].content)
+    live_write, mirrored_write = request_log[3:5]
     assert live_write.url.path == (
         "/catalog-products/_doc/00000000-0000-0000-0000-000000000001"
     )
@@ -164,7 +157,7 @@ async def test_reindex_mirrors_live_writes_then_switches_the_alias_atomically() 
         "/_doc/00000000-0000-0000-0000-000000000001"
     )
     live_refresh, live_owner_update, mirrored_refresh, mirrored_owner_update = (
-        request_log[6:10]
+        request_log[5:9]
     )
     assert live_refresh.url.path == "/catalog-products/_refresh"
     assert mirrored_refresh.url.path == "/catalog-products-rebuild/_refresh"
@@ -222,7 +215,7 @@ async def test_search_configures_multilingual_fields_and_weighted_fuzzy_matching
     )
     await search.search("дрел")
 
-    create_index, _, _, _, search_request = request_log
+    create_index, _, _, search_request = request_log
     assert json.loads(create_index.content)["mappings"] == {
         "properties": {
             **{
@@ -269,10 +262,7 @@ async def test_index_migrates_existing_index_and_reindexes_its_documents() -> No
                 400,
                 json={"error": {"type": "resource_already_exists_exception"}},
             )
-        if (
-            request.url.path == "/catalog-products-v1/_mapping"
-            and request.method == "GET"
-        ):
+        if request.url.path == "/catalog-products/_mapping" and request.method == "GET":
             return httpx.Response(
                 200,
                 json={
@@ -281,9 +271,9 @@ async def test_index_migrates_existing_index_and_reindexes_its_documents() -> No
                     }
                 },
             )
-        if request.url.path == "/catalog-products-v1/_mapping":
+        if request.url.path == "/catalog-products/_mapping":
             return httpx.Response(200, json={"acknowledged": True})
-        if request.url.path == "/catalog-products-v1/_update_by_query":
+        if request.url.path == "/catalog-products/_update_by_query":
             return httpx.Response(200, json={"updated": 1})
         return httpx.Response(201, json={"result": "created"})
 
@@ -311,9 +301,9 @@ async def test_index_migrates_existing_index_and_reindexes_its_documents() -> No
 
     assert [(request.method, request.url.path) for request in request_log] == [
         ("PUT", "/catalog-products-v1"),
-        ("GET", "/catalog-products-v1/_mapping"),
-        ("PUT", "/catalog-products-v1/_mapping"),
-        ("POST", "/catalog-products-v1/_update_by_query"),
+        ("GET", "/catalog-products/_mapping"),
+        ("PUT", "/catalog-products/_mapping"),
+        ("POST", "/catalog-products/_update_by_query"),
         ("PUT", "/catalog-products/_doc/00000000-0000-0000-0000-000000000001"),
         (
             "PUT",
@@ -322,6 +312,65 @@ async def test_index_migrates_existing_index_and_reindexes_its_documents() -> No
     ]
     assert json.loads(request_log[3].content) == {"query": {"match_all": {}}}
     await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_recovers_public_alias_before_writing_to_orphaned_v1_index() -> None:
+    requests: list[tuple[str, str]] = []
+    index_name = "catalog-products"
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        method_and_path = request.method, request.url.path
+        requests.append(method_and_path)
+        if method_and_path == ("PUT", f"/{index_name}-v1"):
+            return httpx.Response(
+                400, json={"error": {"type": "resource_already_exists_exception"}}
+            )
+        if method_and_path == ("GET", f"/{index_name}/_mapping"):
+            return httpx.Response(404)
+        if method_and_path == ("GET", f"/{index_name}-v1/_mapping"):
+            return httpx.Response(
+                200,
+                json={
+                    f"{index_name}-v1": {
+                        "mappings": {
+                            "properties": OpenSearchProductSearch._index_properties()
+                        }
+                    }
+                },
+            )
+        return httpx.Response(200)
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(handler), base_url="http://opensearch"
+    ) as client:
+        search = OpenSearchProductSearch(
+            base_url="http://opensearch", index_name=index_name, client=client
+        )
+        product_id = uuid.uuid4()
+        await search.index(
+            ProductSearchSnapshot(
+                product_id=product_id,
+                user_id=uuid.uuid4(),
+                name="Drill",
+                description="Cordless drill",
+                category="Tools",
+                price=99.0,
+                is_active=True,
+                search_revision=1,
+                created_at=_CREATED_AT,
+            ),
+            owner_is_active=True,
+        )
+
+    assert requests == [
+        ("PUT", f"/{index_name}-v1"),
+        ("GET", f"/{index_name}/_mapping"),
+        ("GET", f"/{index_name}-v1/_mapping"),
+        ("PUT", f"/{index_name}-v1/_alias/{index_name}"),
+        ("PUT", f"/{index_name}/_doc/{product_id}"),
+        ("PUT", f"/{index_name}-rebuild/_doc/{product_id}"),
+    ]
 
 
 @pytest.mark.asyncio
@@ -335,7 +384,7 @@ async def test_index_checks_an_existing_mapping_only_once_per_worker() -> None:
                 400,
                 json={"error": {"type": "resource_already_exists_exception"}},
             )
-        if request.url.path == "/catalog-products-v1/_mapping":
+        if request.url.path == "/catalog-products/_mapping":
             return httpx.Response(
                 200,
                 json={
@@ -377,7 +426,7 @@ async def test_index_checks_an_existing_mapping_only_once_per_worker() -> None:
 
     assert [(request.method, request.url.path) for request in request_log] == [
         ("PUT", "/catalog-products-v1"),
-        ("GET", "/catalog-products-v1/_mapping"),
+        ("GET", "/catalog-products/_mapping"),
         ("PUT", "/catalog-products/_doc/00000000-0000-0000-0000-000000000001"),
         (
             "PUT",
