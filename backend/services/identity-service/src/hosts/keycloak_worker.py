@@ -15,6 +15,7 @@ from infrastructure.db.entity_configurations.models import (
     KeycloakSyncJobModel,
 )
 from infrastructure.db.historical_reconciliation import finish_historical_reconciliation
+from infrastructure.db.reactivation import claim_reactivation, finish_reactivation
 from infrastructure.keycloak.admin import KeycloakAdmin, KeycloakSyncError
 from settings import settings
 
@@ -75,6 +76,31 @@ async def synchronize_one(
         return True
 
 
+async def reactivate_one(
+    sessions: async_sessionmaker[AsyncSession], admin: KeycloakAdmin
+) -> bool:
+    job = await claim_reactivation(sessions)
+    if job is None:
+        return False
+    failure = None
+    if job.issuer is None or job.subject is None:
+        failure = "binding_missing"
+    else:
+        try:
+            async with asyncio.timeout(25):
+                await admin.reconcile(
+                    issuer=job.issuer,
+                    subject=job.subject,
+                    user_id=job.user_id,
+                    enabled=True,
+                    revoke=False,
+                )
+        except (TimeoutError, KeycloakSyncError) as error:
+            failure = error.code if isinstance(error, KeycloakSyncError) else "timeout"
+    await finish_reactivation(sessions, job, failure)
+    return True
+
+
 async def main(container: Container | None = None) -> None:
     graph = container if container is not None else build_container(settings)
     key_file = graph.config.identity_keycloak_admin_secret_file()
@@ -91,7 +117,9 @@ async def main(container: Container | None = None) -> None:
         )
         sessions = await resolve(graph.sessionmaker)
         while True:
-            if not await synchronize_one(sessions, admin):
+            synchronized = await synchronize_one(sessions, admin)
+            reactivated = await reactivate_one(sessions, admin)
+            if not synchronized and not reactivated:
                 await asyncio.sleep(1)
 
 

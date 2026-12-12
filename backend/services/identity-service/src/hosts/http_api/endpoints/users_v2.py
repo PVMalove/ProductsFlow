@@ -1,4 +1,5 @@
 from collections.abc import Awaitable, Callable
+from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 
@@ -18,7 +19,11 @@ from core.application.commands.deactivate_user import DeactivateUserCommand
 from core.application.queries import GetCurrentUserHandler, GetCurrentUserQuery
 from core.container import Container
 from core.domain.value_objects.user_id import UserId
-from infrastructure.db.entity_configurations.models import DeactivationOperationModel
+from infrastructure.db.entity_configurations.models import (
+    DeactivationOperationModel,
+    ReactivationOperationModel,
+)
+from infrastructure.db.reactivation import ReactivationOperations
 
 _PROBLEM = {
     "content": {
@@ -31,6 +36,16 @@ class DeactivationStatus(BaseModel):
     operation_id: UUID
     user_id: UUID
     status: Literal["pending", "completed", "superseded"]
+
+
+class ReactivationStatus(BaseModel):
+    operation_id: UUID
+    user_id: UUID
+    status: Literal["pending", "completed"]
+    requested_at: datetime | None = None
+    keycloak_enabled_at: datetime | None = None
+    keycloak_failure: str | None = None
+    completed_at: datetime | None = None
 
 
 def build_router(
@@ -128,6 +143,54 @@ def build_router(
         response.headers["Cache-Control"] = "no-store"
         return DeactivationStatus(
             operation_id=operation_id, user_id=user_id, status=state
+        )
+
+    @router.patch("/users/{user_id}/activate", tags=["users"], status_code=202)
+    @inject
+    async def start_reactivation(
+        user_id: UUID,
+        actor: Annotated[Actor, Depends(admin)],
+        session: Annotated[AsyncSession, Depends(Provide[Container.request_session])],
+        response: Response,
+    ) -> ReactivationStatus:
+        operation_id = unwrap_result(
+            await ReactivationOperations(session).request(user_id, actor.id)
+        )
+        response.headers["Location"] = (
+            f"/api/v2/users/{user_id}/reactivation-operations/{operation_id}"
+        )
+        response.headers["Cache-Control"] = "no-store"
+        return ReactivationStatus(
+            operation_id=operation_id, user_id=user_id, status="pending"
+        )
+
+    @router.get(
+        "/users/{user_id}/reactivation-operations/{operation_id}", tags=["users"]
+    )
+    @inject
+    async def reactivation_status(
+        user_id: UUID,
+        operation_id: UUID,
+        _actor: Annotated[Actor, Depends(admin)],
+        session: Annotated[AsyncSession, Depends(Provide[Container.request_session])],
+        response: Response,
+    ) -> ReactivationStatus:
+        operation = await session.get(ReactivationOperationModel, operation_id)
+        if operation is None or operation.user_id != user_id:
+            raise ApiError(
+                status_code=404,
+                code="reactivation_operation_not_found",
+                message="Операция реактивации не найдена",
+            )
+        response.headers["Cache-Control"] = "no-store"
+        return ReactivationStatus(
+            operation_id=operation_id,
+            user_id=user_id,
+            status="completed" if operation.completed_at is not None else "pending",
+            requested_at=operation.requested_at,
+            keycloak_enabled_at=operation.keycloak_enabled_at,
+            keycloak_failure=operation.keycloak_failure,
+            completed_at=operation.completed_at,
         )
 
     @schema.get("/api/v2/identity/openapi.json", include_in_schema=False)

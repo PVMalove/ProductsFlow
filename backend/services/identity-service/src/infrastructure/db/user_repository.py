@@ -37,6 +37,7 @@ def _to_domain(row: UserModel) -> User:
         role=Role(row.role),
         is_active=row.is_active,
         is_deleted=row.is_deleted,
+        pending_reactivation_id=row.pending_reactivation_id,
     )
 
 
@@ -69,7 +70,7 @@ class UserRepository:
         self.session.add(_to_model(user))
         await drain_events_to_outbox(self.session, user)
 
-    async def save(self, user: User) -> None:
+    async def save(self, user: User, *, keycloak_confirmed: bool = False) -> None:
         row = await self.session.get(UserModel, user.id.value)
         if row is None:
             return
@@ -82,10 +83,12 @@ class UserRepository:
         )
         row.is_active = user.is_active
         row.is_deleted = user.is_deleted
+        row.pending_reactivation_id = user.pending_reactivation_id
         if state_changed:
-            await enqueue_keycloak_sync(
-                self.session, row.id, enabled=user.is_active and not user.is_deleted
-            )
+            if not keycloak_confirmed:
+                await enqueue_keycloak_sync(
+                    self.session, row.id, enabled=user.is_active and not user.is_deleted
+                )
             if user.is_active and not user.is_deleted:
                 await finish_historical_reconciliation(
                     self.session, row.id, "superseded"

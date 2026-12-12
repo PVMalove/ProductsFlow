@@ -51,6 +51,13 @@ class Deleted(UserEvent):
 @dataclass(frozen=True, kw_only=True)
 class Activated(UserEvent):
     event_type: str = UserEventType.ACTIVATED.wire_name
+    operation_id: uuid.UUID | None = None
+
+    def to_payload(self) -> dict[str, Any]:
+        payload = super().to_payload()
+        if self.operation_id is not None:
+            payload["operation_id"] = str(self.operation_id)
+        return payload
 
 
 @dataclass(frozen=True, kw_only=True)

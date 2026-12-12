@@ -39,6 +39,9 @@ class UserModel(Base):
     is_deleted: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default="false"
     )
+    pending_reactivation_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True)
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
@@ -95,6 +98,42 @@ class DeactivationOperationModel(Base):
     catalog_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     keycloak_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     superseded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ReactivationOperationModel(Base):
+    __tablename__ = "identity_reactivation_operations"
+    __table_args__ = (
+        Index(
+            "uq_identity_pending_reactivation",
+            "user_id",
+            unique=True,
+            postgresql_where=text("completed_at IS NULL"),
+        ),
+        Index(
+            "ix_identity_reactivation_due",
+            "next_attempt_at",
+            "id",
+            postgresql_where=text("completed_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE")
+    )
+    requested_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    next_attempt_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    attempts: Mapped[int] = mapped_column(Integer, server_default="0")
+    lease_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    keycloak_failure: Mapped[str | None] = mapped_column(Text)
+    keycloak_enabled_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class HistoricalReconciliationModel(Base):
