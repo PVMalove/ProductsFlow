@@ -158,3 +158,12 @@ def test_public_inventory_constructor_guards_stock() -> None:
     assert stock.pull_events() == []
     with pytest.raises(ValueError, match="reserved"):
         Inventory(product, quantity=1, reserved=2)
+
+
+def test_adjust_rejects_quantity_outside_the_postgres_integer_range() -> None:
+    inventory = Inventory.reconstitute(uuid.uuid4(), quantity=2**31 - 1)
+    result = inventory.adjust(1)
+    assert result.is_err
+    assert result.error.code == "quantity_overflow"
+    assert inventory.quantity == 2**31 - 1
+    assert not inventory.pull_events()

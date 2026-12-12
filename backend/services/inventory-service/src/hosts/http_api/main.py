@@ -24,7 +24,7 @@ from core.application.errors import ApplicationError
 from core.container import Container, build_container, resolve, resources
 from hosts.http_api.auth import build_auth
 from hosts.http_api.composition import wire_http
-from hosts.http_api.endpoints import inventory, inventory_v2
+from hosts.http_api.endpoints import inventory, inventory_v2, projections
 from settings import settings
 
 
@@ -54,6 +54,7 @@ def create_app(container: Container | None = None) -> FastAPI:
             graph.identity_http,
             graph.identity,
             graph.read_engine,
+            graph.projection_reader,
         ):
             sessionmaker = await resolve(graph.sessionmaker)
             instrument_sqlalchemy_sessionmaker(
@@ -66,9 +67,14 @@ def create_app(container: Container | None = None) -> FastAPI:
 
     app = FastAPI(title="inventory-service", lifespan=lifespan)
     auth, admin = build_auth()
-    v1 = inventory.build_router(admin)
+    v1 = inventory.build_router(admin, auth)
     v2, schema = inventory_v2.build_router(admin)
-    scope = wire_http(graph, (v1, v2), auth, admin)
+    projected = projections.build_router(
+        auth,
+        strict_freshness=graph.config.inventory_projection_strict_freshness(),
+        budget_seconds=graph.config.inventory_projection_freshness_seconds(),
+    )
+    scope = wire_http(graph, (v1, v2, projected), auth, admin)
     register_error_handlers(
         app,
         service_error_type=ApplicationError,
@@ -82,6 +88,7 @@ def create_app(container: Container | None = None) -> FastAPI:
     instrument_fastapi(app, service_name="inventory-service")
     instrument_httpx()
     app.include_router(v1)
+    app.include_router(projected)
     app.include_router(schema)
     app.include_router(v2, include_in_schema=False)
     return app

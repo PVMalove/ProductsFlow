@@ -13,7 +13,7 @@ from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from persistence_postgres.outbox.models import OutboxMessage
-from sqlalchemy import Connection, insert, inspect, select, text
+from sqlalchemy import Connection, delete, insert, inspect, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from contracts.stock_events import STOCK_UPDATED
@@ -26,7 +26,9 @@ from core.domain.reservation_status import ReservationStatus
 from infrastructure.db import audit as _audit  # noqa: F401
 from infrastructure.db.entity_configurations import models as _models
 from infrastructure.db.inventory_repository import InventoryRepository
+from infrastructure.db.kafka_outbox import kafka_outbox
 from infrastructure.db.reservation_repository import ReservationRepository
+from infrastructure.db.schema import migration_metadata
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -43,7 +45,19 @@ _STOCK_REVISION = run_path(
 _WAKEUP_REVISION = run_path(
     str(_VERSIONS_DIR / "7a512e2e37b9_inventory_outbox_wakeup.py")
 )
-_TABLES = ("inventory", "inventory_audit_log", "outbox_messages", "processed_messages")
+_LEASE_REVISION = run_path(
+    str(_VERSIONS_DIR / "48f2a917db60_inventory_outbox_lease.py")
+)
+_KAFKA_REVISION = run_path(
+    str(_VERSIONS_DIR / "e36ad057c410_inventory_kafka_outbox.py")
+)
+_TABLES = (
+    "inventory",
+    "inventory_audit_log",
+    "outbox_messages",
+    "processed_messages",
+    "inventory_kafka_outbox",
+)
 _RESERVATION_TABLES = ("reservation_lines", "reservations", "inbox_messages")
 
 
@@ -55,7 +69,7 @@ def _run(revision: dict[str, Any], connection: Connection, action: str) -> None:
 
 def _diff_against_orm_metadata(connection: Connection) -> list[Any]:
     migration_context = MigrationContext.configure(connection)
-    return compare_metadata(migration_context, _models.Base.metadata)
+    return compare_metadata(migration_context, migration_metadata())
 
 
 def _inventory_primary_key_columns(connection: Connection) -> list[str]:
@@ -138,9 +152,92 @@ async def test_alembic_upgrade_to_head_matches_orm_metadata_and_downgrade_revert
             await connection.run_sync(
                 lambda conn: _run(_WAKEUP_REVISION, conn, "upgrade")
             )
+            await connection.run_sync(
+                lambda conn: _run(_LEASE_REVISION, conn, "upgrade")
+            )
+            historic_id = await connection.scalar(
+                insert(OutboxMessage)
+                .values(
+                    aggregate_type="Inventory",
+                    aggregate_id=existing,
+                    event_type="inventory.adjusted.v1",
+                    payload={"quantity_after": 7},
+                    occurred_at=datetime.now(UTC),
+                )
+                .returning(OutboxMessage.id)
+            )
+            prior_order = uuid.uuid4()
+            await connection.execute(
+                insert(_models.ReservationModel).values(
+                    order_id=prior_order,
+                    status="allocated",
+                    expires_at=datetime.now(UTC) + timedelta(minutes=15),
+                    created_at=datetime.now(UTC),
+                )
+            )
+            await connection.execute(
+                insert(_models.ReservationLineModel).values(
+                    id=uuid.uuid4(),
+                    reservation_id=prior_order,
+                    product_id=existing,
+                    quantity=2,
+                    status="confirmed",
+                )
+            )
+            await connection.run_sync(
+                lambda conn: _run(_KAFKA_REVISION, conn, "upgrade")
+            )
+            records = (
+                await connection.execute(
+                    select(
+                        kafka_outbox.c.id,
+                        kafka_outbox.c.event_type,
+                        kafka_outbox.c.payload,
+                    ).order_by(kafka_outbox.c.id)
+                )
+            ).all()
+            assert [record.event_type for record in records] == [
+                STOCK_UPDATED,
+                "inventory.adjusted.v1",
+                STOCK_UPDATED,
+                "inventory.reservation_snapshot.v1",
+            ]
+            assert records[1].id == historic_id
+            assert records[2].payload["reserved_stock"] == 2
+            assert records[3].payload["status"] == "allocated"
+            assert records[3].payload["confirmed_lines"] == [
+                {"product_id": str(existing), "quantity": 2}
+            ]
+            new_id = await connection.scalar(
+                insert(OutboxMessage)
+                .values(
+                    aggregate_type="Inventory",
+                    aggregate_id=existing,
+                    event_type="inventory.adjusted.v1",
+                    payload={"quantity_after": 9, "reserved_after": 2},
+                    occurred_at=datetime.now(UTC),
+                )
+                .returning(OutboxMessage.id)
+            )
+            await connection.execute(
+                delete(OutboxMessage).where(OutboxMessage.id == new_id)
+            )
+            assert (
+                await connection.scalars(
+                    select(kafka_outbox.c.id)
+                    .where(kafka_outbox.c.event_type == "inventory.adjusted.v1")
+                    .order_by(kafka_outbox.c.id)
+                )
+            ).all() == [historic_id, new_id]
             diffs = await connection.run_sync(_diff_against_orm_metadata)
             assert diffs == []
 
+            await connection.run_sync(
+                lambda conn: _run(_KAFKA_REVISION, conn, "downgrade")
+            )
+            await connection.run_sync(
+                lambda conn: _run(_LEASE_REVISION, conn, "downgrade")
+            )
             await connection.run_sync(
                 lambda conn: _run(_WAKEUP_REVISION, conn, "downgrade")
             )

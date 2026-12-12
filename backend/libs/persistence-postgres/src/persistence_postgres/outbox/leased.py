@@ -6,16 +6,19 @@ from uuid import UUID
 
 from kernel_platform.outbox.records import OutboxRecord, validate_lease
 from sqlalchemy import (
+    BigInteger,
     Column,
+    DateTime,
     Index,
+    Integer,
     MetaData,
     Table,
     Uuid,
     bindparam,
+    column,
     delete,
     func,
     select,
-    text,
     update,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -35,50 +38,45 @@ Index(
     postgresql_where=leased_outbox.c.published_at.is_(None),
 )
 
-_COMPLETE_LEASE = text("""
-    UPDATE outbox_messages AS message
-    SET published_at = outcome.published_at,
-        attempts = outcome.attempts,
-        next_attempt_at = outcome.next_attempt_at,
-        lease_id = NULL
-    FROM jsonb_to_recordset(:outcomes) AS outcome(
-        id bigint,
-        published_at timestamptz,
-        attempts integer,
-        next_attempt_at timestamptz
+_OUTCOMES = (
+    func.jsonb_to_recordset(bindparam("outcomes", type_=JSONB))
+    .table_valued(
+        column("id", BigInteger),
+        column("published_at", DateTime(timezone=True)),
+        column("attempts", Integer),
+        column("next_attempt_at", DateTime(timezone=True)),
     )
-    WHERE message.id = outcome.id
-      AND message.lease_id = :lease_id
-      AND message.published_at IS NULL
-""").bindparams(bindparam("outcomes", type_=JSONB), bindparam("lease_id", type_=Uuid))
+    .render_derived(name="outcome", with_types=True)
+)
 
 
 class PostgresLeasedOutbox:
-    def __init__(self, engine: AsyncEngine) -> None:
+    def __init__(self, engine: AsyncEngine, *, table: Table = leased_outbox) -> None:
         self._engine = engine
+        self._table = table
 
     async def claim(
         self, limit: int, now: datetime, lease_id: UUID, lease_until: datetime
     ) -> list[OutboxRecord]:
         validate_lease(limit, now, lease_id, lease_until)
+        table = self._table
+        due_at = func.coalesce(table.c.next_attempt_at, table.c.occurred_at)
         batch = (
-            select(leased_outbox.c.id)
+            select(table.c.id)
             .where(
-                leased_outbox.c.published_at.is_(None),
-                _due_at <= now,
+                table.c.published_at.is_(None),
+                due_at <= now,
             )
-            .order_by(_due_at, leased_outbox.c.id)
+            .order_by(due_at, table.c.id)
             .limit(limit)
             .with_for_update(skip_locked=True)
             .cte("batch")
         )
         statement = (
-            update(leased_outbox)
-            .where(leased_outbox.c.id == batch.c.id)
+            update(table)
+            .where(table.c.id == batch.c.id)
             .values(lease_id=lease_id, next_attempt_at=lease_until)
-            .returning(
-                *(column for column in leased_outbox.c if column.name != "lease_id")
-            )
+            .returning(*(column for column in table.c if column.name != "lease_id"))
         )
         async with self._engine.begin() as connection:
             result = await connection.execute(statement)
@@ -103,10 +101,23 @@ class PostgresLeasedOutbox:
             }
             for record in messages
         ]
-        async with self._engine.begin() as connection:
-            await connection.execute(
-                _COMPLETE_LEASE, {"lease_id": lease_id, "outcomes": outcomes}
+        table = self._table
+        statement = (
+            update(table)
+            .where(
+                table.c.id == _OUTCOMES.c.id,
+                table.c.lease_id == lease_id,
+                table.c.published_at.is_(None),
             )
+            .values(
+                published_at=_OUTCOMES.c.published_at,
+                attempts=_OUTCOMES.c.attempts,
+                next_attempt_at=_OUTCOMES.c.next_attempt_at,
+                lease_id=None,
+            )
+        )
+        async with self._engine.begin() as connection:
+            await connection.execute(statement, {"outcomes": outcomes})
 
 
 class PostgresOutboxRetentionPruner:

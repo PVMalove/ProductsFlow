@@ -17,6 +17,9 @@ from core.application.commands import AdjustInventoryStockCommandHandler
 from core.application.commands.allocate_inventory_reservation import (
     AllocateInventoryReservationCommandHandler,
 )
+from core.application.commands.initialize_inventory import (
+    InitializeInventoryCommandHandler,
+)
 from core.application.commands.release_inventory_reservation import (
     ReleaseInventoryReservationCommandHandler,
 )
@@ -28,6 +31,7 @@ from infrastructure.db.engine import build_engine
 from infrastructure.db.inventory_repository import InventoryRepository
 from infrastructure.db.reservation_repository import ReservationRepository
 from infrastructure.db.unit_of_work import SqlInventoryUnitOfWork
+from infrastructure.mongo.read_model import open_read_model
 from settings import Settings
 
 T = TypeVar("T")
@@ -128,6 +132,9 @@ class Container(containers.DeclarativeContainer):
         _identity_http, config.inventory_identity_base_url
     )
     identity = providers.Resource(IdentityClient, identity_http)
+    projection_reader = providers.Resource(
+        open_read_model, config.inventory_mongo_url, config.inventory_mongo_database
+    )
     rabbitmq = providers.Resource(_rabbitmq, config.inventory_amqp_url)
     outbox_listener = providers.Resource(
         _outbox_listener, config.inventory_database_url
@@ -137,6 +144,7 @@ class Container(containers.DeclarativeContainer):
     stock_reader = providers.Factory(
         InventoryRepository, request_session, read_engine=read_engine
     )
+    initialize_stock = providers.Factory(InitializeInventoryCommandHandler, uow)
     adjust_stock = providers.Factory(AdjustInventoryStockCommandHandler, uow)
     get_stock = providers.Factory(GetStockQueryHandler, stock_reader)
 

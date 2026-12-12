@@ -9,7 +9,7 @@ Python workspace содержит по одному дистрибутиву н�
 | `ProductsFlow.Contracts.Grpc` | [contracts-grpc](contracts-grpc/) | Money, контракты Catalog и Identity, rich gRPC status |
 | `ProductsFlow.Kernel.Domain` | [kernel-domain](kernel-domain/) | Сущности, value objects, события, Result, Smart Enum, event-sourced агрегат |
 | `ProductsFlow.Kernel.Platform` | [kernel-platform](kernel-platform/) | HTTP и CQRS, Actor, пагинация, Command и обработка в транзакции, порты event store и outbox, публикация с арендой, HTTP retry и circuit breaker |
-| `ProductsFlow.Messaging.Kafka` | [messaging-kafka](messaging-kafka/) | TLS и идемпотентный producer, Kafka envelope, DLQ, детерминированный ID, OTel и отправка Order Completed |
+| `ProductsFlow.Messaging.Kafka` | [messaging-kafka](messaging-kafka/) | TLS и идемпотентный producer, Kafka envelope, DLQ, детерминированный ID, OTel и независимая доставка outbox Order и Inventory |
 | `ProductsFlow.Messaging.RabbitMq` | [messaging-rabbitmq](messaging-rabbitmq/) | Топология, команды и события, retry/DLQ, публикация outbox с подтверждениями брокера |
 | `ProductsFlow.Observability.Core` | [observability-core](observability-core/) | OTLP-трассировка, W3C trace context, фоновая очистка outbox |
 | `ProductsFlow.Observability` | [observability](observability/) | ASGI-контекст запроса, логирование, HTTP/DB-метрики, ETag, Brotli/Gzip, IP-лимиты и доверенные прокси |

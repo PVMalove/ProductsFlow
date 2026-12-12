@@ -2,12 +2,23 @@ from kernel_platform.outbox.settings import OutboxRetentionOptions
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from core.domain.events.inventory_event_type import DEFAULT_INVENTORY_EVENTS_TOPIC
+
 
 class Settings(BaseSettings):
     app_env: str = "dev"
     saga_masstransit_publish: bool = True
     inventory_database_url: str = ""
     inventory_read_database_url: str = ""
+    inventory_kafka_bootstrap_servers: str = ""
+    inventory_kafka_events_topic: str = DEFAULT_INVENTORY_EVENTS_TOPIC
+    inventory_kafka_ca_file: str = ""
+    inventory_kafka_read_group: str = "inventory-read-model-projector"
+    inventory_mongo_url: str = ""
+    inventory_mongo_database: str = "productsflow_inventory_read"
+    inventory_projection_strict_freshness: bool = False
+    inventory_projection_freshness_seconds: int = Field(default=10, ge=1)
+    inventory_kafka_allow_plaintext: bool = False
     inventory_amqp_url: str = "amqp://guest:guest@localhost:5672/"
     # Базовый URL identity-service для `IdentityClient` (JWKS-верификация,
     # `GET /api/v1/users/me`, ADR 0005/0011) — имя сервиса compose-сети

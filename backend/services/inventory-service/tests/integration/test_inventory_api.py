@@ -242,3 +242,25 @@ async def test_stock_reads_replica_and_adjustments_use_primary(
             await connection.execute(
                 delete(InventoryModel).where(InventoryModel.product_id == product_id)
             )
+
+
+async def test_initialize_stock_is_authenticated_and_keeps_an_existing_quantity(
+    inventory_client: httpx.AsyncClient,
+    identity_client: FakeIdentityClient,
+    db_session: AsyncSession,
+) -> None:
+    product_id = uuid.uuid4()
+    path = f"/api/v1/inventory/{product_id}/initialize"
+    assert (await inventory_client.post(path)).status_code == 401
+    identity_client.register("warehouse-user", user_id=uuid.uuid4())
+    headers = {"Authorization": "Bearer warehouse-user"}
+    first = await inventory_client.post(path, headers=headers)
+    assert first.status_code == 201
+    assert first.json()["data"] == {"product_id": str(product_id), "quantity": 0}
+    row = await db_session.get(InventoryModel, product_id)
+    assert row is not None
+    row.quantity = 11
+    await db_session.flush()
+    repeated = await inventory_client.post(path, headers=headers)
+    assert repeated.status_code == 201
+    assert repeated.json()["data"]["quantity"] == 11
