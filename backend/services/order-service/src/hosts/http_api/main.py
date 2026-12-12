@@ -24,7 +24,7 @@ from core.application.errors import ApplicationError
 from core.container import Container, build_container, resolve, resources
 from hosts.http_api.auth import build_auth
 from hosts.http_api.composition import wire_http
-from hosts.http_api.endpoints import cart, checkout, checkout_v2, orders
+from hosts.http_api.endpoints import cart, checkout, checkout_v2, health, orders
 from settings import settings
 
 
@@ -88,6 +88,7 @@ def create_app(container: Container | None = None) -> FastAPI:
         app.include_router(router)
     app.include_router(v2, include_in_schema=False)
     app.include_router(schema)
+    app.include_router(health.build_router(graph))
     return app
 
 

@@ -68,3 +68,9 @@ RabbitMQ и Kafka обрабатывают свои подтверждения �
 - [Контракты](src/contracts/README.md)
 - [Хосты](src/hosts/README.md)
 - [Инфраструктура](src/infrastructure/README.md)
+
+## Проверки состояния API
+
+`GET /health/live` и `GET /health/ready` доступны без авторизации.
+Готовность подтверждает доступность PostgreSQL Order.
+Формат проверок описан в [README HTTP API](src/hosts/http_api/README.md).
