@@ -61,6 +61,9 @@ _PAYMENT_METHOD_REVISION = run_path(
     str(_VERSIONS_DIR / "240412c5d0e1_checkout_payment_method.py")
 )
 _KAFKA_REVISION = run_path(str(_VERSIONS_DIR / "fe1ccf225460_kafka_delivery.py"))
+_KAFKA_EVENT_IDS_REVISION = run_path(
+    str(_VERSIONS_DIR / "c9782a5e9061_kafka_event_ids.py")
+)
 _CUSTOMER_ANONYMIZATION_REVISION = run_path(
     str(_VERSIONS_DIR / "b3c6a3488a70_customer_anonymization.py")
 )
@@ -300,9 +303,42 @@ async def test_alembic_upgrade_to_head_matches_orm_metadata_and_downgrade_revert
                 value is None
                 for value in await connection.scalars(select(orders.c.anonymized_at))
             )
+            await connection.run_sync(
+                lambda conn: _run(_KAFKA_EVENT_IDS_REVISION, conn, "upgrade")
+            )
+            assert (
+                await connection.scalar(
+                    select(OrderKafkaDeliveryModel.legacy_event_id).where(
+                        OrderKafkaDeliveryModel.outbox_id == existing_message_id
+                    )
+                )
+                is True
+            )
+            next_message_id = await connection.scalar(
+                insert(outbox)
+                .values(
+                    aggregate_type="Order",
+                    aggregate_id=uuid.uuid4(),
+                    event_type="order.completed.v1",
+                    payload={},
+                    occurred_at=created_at,
+                )
+                .returning(outbox.c.id)
+            )
+            assert (
+                await connection.scalar(
+                    select(OrderKafkaDeliveryModel.legacy_event_id).where(
+                        OrderKafkaDeliveryModel.outbox_id == next_message_id
+                    )
+                )
+                is False
+            )
             diffs = await connection.run_sync(_diff_against_orm_metadata)
             assert diffs == []
 
+            await connection.run_sync(
+                lambda conn: _run(_KAFKA_EVENT_IDS_REVISION, conn, "downgrade")
+            )
             async with connection.begin_nested() as rollback_probe:
                 await connection.execute(
                     text(

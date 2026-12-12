@@ -62,11 +62,17 @@ class OrderKafkaDelivery:
         self._producer = producer
         self._topic = topic
 
-    async def __call__(self, row: OutboxMessage, timeout_seconds: float) -> None:
+    async def __call__(
+        self, row: OutboxMessage, timeout_seconds: float, legacy_event_id: bool = False
+    ) -> None:
         if row.event_type != ORDER_COMPLETED:
             return
         order_id = str(row.aggregate_id)
-        event_id = uuid5(NAMESPACE_URL, f"productsflow:order.completed.v1:{order_id}")
+        event_id = (
+            uuid5(NAMESPACE_URL, f"productsflow:order.completed.v1:{order_id}")
+            if legacy_event_id
+            else deterministic_outbox_event_id(row.id, row.aggregate_id, row.event_type)
+        )
         with _TRACER.start_as_current_span(
             "publish_order_event",
             context=extract_trace_context(row.trace_context),

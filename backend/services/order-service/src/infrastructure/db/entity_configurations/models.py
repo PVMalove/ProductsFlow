@@ -260,6 +260,7 @@ class OrderKafkaDeliveryModel(Base):
         ForeignKey("outbox_messages.id", ondelete="CASCADE"),
         primary_key=True,
     )
+    legacy_event_id: Mapped[bool] = mapped_column(server_default="false")
     attempts: Mapped[int] = mapped_column(Integer, server_default="0")
     next_attempt_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
