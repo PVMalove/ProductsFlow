@@ -1,6 +1,8 @@
 """infrastructure/psp/mock_psp_adapter.py (issue #368, Seams for TDD #1):
 таблица соответствий токен→исход, чистая функция, без I/O, без рандома."""
 
+import traceback
+
 import pytest
 
 from core.domain.psp_client import (
@@ -112,3 +114,17 @@ async def test_lookup_capture_never_confirms_absence_for_any_scenario_token() ->
             continue
 
     assert outcomes == {PspCaptureLookupOutcome.CAPTURED}
+
+
+async def test_unknown_psp_scenario_tracebacks_exclude_the_token() -> None:
+    adapter = MockPspAdapter()
+    token = "sentinel-value-not-for-logs"
+    for request in (
+        adapter.authorize(token, 1000),
+        adapter.capture(token, "capture-key-1"),
+        adapter.lookup_capture(token, "capture-key-1"),
+    ):
+        with pytest.raises(UnknownPspScenarioTokenError) as caught:
+            await request
+        assert token not in "".join(traceback.format_exception(caught.value))
+        assert caught.value.__context__ is None

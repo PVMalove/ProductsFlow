@@ -1,5 +1,4 @@
-"""core/psp.py::build_psp_client (issue #368, DoD п.2 / архитектурный бриф
-D5) — fail-fast при APP_ENV=prod, MockPspAdapter в остальных окружениях."""
+"""Runtime boundary for the deterministic test PSP."""
 
 import pytest
 
@@ -13,6 +12,9 @@ def test_build_psp_client_returns_mock_adapter_outside_prod() -> None:
     assert isinstance(client, MockPspAdapter)
 
 
-def test_build_psp_client_fails_fast_under_prod() -> None:
-    with pytest.raises(RuntimeError):
-        build_psp_client("prod")
+@pytest.mark.parametrize(
+    "environment", ["", " ", "prod", "PROD", "Production", " prod "]
+)
+def test_build_psp_client_requires_explicit_non_production(environment: str) -> None:
+    with pytest.raises(RuntimeError, match="MockPspAdapter"):
+        build_psp_client(environment)

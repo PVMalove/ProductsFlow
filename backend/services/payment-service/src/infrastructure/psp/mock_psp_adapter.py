@@ -1,10 +1,6 @@
-"""Детерминированный Test PSP-адаптер (ADR 0016, issue #368, брифа D4).
+"""Deterministic PSP scenarios for development and test environments."""
 
-Это мок — детерминированная заглушка с заранее заданными исходами, не
-test-утилита (ревью явно потребовало это имя, не переименовывать обратно на
-`TestPspAdapter`). `payment_method_token` сам и есть селектор сценария: чистая
-табличная функция без I/O и без рандома, допустимая только при
-`APP_ENV != "prod"` (гейт — `core/psp.py::build_psp_client`, не этот класс)."""
+from collections.abc import Mapping
 
 from core.domain.psp_client import (
     PspAuthorizeOutcome,
@@ -38,6 +34,13 @@ _CAPTURE_LOOKUP_OUTCOMES: dict[str, PspCaptureLookupOutcome] = {
 }
 
 
+def _scenario[T](outcomes: Mapping[str, T], token: str) -> T:
+    outcome = outcomes.get(token)
+    if outcome is None:
+        raise UnknownPspScenarioTokenError("Unknown test PSP scenario.")
+    return outcome
+
+
 class MockPspAdapter:
     """Реализация `domain.psp_client.PspClient`. Ни один метод не выполняет
     сетевых вызовов — исход определяется исключительно переданным токеном."""
@@ -45,26 +48,17 @@ class MockPspAdapter:
     async def authorize(
         self, payment_method_token: str, amount: int
     ) -> PspAuthorizeOutcome:
-        try:
-            return _AUTHORIZE_OUTCOMES[payment_method_token]
-        except KeyError as exc:
-            raise UnknownPspScenarioTokenError(payment_method_token) from exc
+        return _scenario(_AUTHORIZE_OUTCOMES, payment_method_token)
 
     async def capture(
         self, payment_method_token: str, idempotency_key: str
     ) -> PspCaptureOutcome:
-        try:
-            return _CAPTURE_OUTCOMES[payment_method_token]
-        except KeyError as exc:
-            raise UnknownPspScenarioTokenError(payment_method_token) from exc
+        return _scenario(_CAPTURE_OUTCOMES, payment_method_token)
 
     async def lookup_capture(
         self, payment_method_token: str, idempotency_key: str
     ) -> PspCaptureLookupOutcome:
-        try:
-            return _CAPTURE_LOOKUP_OUTCOMES[payment_method_token]
-        except KeyError as exc:
-            raise UnknownPspScenarioTokenError(payment_method_token) from exc
+        return _scenario(_CAPTURE_LOOKUP_OUTCOMES, payment_method_token)
 
 
 # Статическая структурная проверка (мирор inventory's repository-implementation

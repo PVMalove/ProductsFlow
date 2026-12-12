@@ -2,7 +2,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    app_env: str = "dev"
+    app_env: str = ""
     saga_masstransit_publish: bool = True
     payment_database_url: str = ""
     # Базовый URL identity-service для `IdentityClient` (JWKS-верификация,
