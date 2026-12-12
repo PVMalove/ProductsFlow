@@ -615,6 +615,10 @@ services:
       target: http_api
     environment:
       APP_ENV: ${APP_ENV}
+      INVENTORY_MONGO_URL: ${INVENTORY_MONGO_URL:-}
+      INVENTORY_MONGO_DATABASE: ${INVENTORY_MONGO_DATABASE:-productsflow_inventory_read}
+      INVENTORY_PROJECTION_STRICT_FRESHNESS: ${INVENTORY_PROJECTION_STRICT_FRESHNESS:-false}
+      INVENTORY_PROJECTION_FRESHNESS_SECONDS: ${INVENTORY_PROJECTION_FRESHNESS_SECONDS:-10}
       INVENTORY_DATABASE_URL: ${INVENTORY_DATABASE_URL}
       INVENTORY_READ_DATABASE_URL: ${INVENTORY_READ_DATABASE_URL:-}
       INVENTORY_IDENTITY_BASE_URL: ${INVENTORY_IDENTITY_BASE_URL}
@@ -672,6 +676,60 @@ services:
         condition: service_completed_successfully
       rabbitmq:
         condition: service_healthy
+    networks:
+      - backend-network
+
+  inventory-kafka-outbox-worker:
+    profiles: [inventory-kafka]
+    restart: unless-stopped
+    stop_signal: SIGINT
+    build:
+      context: .
+      dockerfile: services/inventory-service/Dockerfile
+      target: kafka_outbox_worker
+    environment:
+      APP_ENV: ${APP_ENV}
+      INVENTORY_DATABASE_URL: ${INVENTORY_DATABASE_URL}
+      INVENTORY_KAFKA_BOOTSTRAP_SERVERS: ${INVENTORY_KAFKA_BOOTSTRAP_SERVERS:-}
+      INVENTORY_KAFKA_EVENTS_TOPIC: ${INVENTORY_KAFKA_EVENTS_TOPIC:-productsflow.inventory.events.v1}
+      INVENTORY_KAFKA_CA_FILE: ${INVENTORY_KAFKA_CA_FILE:-}
+      INVENTORY_KAFKA_ALLOW_PLAINTEXT: ${INVENTORY_KAFKA_ALLOW_PLAINTEXT:-false}
+      INVENTORY_OUTBOX_BATCH_SIZE: ${INVENTORY_OUTBOX_BATCH_SIZE:-50}
+      INVENTORY_OUTBOX_POLL_INTERVAL_SECONDS: ${INVENTORY_OUTBOX_POLL_INTERVAL_SECONDS:-1}
+      INVENTORY_OUTBOX_RECONNECT_DELAY_SECONDS: ${INVENTORY_OUTBOX_RECONNECT_DELAY_SECONDS:-5}
+      INVENTORY_OUTBOX_RETENTION__ENABLED: ${INVENTORY_OUTBOX_RETENTION__ENABLED:-true}
+      INVENTORY_OUTBOX_RETENTION__RETENTION_DAYS: ${INVENTORY_OUTBOX_RETENTION__RETENTION_DAYS:-7}
+      INVENTORY_OUTBOX_RETENTION__BATCH_SIZE: ${INVENTORY_OUTBOX_RETENTION__BATCH_SIZE:-1000}
+      INVENTORY_OUTBOX_RETENTION__MAX_BATCHES: ${INVENTORY_OUTBOX_RETENTION__MAX_BATCHES:-10}
+      INVENTORY_OUTBOX_RETENTION__INTERVAL_MINUTES: ${INVENTORY_OUTBOX_RETENTION__INTERVAL_MINUTES:-15}
+    volumes:
+      - ${INVENTORY_KAFKA_CA_DIR:-./secrets/inventory-kafka-ca}:/run/inventory-kafka-ca:ro
+    depends_on:
+      inventory-bootstrap:
+        condition: service_completed_successfully
+    networks:
+      - backend-network
+
+  inventory-read-model-worker:
+    profiles: [inventory-kafka]
+    restart: unless-stopped
+    stop_signal: SIGINT
+    build:
+      context: .
+      dockerfile: services/inventory-service/Dockerfile
+      target: read_model_worker
+    environment:
+      APP_ENV: ${APP_ENV}
+      INVENTORY_KAFKA_BOOTSTRAP_SERVERS: ${INVENTORY_KAFKA_BOOTSTRAP_SERVERS:-}
+      INVENTORY_KAFKA_EVENTS_TOPIC: ${INVENTORY_KAFKA_EVENTS_TOPIC:-productsflow.inventory.events.v1}
+      INVENTORY_KAFKA_READ_GROUP: ${INVENTORY_KAFKA_READ_GROUP:-inventory-read-model-projector}
+      INVENTORY_KAFKA_CA_FILE: ${INVENTORY_KAFKA_CA_FILE:-}
+      INVENTORY_KAFKA_ALLOW_PLAINTEXT: ${INVENTORY_KAFKA_ALLOW_PLAINTEXT:-false}
+      INVENTORY_MONGO_URL: ${INVENTORY_MONGO_URL:-}
+      INVENTORY_MONGO_DATABASE: ${INVENTORY_MONGO_DATABASE:-productsflow_inventory_read}
+      INVENTORY_OUTBOX_RECONNECT_DELAY_SECONDS: ${INVENTORY_OUTBOX_RECONNECT_DELAY_SECONDS:-5}
+    volumes:
+      - ${INVENTORY_KAFKA_CA_DIR:-./secrets/inventory-kafka-ca}:/run/inventory-kafka-ca:ro
     networks:
       - backend-network
 

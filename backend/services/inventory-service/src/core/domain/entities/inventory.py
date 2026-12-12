@@ -47,6 +47,8 @@ class Inventory(Entity[uuid.UUID]):
         зарезервированного — при `reserved=0` условие математически
         эквивалентно прежнему `< 0`."""
         new_quantity = self.quantity + delta
+        if new_quantity >= 2**31:
+            return Result[None].fail(InventoryErrors.quantity_overflow())
         if new_quantity < self.reserved:
             return Result[None].fail(InventoryErrors.negative_stock_adjustment())
 
@@ -56,6 +58,7 @@ class Inventory(Entity[uuid.UUID]):
                 product_id=self.id,
                 delta=delta,
                 quantity_after=self.quantity,
+                reserved_after=self.reserved,
             )
         )
         return Result[None].ok(None)

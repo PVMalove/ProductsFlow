@@ -1,0 +1,1 @@
+"""Inventory MongoDB read side."""

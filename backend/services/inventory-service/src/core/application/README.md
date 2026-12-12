@@ -19,3 +19,7 @@
 Из `backend/` выполните `make check pkg=inventory-service` и `make test pkg=inventory-service`.
 
 [README сервиса](../../../README.md)
+
+`inventory_projection.py` преобразует события в документы остатков и резервов.
+Здесь же проверяются идентификаторы, инварианты количества и версия проекции.
+Код сохраняет проекции через порт, который реализует MongoDB-адаптер.

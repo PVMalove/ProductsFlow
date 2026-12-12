@@ -55,6 +55,12 @@ CMD ["python", "-m", "hosts.saga_worker"]
 FROM runtime AS outbox_worker
 CMD ["python", "-m", "hosts.outbox_worker"]
 
+FROM runtime AS kafka_outbox_worker
+CMD ["python", "-m", "hosts.kafka_outbox_worker"]
+
+FROM runtime AS read_model_worker
+CMD ["python", "-m", "hosts.read_model_worker"]
+
 FROM runtime AS http_api
 EXPOSE 8000
 CMD ["uvicorn", "hosts.http_api.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]

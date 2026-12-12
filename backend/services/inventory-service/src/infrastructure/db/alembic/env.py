@@ -2,16 +2,11 @@ import asyncio
 from logging.config import fileConfig
 
 from alembic import context
-from persistence_postgres.outbox.leased import leased_outbox
-from persistence_postgres.outbox.models import Base
-from sqlalchemy import MetaData, pool
+from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
-# Импорт нужен только ради стороннего эффекта: `audit.py` тянет за собой
-# `models.py`, регистрируя InventoryModel/InventoryAuditLog на `Base.metadata`
-# для autogenerate — сам модуль дальше не используется.
-from infrastructure.db import audit as _audit  # noqa: F401
+from infrastructure.db.schema import migration_metadata
 from settings import settings
 
 # this is the Alembic Config object, which provides
@@ -24,15 +19,7 @@ config.set_main_option("sqlalchemy.url", settings.inventory_database_url)
 if config.config_file_name is not None:
     fileConfig(config.config_file_name, disable_existing_loggers=False)
 
-# add your model's MetaData object here
-# for 'autogenerate' support
-# Keep the Inventory-specific lease columns and indexes in autogenerate,
-# while writers still use the shared outbox model.
-target_metadata = MetaData(naming_convention=Base.metadata.naming_convention)
-for table in Base.metadata.tables.values():
-    if table.key != leased_outbox.key:
-        table.to_metadata(target_metadata)
-leased_outbox.to_metadata(target_metadata)
+target_metadata = migration_metadata()
 
 # other values from the config, defined by the needs of env.py,
 # can be acquired:

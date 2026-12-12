@@ -62,3 +62,29 @@ Inventory забирает пакеты с короткой арендой Postg
 `INVENTORY_OUTBOX_RETENTION__BATCH_SIZE`,
 `INVENTORY_OUTBOX_RETENTION__MAX_BATCHES` и
 `INVENTORY_OUTBOX_RETENTION__INTERVAL_MINUTES`.
+
+### Kafka и MongoDB
+
+Профиль `inventory-kafka` запускает отдельные воркеры доставки и чтения.
+Для подключения задайте `INVENTORY_KAFKA_BOOTSTRAP_SERVERS` и
+`INVENTORY_MONGO_URL`. По умолчанию воркеры используют топик
+`productsflow.inventory.events.v1`, группу `inventory-read-model-projector`
+и БД `productsflow_inventory_read`. Топик событий и его DLQ
+`productsflow.inventory.events.v1.dlq.v1` должны существовать на брокере.
+Для Kafka с частным центром сертификации укажите `INVENTORY_KAFKA_CA_FILE`.
+Открытый протокол для локального брокера включается через
+`INVENTORY_KAFKA_ALLOW_PLAINTEXT=true`.
+
+Аутентифицированный запрос `POST /api/v1/inventory/{product_id}/initialize`
+создаёт остаток или возвращает уже сохранённое количество при повторе.
+
+Проекции читаются через `GET /api/v1/inventory/{product_id}` и
+`GET /api/v1/inventory/reservations/{order_id}`. Карточка резерва требует
+аутентификации. Успешный ответ содержит версию и возраст проекции.
+`INVENTORY_PROJECTION_STRICT_FRESHNESS=true` включает отказ при превышении
+`INVENTORY_PROJECTION_FRESHNESS_SECONDS`, по умолчанию 10 секунд.
+
+Миграция ставит в очередь Kafka доступную историю и актуальные снимки из
+PostgreSQL. Поэтому начальная загрузка восстанавливает документы и после
+очистки старого outbox. Снимки остатков обновляются также при резервировании
+и освобождении товара.

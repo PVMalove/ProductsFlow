@@ -9,10 +9,7 @@ from core.domain.events.inventory_event_type import InventoryEventType
 
 @dataclass(frozen=True, kw_only=True)
 class InventoryAdjusted(DomainEvent):
-    """Аудитируемая корректировка остатка (ADR 0016, issue #367). Сегодня
-    без подписчиков — цена canon-parity с транзакционным outbox, окупится
-    с появлением order-service/reservation (см. Trade-offs архитектурного
-    брифа #367)."""
+    """Аудитируемая корректировка со снимком общего и зарезервированного остатка."""
 
     aggregate_type: str = InventoryEventType.STOCK_ADJUSTED.aggregate_type
     event_type: str = InventoryEventType.STOCK_ADJUSTED.wire_name
@@ -20,6 +17,7 @@ class InventoryAdjusted(DomainEvent):
     product_id: uuid.UUID
     delta: int
     quantity_after: int
+    reserved_after: int
 
     def aggregate_id(self) -> uuid.UUID:
         return self.product_id
@@ -29,4 +27,5 @@ class InventoryAdjusted(DomainEvent):
             "product_id": str(self.product_id),
             "delta": self.delta,
             "quantity_after": self.quantity_after,
+            "reserved_after": self.reserved_after,
         }

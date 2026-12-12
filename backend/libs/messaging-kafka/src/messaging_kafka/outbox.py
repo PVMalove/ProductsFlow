@@ -8,6 +8,7 @@ from uuid import NAMESPACE_URL, uuid5
 
 from aiokafka import AIOKafkaProducer
 from aiokafka.errors import KafkaError
+from kernel_platform.outbox.records import OutboxRecord
 from observability_core.trace_context import (
     extract_trace_context,
     inject_trace_context,
@@ -16,7 +17,7 @@ from opentelemetry import trace
 from opentelemetry.trace import SpanKind
 from persistence_postgres.outbox.models import OutboxMessage
 
-from messaging_kafka.codec import KafkaEnvelope, encode
+from messaging_kafka.codec import KafkaEnvelope, deterministic_outbox_event_id, encode
 
 ORDER_EVENTS_TOPIC = "productsflow.order.events.v1"
 ORDER_COMPLETED = "order.completed.v1"
@@ -94,3 +95,48 @@ class OrderKafkaDelivery:
                     )
             except KafkaError:
                 raise ConnectionError("Order Kafka publication failed") from None
+
+
+class KafkaOutboxTransport:
+    """Publish a row with the ProductsFlow Kafka headers and stable outbox ID."""
+
+    def __init__(self, producer: AIOKafkaProducer, topic: str) -> None:
+        self._producer = producer
+        self._topic = topic
+
+    async def publish(self, record: OutboxRecord) -> bool:
+        partition_key = str(record.aggregate_id)
+        with _TRACER.start_as_current_span(
+            "publish_outbox_event",
+            context=extract_trace_context(record.trace_context),
+            kind=SpanKind.PRODUCER,
+            attributes={
+                "messaging.system": "kafka",
+                "messaging.destination.name": self._topic,
+            },
+        ):
+            payload = dict(record.payload)
+            payload.setdefault("outbox_id", record.id)
+            wire = encode(
+                KafkaEnvelope(
+                    deterministic_outbox_event_id(
+                        record.id, record.aggregate_id, record.event_type
+                    ),
+                    record.event_type,
+                    partition_key,
+                    json.dumps(payload, allow_nan=False),
+                    record.occurred_at,
+                ),
+                trace_headers=inject_trace_context(),
+            )
+            try:
+                await self._producer.send_and_wait(
+                    self._topic,
+                    wire.value,
+                    key=wire.key,
+                    timestamp_ms=wire.timestamp_ms,
+                    headers=list(wire.headers),
+                )
+            except KafkaError:
+                return False
+        return True

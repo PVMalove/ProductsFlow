@@ -7,6 +7,22 @@ from kernel_domain.errors import Error
 
 class InventoryErrors:
     @staticmethod
+    def invalid_product_id() -> Error:
+        return Error.validation(
+            "invalid_product_id",
+            "Идентификатор товара не может быть пустым",
+            invalid_field="product_id",
+        )
+
+    @staticmethod
+    def quantity_overflow() -> Error:
+        return Error.validation(
+            "quantity_overflow",
+            "Итоговый остаток превышает допустимый предел",
+            invalid_field="delta",
+        )
+
+    @staticmethod
     def negative_stock_adjustment() -> Error:
         """Нарушение зависит от текущего состояния агрегата (остаток после
         применения `delta` ушёл бы в минус), не от формы входа — тот же
