@@ -5,10 +5,10 @@ import json
 import logging
 from contextlib import asynccontextmanager
 
-from aiokafka import AIOKafkaConsumer, AIOKafkaProducer, TopicPartition
+from aiokafka import AIOKafkaProducer
 from aiokafka.errors import KafkaError
-from aiokafka.structs import ConsumerRecord
 from messaging_kafka.codec import dead_letter_topic, encode_dead_letter, try_decode
+from messaging_kafka.consumer import KafkaRecord, consume_cooperatively
 from messaging_kafka.outbox import kafka_broker, open_producer
 from observability_core.tracing import configure_tracing
 from pymongo.errors import PyMongoError
@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 
 async def _process(
-    message: ConsumerRecord,
+    message: KafkaRecord,
     producer: AIOKafkaProducer,
     store: InventoryProjectionStore,
 ) -> None:
@@ -85,26 +85,20 @@ async def main(options: Settings = settings) -> None:
         if store is None:
             raise ValueError("Inventory projector requires INVENTORY_MONGO_URL")
         while True:
-            consumer = AIOKafkaConsumer(
-                options.inventory_kafka_events_topic,
-                **broker,
-                group_id=options.inventory_kafka_read_group,
-                enable_auto_commit=False,
-                isolation_level="read_committed",
-                auto_offset_reset="earliest",
-            )
             try:
                 await store.ensure_indexes()
-                async with consumer, open_producer(broker) as producer:
-                    async for message in consumer:
-                        await _process(message, producer, store)
-                        await consumer.commit(
-                            {
-                                TopicPartition(
-                                    message.topic, message.partition
-                                ): message.offset + 1
-                            }
-                        )
+                async with open_producer(broker) as producer:
+
+                    async def process(record: KafkaRecord) -> None:
+                        await _process(record, producer, store)
+
+                    await consume_cooperatively(
+                        broker,
+                        topic=options.inventory_kafka_events_topic,
+                        group_id=options.inventory_kafka_read_group,
+                        ca_file=options.inventory_kafka_ca_file,
+                        process=process,
+                    )
             except KafkaError, PyMongoError, ConnectionError, TimeoutError:
                 logger.exception(
                     "Inventory read-model consumer restarting from committed offsets"
