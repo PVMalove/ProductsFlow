@@ -5,9 +5,8 @@ import json
 import logging
 from uuid import UUID
 
-from aiokafka import AIOKafkaConsumer, AIOKafkaProducer, TopicPartition
+from aiokafka import AIOKafkaProducer
 from aiokafka.errors import KafkaError
-from aiokafka.structs import ConsumerRecord
 from messaging_kafka.codec import (
     KafkaEnvelope,
     dead_letter_topic,
@@ -15,6 +14,7 @@ from messaging_kafka.codec import (
     encode_dead_letter,
     try_decode,
 )
+from messaging_kafka.consumer import KafkaRecord, consume_cooperatively
 from messaging_kafka.outbox import kafka_broker, open_producer
 from order_contracts.saga import (
     AUTHORIZATION_TIMED_OUT_EVENT_TYPE,
@@ -114,7 +114,7 @@ def parse_reply(
 
 
 async def process_reply(
-    record: ConsumerRecord,
+    record: KafkaRecord,
     producer: AIOKafkaProducer,
     sessions: async_sessionmaker[AsyncSession],
     payment_method_token: str,
@@ -161,27 +161,21 @@ async def consume_kafka_replies(
         allow_plaintext=options.order_kafka_allow_plaintext,
     )
     while True:
-        consumer = AIOKafkaConsumer(
-            options.order_kafka_saga_replies_topic,
-            **broker,
-            group_id=options.order_kafka_saga_replies_group,
-            enable_auto_commit=False,
-            isolation_level="read_committed",
-            auto_offset_reset="earliest",
-        )
         try:
-            async with consumer, open_producer(broker) as producer:
-                async for record in consumer:
+            async with open_producer(broker) as producer:
+
+                async def process(record: KafkaRecord) -> None:
                     await process_reply(
                         record, producer, sessions, options.order_payment_method_token
                     )
-                    await consumer.commit(
-                        {
-                            TopicPartition(
-                                record.topic, record.partition
-                            ): record.offset + 1,
-                        }
-                    )
+
+                await consume_cooperatively(
+                    broker,
+                    topic=options.order_kafka_saga_replies_topic,
+                    group_id=options.order_kafka_saga_replies_group,
+                    ca_file=options.order_kafka_ca_file,
+                    process=process,
+                )
         except KafkaError, ConnectionError, SQLAlchemyError, TimeoutError:
             logger.exception("Order Kafka replies restarting from committed offsets")
             await asyncio.sleep(options.order_outbox_poll_interval_seconds)

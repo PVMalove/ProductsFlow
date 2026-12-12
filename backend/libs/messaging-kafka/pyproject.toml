@@ -6,6 +6,7 @@ requires-python = ">=3.14"
 dependencies = [
     "kernel-platform",
     "aiokafka>=0.13.0",
+    "confluent-kafka>=2.13.0,<3",
     "observability-core",
     "opentelemetry-api>=1.24.0",
     "persistence-postgres",
