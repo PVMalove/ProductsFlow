@@ -1,8 +1,10 @@
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import FastAPI
+from fastapi.responses import PlainTextResponse
 from kernel_platform.http.exception_handlers import register_error_handlers
 from observability.db_metrics import instrument_sqlalchemy_sessionmaker
 from observability.formatters import configure_logging
@@ -19,6 +21,9 @@ from prometheus_client import (
     PlatformCollector,
     ProcessCollector,
 )
+from pymongo.errors import PyMongoError
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 
 from core.application.errors import ApplicationError
 from core.container import Container, build_container, resolve, resources
@@ -66,6 +71,25 @@ def create_app(container: Container | None = None) -> FastAPI:
             yield
 
     app = FastAPI(title="inventory-service", lifespan=lifespan)
+
+    @app.get("/health/live", response_class=PlainTextResponse)
+    async def liveness() -> PlainTextResponse:
+        return PlainTextResponse("Healthy")
+
+    @app.get("/health/ready", response_class=PlainTextResponse)
+    async def readiness() -> PlainTextResponse:
+        try:
+            async with asyncio.timeout(5):
+                engine = await resolve(graph.engine)
+                async with engine.connect() as connection:
+                    await connection.execute(text("SELECT 1"))
+                reader = await resolve(graph.projection_reader)
+                if reader is not None:
+                    await reader.ping()
+        except SQLAlchemyError, PyMongoError, OSError, TimeoutError:
+            return PlainTextResponse("Unhealthy", status_code=503)
+        return PlainTextResponse("Healthy")
+
     auth, admin = build_auth()
     v1 = inventory.build_router(admin, auth)
     v2, schema = inventory_v2.build_router(admin)

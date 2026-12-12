@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+from contextlib import asynccontextmanager
 
 from aiokafka import AIOKafkaConsumer, AIOKafkaProducer, TopicPartition
 from aiokafka.errors import KafkaError
@@ -10,16 +11,14 @@ from aiokafka.structs import ConsumerRecord
 from messaging_kafka.codec import dead_letter_topic, encode_dead_letter, try_decode
 from messaging_kafka.outbox import kafka_broker, open_producer
 from observability_core.tracing import configure_tracing
-from pymongo import AsyncMongoClient
 from pymongo.errors import PyMongoError
 
 from core.application.inventory_projection import (
-    Document,
     InvalidProjection,
     InventoryProjectionStore,
     project_inventory,
 )
-from infrastructure.mongo.read_model import MongoInventoryReadModel
+from infrastructure.mongo.read_model import open_read_model
 from settings import Settings, settings
 
 logger = logging.getLogger(__name__)
@@ -76,16 +75,22 @@ async def main(options: Settings = settings) -> None:
         allow_plaintext=options.inventory_kafka_allow_plaintext,
     )
     configure_tracing("inventory-read-model-worker")
-    async with AsyncMongoClient[Document](
-        options.inventory_mongo_url, timeoutMS=5000
-    ) as client:
-        store = MongoInventoryReadModel(client[options.inventory_mongo_database])
+    async with asynccontextmanager(open_read_model)(
+        options.inventory_mongo_url,
+        options.inventory_mongo_database,
+        options.inventory_mongo_write_concern,
+        options.inventory_mongo_read_preference,
+        options.inventory_mongo_max_staleness_seconds,
+    ) as store:
+        if store is None:
+            raise ValueError("Inventory projector requires INVENTORY_MONGO_URL")
         while True:
             consumer = AIOKafkaConsumer(
                 options.inventory_kafka_events_topic,
                 **broker,
                 group_id=options.inventory_kafka_read_group,
                 enable_auto_commit=False,
+                isolation_level="read_committed",
                 auto_offset_reset="earliest",
             )
             try:

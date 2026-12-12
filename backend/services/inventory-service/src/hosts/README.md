@@ -35,3 +35,6 @@ REST открывает PostgreSQL, настроенную реплику и к�
 после подтверждения Kafka. `read_model_worker` сохраняет документ MongoDB или
 отправляет невалидное сообщение в DLQ, затем фиксирует offset. Сбой MongoDB
 или DLQ оставляет offset на прежнем месте.
+
+HTTP API отвечает на `/health/live` без обращения к БД. Зонд
+`/health/ready` проверяет PostgreSQL и MongoDB, если последняя настроена.

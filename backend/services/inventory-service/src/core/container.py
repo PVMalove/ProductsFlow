@@ -133,7 +133,12 @@ class Container(containers.DeclarativeContainer):
     )
     identity = providers.Resource(IdentityClient, identity_http)
     projection_reader = providers.Resource(
-        open_read_model, config.inventory_mongo_url, config.inventory_mongo_database
+        open_read_model,
+        config.inventory_mongo_url,
+        config.inventory_mongo_database,
+        config.inventory_mongo_write_concern,
+        config.inventory_mongo_read_preference,
+        config.inventory_mongo_max_staleness_seconds,
     )
     rabbitmq = providers.Resource(_rabbitmq, config.inventory_amqp_url)
     outbox_listener = providers.Resource(
