@@ -17,3 +17,8 @@ Web использует защищённую cookie-сессию, провер�
 Из `backend/` выполните `make check pkg=storefront-service` и `make test pkg=storefront-service`.
 
 [README сервиса](../../README.md)
+
+`GET /health/live` проверяет доступность HTTP-процесса. `GET /health/ready`
+показывает доступность Redis для Web-сессий и наличие настроенного
+канала iOS. Если Redis недоступен, зонд возвращает HTTP `200` и статус
+`degraded`, чтобы iOS продолжал обслуживать запросы.

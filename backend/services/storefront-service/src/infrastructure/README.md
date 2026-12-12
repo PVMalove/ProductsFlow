@@ -19,3 +19,6 @@ Web-сессии хранятся в Redis. Собственной БД това
 Из `backend/` выполните `make check pkg=storefront-service` и `make test pkg=storefront-service`.
 
 [README сервиса](../../README.md)
+
+Проверка готовности Web-сессий отправляет Redis `PING` через рабочий пул.
+Проба ограничена тремя секундами.

@@ -2,14 +2,17 @@ import asyncio
 import base64
 import hashlib
 from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock, Mock
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 import httpx
 import jwt
+import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from jwt.algorithms import RSAAlgorithm
 from redis.asyncio import Redis
+from redis.exceptions import ConnectionError as RedisConnectionError
 from testcontainers.core.container import DockerContainer
 from testcontainers.core.wait_strategies import LogMessageWaitStrategy
 
@@ -145,6 +148,9 @@ async def test_web_login_uses_pkce_and_checkout_requires_live_csrf_session() -> 
             app.state.web_orders = Orders()
             auth_url = "/api/web/v1/auth/"
             try:
+                probe = await browser.get("/health/ready")
+                assert probe.status_code == 200
+                assert probe.json()["web_sessions"] == "ready"
                 guest = await browser.get(auth_url + "session")
                 assert guest.json() == {"authenticated": False, "csrf_token": None}
                 invalid = await browser.get(
@@ -224,3 +230,38 @@ async def test_web_login_uses_pkce_and_checkout_requires_live_csrf_session() -> 
             finally:
                 del app.state.web_sessions
                 del app.state.web_orders
+
+
+async def test_readiness_keeps_ios_available_during_redis_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    redis = Mock(spec=Redis)
+    redis.ping = AsyncMock(side_effect=RedisConnectionError("test Redis unavailable"))
+    async with (
+        httpx.AsyncClient() as oauth,
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="https://storefront.test"
+        ) as client,
+    ):
+        sessions = WebSessions(
+            oauth,
+            EncryptedSessions(redis, bytes(range(32))),
+            issuer="https://keycloak.test/realms/productsflow",
+            jwks_url="https://keycloak.test/realms/productsflow/certs",
+            public_origin="https://storefront.test",
+            web_secret="test-client-secret",
+        )
+        monkeypatch.setattr(app.state, "web_sessions", sessions, raising=False)
+        monkeypatch.setattr(app.state, "profile", object(), raising=False)
+        live = await client.get("/health/live")
+        assert live.json() == {"status": "ok"}
+        redis.ping.assert_not_awaited()
+
+        ready = await client.get("/health/ready")
+        assert ready.status_code == 200
+        assert ready.json() == {
+            "status": "degraded",
+            "web_sessions": "unavailable",
+            "ios_bearer": "ready",
+        }
+        redis.ping.assert_awaited_once()

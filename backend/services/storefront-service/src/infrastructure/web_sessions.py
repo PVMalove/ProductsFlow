@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -171,6 +172,13 @@ class WebSessions:
             authorized_party=_WEB_CLIENT,
             scope="bff-access",
         )
+
+    async def is_ready(self) -> bool:
+        try:
+            async with asyncio.timeout(3):
+                return bool(await self._store.redis.ping())
+        except RedisError, OSError, TimeoutError:
+            return False
 
     async def login(self, return_to: str) -> tuple[str, str]:
         state = secrets.token_urlsafe(32)
