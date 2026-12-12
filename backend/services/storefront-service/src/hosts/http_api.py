@@ -368,6 +368,18 @@ async def live() -> dict[str, str]:
     return {"status": "ok"}
 
 
+@app.get("/health/ready", include_in_schema=False)
+async def ready(request: Request) -> dict[str, str]:
+    sessions: WebSessions | None = getattr(request.app.state, "web_sessions", None)
+    web_ready = sessions is not None and await sessions.is_ready()
+    ios_ready = getattr(request.app.state, "profile", None) is not None
+    return {
+        "status": "ok" if web_ready else "degraded",
+        "web_sessions": "ready" if web_ready else "unavailable",
+        "ios_bearer": "ready" if ios_ready else "unavailable",
+    }
+
+
 @app.exception_handler(OrderFailure)
 async def order_error(_request: Request, error: OrderFailure) -> JSONResponse:
     headers = {"Cache-Control": "no-store"}
