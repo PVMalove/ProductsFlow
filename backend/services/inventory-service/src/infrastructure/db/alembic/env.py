@@ -6,7 +6,7 @@ from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
-from infrastructure.db.schema import migration_metadata
+from infrastructure.db.schema import include_migration_name, migration_metadata
 from settings import settings
 
 # this is the Alembic Config object, which provides
@@ -43,6 +43,7 @@ def run_migrations_offline() -> None:
     context.configure(
         url=url,
         target_metadata=target_metadata,
+        include_name=include_migration_name,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
     )
@@ -52,7 +53,11 @@ def run_migrations_offline() -> None:
 
 
 def do_run_migrations(connection: Connection) -> None:
-    context.configure(connection=connection, target_metadata=target_metadata)
+    context.configure(
+        connection=connection,
+        target_metadata=target_metadata,
+        include_name=include_migration_name,
+    )
 
     with context.begin_transaction():
         context.run_migrations()

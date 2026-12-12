@@ -28,7 +28,7 @@ from infrastructure.db.entity_configurations import models as _models
 from infrastructure.db.inventory_repository import InventoryRepository
 from infrastructure.db.kafka_outbox import kafka_outbox
 from infrastructure.db.reservation_repository import ReservationRepository
-from infrastructure.db.schema import migration_metadata
+from infrastructure.db.schema import include_migration_name, migration_metadata
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -54,6 +54,9 @@ _KAFKA_REVISION = run_path(
 _VERSIONS_REVISION = run_path(
     str(_VERSIONS_DIR / "303f12d47eb7_projection_versions.py")
 )
+_PARTITION_REVISION = run_path(
+    str(_VERSIONS_DIR / "0c8e791665e4_hash_partition_stock.py")
+)
 _TABLES = (
     "inventory",
     "inventory_audit_log",
@@ -71,7 +74,9 @@ def _run(revision: dict[str, Any], connection: Connection, action: str) -> None:
 
 
 def _diff_against_orm_metadata(connection: Connection) -> list[Any]:
-    migration_context = MigrationContext.configure(connection)
+    migration_context = MigrationContext.configure(
+        connection, opts={"include_name": include_migration_name}
+    )
     return compare_metadata(migration_context, migration_metadata())
 
 
@@ -248,9 +253,66 @@ async def test_alembic_upgrade_to_head_matches_orm_metadata_and_downgrade_revert
             assert new_id is not None
             assert stock_version is not None and stock_version > new_id
             assert reservation_version is not None and reservation_version > new_id
+            await connection.run_sync(
+                lambda conn: _run(_PARTITION_REVISION, conn, "upgrade")
+            )
+            assert (
+                await connection.scalar(
+                    text("SELECT pg_get_partkeydef('inventory'::regclass)")
+                )
+                == "HASH (product_id)"
+            )
+            assert (
+                await connection.scalars(
+                    text(
+                        "SELECT relid::text FROM pg_partition_tree('inventory') "
+                        "WHERE isleaf ORDER BY relid::text"
+                    )
+                )
+            ).all() == [f"inventory_p{remainder}" for remainder in range(8)]
+            stock_row = select(
+                _models.InventoryModel.quantity,
+                _models.InventoryModel.reserved,
+                _models.InventoryModel.version,
+            )
+            assert (
+                await connection.execute(
+                    stock_row.where(_models.InventoryModel.product_id == existing)
+                )
+            ).one() == (7, 2, stock_version)
+
+            inserted_after_upgrade = uuid.uuid4()
+            async with AsyncSession(
+                bind=connection, join_transaction_mode="create_savepoint"
+            ) as session:
+                repo = InventoryRepository(session)
+                assert await repo.create_zero(inserted_after_upgrade)
+                assert not await repo.create_zero(inserted_after_upgrade)
+                await session.commit()
             diffs = await connection.run_sync(_diff_against_orm_metadata)
             assert diffs == []
 
+            await connection.run_sync(
+                lambda conn: _run(_PARTITION_REVISION, conn, "downgrade")
+            )
+            assert (
+                await connection.scalar(
+                    text("SELECT pg_get_partkeydef('inventory'::regclass)")
+                )
+                is None
+            )
+            assert (
+                await connection.execute(
+                    stock_row.where(_models.InventoryModel.product_id == existing)
+                )
+            ).one() == (7, 2, stock_version)
+            assert (
+                await connection.execute(
+                    stock_row.where(
+                        _models.InventoryModel.product_id == inserted_after_upgrade
+                    )
+                )
+            ).one() == (0, 0, 1)
             await connection.run_sync(
                 lambda conn: _run(_VERSIONS_REVISION, conn, "downgrade")
             )

@@ -22,6 +22,11 @@ make architecture-check
 uv run pytest tests/e2e/test_checkout_saga.py
 ```
 
+### Хранение остатков в PostgreSQL
+
+Остатки распределены по восьми хеш-партициям по `product_id`.
+Порядок обновления и отката описан в [README слоя PostgreSQL](src/infrastructure/db/README.md).
+
 ### Проекция доступности Catalog
 
 Создание остатка, корректировка, резерв и освобождение записывают
