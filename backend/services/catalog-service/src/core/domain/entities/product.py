@@ -1,5 +1,7 @@
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, datetime
+from math import isfinite
 from typing import TypedDict
 
 from kernel_domain.entity import Entity
@@ -12,6 +14,9 @@ from core.domain.events.product_domain_event import (
     ProductCreated,
     ProductDeactivated,
     ProductDeleted,
+    ProductEvent,
+    ProductImported,
+    ProductSnapshotEvent,
     ProductUpdated,
 )
 from core.domain.value_objects.product_id import ProductId
@@ -42,7 +47,7 @@ def _validate(*, name: str, category: str, price: float) -> Error | None:
         errors.append(
             CatalogErrors.invalid_category(CATEGORY_MIN_LENGTH, CATEGORY_MAX_LENGTH)
         )
-    if price < 0:
+    if not isfinite(price) or price < 0:
         errors.append(CatalogErrors.invalid_price())
     if not errors:
         return None
@@ -68,7 +73,7 @@ class Product(Entity[ProductId]):
         created_at: datetime | None = None,
     ) -> None:
         super().__init__(id)
-        if price < 0:
+        if not isfinite(price) or price < 0:
             raise ValueError("product price must be non-negative")
         self.name = name
         self.description = description
@@ -76,6 +81,7 @@ class Product(Entity[ProductId]):
         self.category = category
         self.user_id = user_id
         self.is_active = is_active
+        self.is_deleted = False
         self.search_revision = search_revision
         self.created_at = (
             created_at
@@ -140,6 +146,98 @@ class Product(Entity[ProductId]):
             created_at=created_at,
         )
 
+    @classmethod
+    def from_history(cls, history: Sequence[ProductEvent]) -> "Product":
+        if not history or not isinstance(history[0], (ProductCreated, ProductImported)):
+            raise ValueError("Product history must begin with creation or import")
+        initial = history[0]
+        if isinstance(initial, ProductCreated) and (
+            initial.search_revision != 1 or not initial.is_active
+        ):
+            raise ValueError("A new product must be active at revision 1")
+
+        versioned_ids: set[uuid.UUID] = set()
+        snapshot: ProductSnapshotEvent = initial
+        for index, event in enumerate(history, start=1):
+            if (
+                not event.id.int
+                or event.id in versioned_ids
+                or not event.product_id.value.int
+                or event.occurred_on_utc.year == 1
+            ):
+                raise ValueError("Invalid or duplicate Product event identity")
+            versioned_ids.add(event.id)
+            if isinstance(event, ProductSnapshotEvent):
+                cls._validate_snapshot(event)
+            if index == 1:
+                continue
+            if not isinstance(
+                event,
+                (ProductUpdated, ProductActivated, ProductDeactivated, ProductDeleted),
+            ):
+                raise ValueError("Unsupported Product event in history")
+            if (
+                event.product_id != snapshot.product_id
+                or event.user_id != snapshot.user_id
+                or event.search_revision != snapshot.search_revision + 1
+                or event.search_revision > 2**31 - 1
+            ):
+                raise ValueError("Product event identity or revision is inconsistent")
+            if isinstance(event, ProductDeleted):
+                if index != len(history):
+                    raise ValueError("A deleted product cannot have later events")
+                continue
+            cls._validate_transition(snapshot, event)
+            snapshot = event
+
+        product = cls.reconstitute(
+            snapshot.product_id,
+            name=snapshot.name,
+            description=snapshot.description,
+            price=snapshot.price,
+            category=snapshot.category,
+            user_id=snapshot.user_id,
+            is_active=snapshot.is_active,
+            search_revision=snapshot.search_revision,
+            created_at=snapshot.created_at,
+        )
+        last = history[-1]
+        if isinstance(last, ProductDeleted):
+            product.is_deleted = True
+            product.is_active = False
+            product.search_revision = last.search_revision
+        return product
+
+    @staticmethod
+    def _validate_snapshot(snapshot: ProductSnapshotEvent) -> None:
+        if (
+            not snapshot.user_id.int
+            or not 1 <= snapshot.search_revision <= 2**31 - 1
+            or snapshot.created_at.year == 1
+            or _validate(
+                name=snapshot.name, category=snapshot.category, price=snapshot.price
+            )
+        ):
+            raise ValueError("Product snapshot violates domain invariants")
+
+    @staticmethod
+    def _validate_transition(
+        previous: ProductSnapshotEvent, event: ProductSnapshotEvent
+    ) -> None:
+        if previous.created_at != event.created_at:
+            raise ValueError("Product creation timestamp cannot change")
+        if isinstance(event, ProductUpdated):
+            if previous.is_active != event.is_active:
+                raise ValueError("A product update cannot change activity")
+            return
+        if (
+            previous.is_active == event.is_active
+            or event.is_active != isinstance(event, ProductActivated)
+            or (previous.name, previous.category, previous.description, previous.price)
+            != (event.name, event.category, event.description, event.price)
+        ):
+            raise ValueError("Product activity event has an invalid transition")
+
     def update(
         self,
         *,
@@ -195,6 +293,8 @@ class Product(Entity[ProductId]):
         из БД, CONTEXT.md «Удаление»), но само событие всё равно должно уйти
         в Outbox — репозиторий вызывает это перед `session.delete()`."""
         self._advance_search_revision()
+        self.is_deleted = True
+        self.is_active = False
         self.add_domain_event(
             ProductDeleted(
                 product_id=self.id,

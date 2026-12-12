@@ -1,9 +1,12 @@
 import uuid
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import UTC, datetime
 
 from kernel_domain.result import Result
-from persistence_postgres.outbox.drain import drain_events_to_outbox
+from kernel_platform.event_sourcing import EventStreamId
+from observability_core.trace_context import serialize_trace_context
+from persistence_postgres.event_store import PostgresEventStore
+from persistence_postgres.outbox.models import OutboxMessage
 from sqlalchemy import Select, delete, func, select, tuple_
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,6 +19,7 @@ from core.application.ports import (
 )
 from core.application.queries.batch_checkout_quotes import CheckoutQuoteSnapshot
 from core.domain.entities.product import Product
+from core.domain.events.product_domain_event import ProductImported
 from core.domain.product_image import ProductImage
 from core.domain.repositories import (
     CatalogListCursor,
@@ -33,6 +37,11 @@ from infrastructure.db.entity_configurations.models import (
     ProductModel,
 )
 from infrastructure.db.owner_read_model import OwnerReadModelRow
+from infrastructure.db.product_event_codec import (
+    AGGREGATE_TYPE,
+    encode_product_event,
+    restore_product,
+)
 
 # Алиас, а не `list[ProductModel]` напрямую в аннотациях адаптера:
 # метод `list` (AC issue #148) одноимённый с builtin'ом внутри той же
@@ -112,6 +121,9 @@ class ProductRepository:
             return result
 
         product = result.value
+        persisted = await self._persist_events(product, 0)
+        if persisted.is_err:
+            return Result[Product].fail(persisted.error)
         self.session.add(
             ProductModel(
                 id=product.id.value,
@@ -125,7 +137,6 @@ class ProductRepository:
                 created_at=product.created_at,
             )
         )
-        await drain_events_to_outbox(self.session, product)
         return result
 
     async def get_checkout_snapshots(
@@ -159,7 +170,7 @@ class ProductRepository:
         loaded = await self._load_for_update(product_id)
         if loaded is None:
             return None
-        row, product = loaded
+        row, product, version = loaded
 
         result = product.update(
             name=name, description=description, price=price, category=category
@@ -167,12 +178,15 @@ class ProductRepository:
         if result.is_err:
             return Result[Product].fail(result.error)
 
+        persisted = await self._persist_events(product, version)
+        if persisted.is_err:
+            return Result[Product].fail(persisted.error)
+
         row.name = product.name
         row.description = product.description
         row.price = product.price
         row.category = product.category
         row.search_revision = product.search_revision
-        await drain_events_to_outbox(self.session, product)
         return Result[Product].ok(product)
 
     async def activate(self, product_id: ProductId) -> Result[Product] | None:
@@ -185,10 +199,14 @@ class ProductRepository:
         loaded = await self._load_for_update(product_id)
         if loaded is None:
             return None
-        row, product = loaded
+        row, product, version = loaded
 
         product.mark_deleted()
-        await drain_events_to_outbox(self.session, product)
+        persisted = await self._persist_events(product, version)
+        if persisted.is_err:
+            # The command port returns only found/not found. A locked stream
+            # can fail to append only when persistent data is inconsistent.
+            raise RuntimeError(persisted.error.code)
         await self.session.delete(row)
         return product
 
@@ -387,20 +405,23 @@ class ProductRepository:
         loaded = await self._load_for_update(product_id)
         if loaded is None:
             return None
-        row, product = loaded
+        row, product, version = loaded
 
         result = product.activate() if activate else product.deactivate()
         if result.is_err:
             return Result[Product].fail(result.error)
 
+        persisted = await self._persist_events(product, version)
+        if persisted.is_err:
+            return Result[Product].fail(persisted.error)
+
         row.is_active = product.is_active
         row.search_revision = product.search_revision
-        await drain_events_to_outbox(self.session, product)
         return Result[Product].ok(product)
 
     async def _load_for_update(
         self, product_id: ProductId
-    ) -> tuple[ProductModel, Product] | None:
+    ) -> tuple[ProductModel, Product, int] | None:
         row = await self.session.scalar(
             select(ProductModel)
             .where(ProductModel.id == product_id.value)
@@ -408,7 +429,58 @@ class ProductRepository:
         )
         if row is None:
             return None
-        return row, _to_domain(row)
+        store = PostgresEventStore(await self.session.connection())
+        stream_id = EventStreamId(AGGREGATE_TYPE, product_id.value)
+        stream = await store.read(stream_id, for_update=True)
+        if stream is not None:
+            product = restore_product(stream)
+            if product.is_deleted or product.search_revision != row.search_revision:
+                raise RuntimeError("Product projection and event stream diverged")
+            return row, product, stream.version
+
+        # Import products provisioned through legacy clients or fixtures.
+        baseline = ProductImported(
+            product_id=product_id,
+            user_id=row.user_id,
+            name=row.name,
+            description=row.description,
+            category=row.category,
+            price=row.price,
+            is_active=row.is_active,
+            search_revision=row.search_revision,
+            created_at=row.created_at,
+            occurred_on_utc=row.created_at.replace(tzinfo=UTC),
+        )
+        imported = await store.append(stream_id, 0, (encode_product_event(baseline),))
+        if imported.is_err:
+            raise RuntimeError(imported.error.code)
+        return row, Product.from_history((baseline,)), imported.value
+
+    async def _persist_events(self, product: Product, version: int) -> Result[int]:
+        events = product.pull_events()
+        trace_context = serialize_trace_context()
+        store = PostgresEventStore(await self.session.connection())
+        result = await store.append(
+            EventStreamId(AGGREGATE_TYPE, product.id.value),
+            version,
+            tuple(
+                encode_product_event(event, trace_context=trace_context)
+                for event in events
+            ),
+        )
+        if result.is_ok:
+            self.session.add_all(
+                OutboxMessage(
+                    aggregate_type=event.aggregate_type,
+                    aggregate_id=event.aggregate_id(),
+                    event_type=event.event_type,
+                    payload=event.to_payload(),
+                    occurred_at=event.occurred_on_utc,
+                    trace_context=trace_context,
+                )
+                for event in events
+            )
+        return result
 
     async def _overfetch(
         self, stmt: Select[tuple[ProductModel]], limit: int

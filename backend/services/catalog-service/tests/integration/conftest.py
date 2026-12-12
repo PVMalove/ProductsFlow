@@ -5,6 +5,7 @@ import httpx
 import pytest
 import pytest_asyncio
 from dependency_injector import providers
+from persistence_postgres.event_store import event_store_metadata
 from persistence_postgres.outbox.models import Base
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
@@ -32,10 +33,12 @@ async def _schema(db_engine: AsyncEngine) -> AsyncIterator[None]:
     test_outbox_publisher.py::_outbox_table)."""
     async with db_engine.begin() as connection:
         await connection.run_sync(Base.metadata.create_all)
+        await connection.run_sync(event_store_metadata.create_all)
     try:
         yield
     finally:
         async with db_engine.begin() as connection:
+            await connection.run_sync(event_store_metadata.drop_all)
             await connection.run_sync(Base.metadata.drop_all)
 
 

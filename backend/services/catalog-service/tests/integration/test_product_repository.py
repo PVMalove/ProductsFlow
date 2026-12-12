@@ -2,6 +2,8 @@ import uuid
 from datetime import datetime
 
 import pytest
+from kernel_platform.event_sourcing import EventStreamId
+from persistence_postgres.event_store import PostgresEventStore
 from persistence_postgres.outbox.models import OutboxMessage
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,6 +14,7 @@ from core.domain.value_objects.product_id import ProductId
 from infrastructure.db.audit import ProductAuditLog
 from infrastructure.db.entity_configurations.models import ProductModel
 from infrastructure.db.owner_read_model import upsert_owner_read_model
+from infrastructure.db.product_event_codec import AGGREGATE_TYPE, restore_product
 from infrastructure.db.product_repository import ProductRepository
 from infrastructure.db.unit_of_work import SqlCatalogUnitOfWork
 
@@ -533,3 +536,73 @@ async def test_delete_product_image_removes_row_and_writes_explicit_audit(
         "image_updated",
         "image_deleted",
     ]
+
+
+async def test_legacy_product_import_and_lifecycle_share_the_event_transaction(
+    db_session: AsyncSession,
+) -> None:
+    product_id = ProductId.new_id()
+    db_session.add(
+        ProductModel(
+            id=product_id.value,
+            name="Legacy product",
+            description="Saved before the event store",
+            price=9.99,
+            category="Products",
+            user_id=uuid.uuid4(),
+            is_active=True,
+            search_revision=8,
+            created_at=datetime(2026, 8, 30, 12),
+        )
+    )
+    await db_session.flush()
+
+    repo = ProductRepository(db_session)
+    updated = await repo.update(product_id, name="New name")
+    deactivated = await repo.deactivate(product_id)
+    deleted = await repo.delete(product_id)
+    assert updated is not None and updated.is_ok
+    assert deactivated is not None and deactivated.is_ok
+    assert deleted is not None
+    await db_session.flush()
+    assert await repo.get_by_id(product_id) is None
+
+    store = PostgresEventStore(await db_session.connection())
+    stream = await store.read(EventStreamId(AGGREGATE_TYPE, product_id.value))
+    assert stream is not None and stream.version == 4
+    expected = ["product.updated.v2", "product.deactivated.v2", "product.deleted.v2"]
+    assert [record.event.event_type for record in stream.events] == [
+        "product.imported.v1",
+        *expected,
+    ]
+    assert [
+        row.event_type for row in await _outbox_rows_for(db_session, product_id.value)
+    ] == expected
+    replayed = restore_product(stream)
+    assert replayed.is_deleted
+    assert replayed.search_revision == 11
+    assert replayed.name == "New name"
+    assert not replayed.pull_events()
+
+
+async def test_product_events_and_outbox_roll_back_with_uncommitted_mutation(
+    db_session: AsyncSession,
+) -> None:
+    repo = ProductRepository(db_session)
+    txn = await db_session.begin_nested()
+    product = (
+        await repo.create(
+            name="Rolled-back product",
+            description="",
+            price=1,
+            category="Products",
+            user_id=uuid.uuid4(),
+        )
+    ).value
+    await db_session.flush()
+    await txn.rollback()
+
+    store = PostgresEventStore(await db_session.connection())
+    assert await store.read(EventStreamId(AGGREGATE_TYPE, product.id.value)) is None
+    assert await repo.get_by_id(product.id) is None
+    assert not await _outbox_rows_for(db_session, product.id.value)
