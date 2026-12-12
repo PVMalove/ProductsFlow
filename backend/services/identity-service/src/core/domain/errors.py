@@ -70,6 +70,14 @@ class IdentityErrors:
         )
 
     @staticmethod
+    def reactivation_pending() -> Error:
+        return Error.conflict("reactivation_pending", "Реактивация ещё не завершена")
+
+    @staticmethod
+    def deactivation_pending() -> Error:
+        return Error.conflict("deactivation_pending", "Деактивация ещё не завершена")
+
+    @staticmethod
     def already_active() -> Error:
         return Error.conflict("already_active", "Пользователь уже активен")
 

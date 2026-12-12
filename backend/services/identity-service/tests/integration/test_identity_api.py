@@ -2,6 +2,7 @@
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -13,18 +14,23 @@ from dependency_injector import providers
 from kernel_platform.owner_barrier import REQUEST_EVENT, OwnerBarrier, OwnerBarrierProof
 from persistence_postgres.outbox.models import Base, OutboxMessage
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from core.container import Container, build_container
 from core.domain.role import Role
 from core.domain.value_objects.user_id import UserId
 from hosts.http_api.main import create_app
+from hosts.keycloak_worker import reactivate_one
 from infrastructure.db.audit import UserAuditLog
 from infrastructure.db.deactivation import acknowledge_catalog, acknowledge_keycloak
-from infrastructure.db.entity_configurations.models import UserModel
+from infrastructure.db.entity_configurations.models import (
+    ReactivationOperationModel,
+    UserModel,
+)
 from infrastructure.db.keycloak_links import bind_profile
 from infrastructure.db.unit_of_work import SqlIdentityUnitOfWork
 from infrastructure.db.user_repository import UserRepository
+from infrastructure.keycloak.admin import KeycloakAdmin
 from infrastructure.security.tokens import create_access_token
 from settings import settings
 from tests.unit.keygen import write_rsa_key_file
@@ -132,6 +138,8 @@ async def test_identity_http_flow_covers_auth_users_and_audit(
         "/api/v2/keycloak/reconciliations/{operation_id}",
         "/api/v2/users/{user_id}/deactivate",
         "/api/v2/users/{user_id}/deactivation-operations/{operation_id}",
+        "/api/v2/users/{user_id}/activate",
+        "/api/v2/users/{user_id}/reactivation-operations/{operation_id}",
     }
 
     changed = await client.patch(
@@ -413,3 +421,125 @@ async def test_historical_reconciliation_api_batches_and_audits_only_eligible_us
         )
     )
     assert sorted(row.user_id for row in audit) == sorted(users)
+
+
+async def test_keycloak_reactivation_waits_for_verified_enable(
+    identity_api_client: httpx.AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    admin_id, user_id, subject = uuid4(), uuid4(), uuid4()
+    issuer = "https://identity.test/realms/pf"
+    db_session.add_all(
+        [
+            UserModel(
+                id=admin_id,
+                email=f"{admin_id}@example.test",
+                password_hash="unusable",
+                role="admin",
+                is_active=True,
+            ),
+            UserModel(
+                id=user_id,
+                email=f"{user_id}@example.test",
+                password_hash="unusable",
+                role="user",
+                is_active=False,
+            ),
+        ]
+    )
+    await db_session.flush()
+    await bind_profile(db_session, issuer, subject, user_id)
+    await db_session.commit()
+    headers = {"Authorization": "Bearer " + create_access_token(admin_id)}
+    route = f"/api/v2/users/{user_id}/activate"
+    first = await identity_api_client.patch(route, headers=headers)
+    assert first.status_code == 202, first.text
+    repeated = await identity_api_client.patch(route, headers=headers)
+    assert repeated.json()["operation_id"] == first.json()["operation_id"]
+    blocked = await identity_api_client.patch(
+        f"/api/v1/users/{user_id}/activate", headers=headers
+    )
+    assert blocked.status_code == 409
+    await db_session.rollback()
+
+    valid_binding = False
+    enabled = False
+    enable_calls = 0
+
+    def keycloak(request: httpx.Request) -> httpx.Response:
+        nonlocal enabled, enable_calls
+        if request.url.path.endswith("/token"):
+            return httpx.Response(200, json={"access_token": "test-token"})
+        assert request.url.path.endswith(f"/users/{subject}")
+        if request.method == "GET":
+            return httpx.Response(
+                200,
+                json={
+                    "id": str(subject),
+                    "enabled": enabled,
+                    "attributes": {
+                        "pf_user_id": [str(user_id if valid_binding else uuid4())]
+                    },
+                },
+            )
+        assert request.method == "PUT"
+        assert request.content == b'{"enabled":true}'
+        enabled = True
+        enable_calls += 1
+        return httpx.Response(204)
+
+    sessions = async_sessionmaker(
+        db_session.bind,
+        expire_on_commit=False,
+        join_transaction_mode="create_savepoint",
+    )
+    async with httpx.AsyncClient(transport=httpx.MockTransport(keycloak)) as http:
+        admin = KeycloakAdmin(
+            http, issuer=issuer, client="test", secret="test", production=True
+        )
+        assert await reactivate_one(sessions, admin)
+        assert not enabled
+        pending = await identity_api_client.get(
+            first.headers["location"], headers=headers
+        )
+        assert pending.status_code == 200
+        assert pending.json()["keycloak_failure"] == "binding_mismatch"
+        operation = await db_session.get(
+            ReactivationOperationModel, UUID(first.json()["operation_id"])
+        )
+        assert operation is not None
+        operation.next_attempt_at = datetime.now(UTC) - timedelta(seconds=1)
+        account = await db_session.get(UserModel, user_id, populate_existing=True)
+        assert account is not None and not account.is_active
+        assert not await db_session.scalar(
+            select(OutboxMessage.id).where(
+                OutboxMessage.aggregate_id == user_id,
+                OutboxMessage.event_type == "user.activated.v1",
+            )
+        )
+        await db_session.commit()
+        valid_binding = True
+        assert await reactivate_one(sessions, admin)
+        assert not await reactivate_one(sessions, admin)
+
+    assert enabled and enable_calls == 1
+    completed = await identity_api_client.get(
+        first.headers["location"], headers=headers
+    )
+    assert completed.status_code == 200
+    assert completed.json()["status"] == "completed"
+    account = await db_session.get(UserModel, user_id, populate_existing=True)
+    assert (
+        account is not None
+        and account.is_active
+        and account.pending_reactivation_id is None
+    )
+    payload = await db_session.scalar(
+        select(OutboxMessage.payload).where(
+            OutboxMessage.aggregate_id == user_id,
+            OutboxMessage.event_type == "user.activated.v1",
+        )
+    )
+    assert (
+        payload is not None and payload["operation_id"] == first.json()["operation_id"]
+    )

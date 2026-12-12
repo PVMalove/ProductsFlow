@@ -45,6 +45,7 @@ class SqlHistoricalReconciliations:
             )
             .where(
                 KeycloakProfileLinkModel.issuer == self._issuer,
+                UserModel.pending_reactivation_id.is_(None),
                 or_(UserModel.is_active.is_(False), UserModel.is_deleted.is_(True)),
                 or_(
                     KeycloakSyncJobModel.user_id.is_(None),

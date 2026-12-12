@@ -1,3 +1,5 @@
+from uuid import UUID, uuid4
+
 from kernel_domain.entity import Entity
 from kernel_domain.result import Result
 
@@ -32,15 +34,19 @@ class User(Entity[UserId]):
         role: Role,
         is_active: bool,
         is_deleted: bool = False,
+        pending_reactivation_id: UUID | None = None,
     ) -> None:
         super().__init__(id)
         if is_active and is_deleted:
             raise ValueError("deleted user cannot be active")
+        if pending_reactivation_id is not None and (is_active or is_deleted):
+            raise ValueError("Only an inactive account can have a pending reactivation")
         self.email = email
         self.password_hash = password_hash
         self.role = role
         self.is_active = is_active
         self.is_deleted = is_deleted
+        self.pending_reactivation_id = pending_reactivation_id
 
     @classmethod
     def register(cls, email: Email, password_hash: str) -> Result["User"]:
@@ -64,6 +70,7 @@ class User(Entity[UserId]):
         role: Role,
         is_active: bool,
         is_deleted: bool = False,
+        pending_reactivation_id: UUID | None = None,
     ) -> "User":
         return cls(
             id,
@@ -72,6 +79,7 @@ class User(Entity[UserId]):
             role=role,
             is_active=is_active,
             is_deleted=is_deleted,
+            pending_reactivation_id=pending_reactivation_id,
         )
 
     def change_password(self, new_password_hash: str) -> Result[None]:
@@ -83,6 +91,8 @@ class User(Entity[UserId]):
         return Result[None].ok(None)
 
     def deactivate(self) -> Result[None]:
+        if self.pending_reactivation_id is not None:
+            return Result[None].fail(IdentityErrors.reactivation_pending())
         if not self.is_active:
             return Result[None].fail(IdentityErrors.already_deactivated())
 
@@ -90,7 +100,30 @@ class User(Entity[UserId]):
         self.add_domain_event(Deactivated(user_id=self.id))
         return Result[None].ok(None)
 
+    def request_reactivation(self) -> Result[UUID]:
+        if self.is_deleted:
+            return Result[UUID].fail(IdentityErrors.user_deleted())
+        if self.is_active:
+            return Result[UUID].fail(IdentityErrors.already_active())
+        if self.pending_reactivation_id is None:
+            self.pending_reactivation_id = uuid4()
+        return Result[UUID].ok(self.pending_reactivation_id)
+
+    def confirm_reactivation(self, operation_id: UUID) -> bool:
+        if (
+            self.pending_reactivation_id != operation_id
+            or self.is_active
+            or self.is_deleted
+        ):
+            return False
+        self.pending_reactivation_id = None
+        self.is_active = True
+        self.add_domain_event(Activated(user_id=self.id, operation_id=operation_id))
+        return True
+
     def activate(self) -> Result[None]:
+        if self.pending_reactivation_id is not None:
+            return Result[None].fail(IdentityErrors.reactivation_pending())
         if self.is_deleted:
             return Result[None].fail(IdentityErrors.user_deleted())
         if self.is_active:
@@ -108,6 +141,9 @@ class User(Entity[UserId]):
         реактивацию."""
         if self.is_deleted:
             return Result[None].fail(IdentityErrors.already_deleted())
+
+        if self.pending_reactivation_id is not None:
+            return Result[None].fail(IdentityErrors.reactivation_pending())
 
         anonymized_email = Email.create(f"deleted-{self.id.value}@tombstone.invalid")
         assert anonymized_email.is_ok, "generated tombstone email must be valid"
