@@ -88,3 +88,21 @@ Inventory забирает пакеты с короткой арендой Postg
 PostgreSQL. Поэтому начальная загрузка восстанавливает документы и после
 очистки старого outbox. Снимки остатков обновляются также при резервировании
 и освобождении товара.
+
+#### Локальный стенд
+
+Существующие настройки PostgreSQL, RabbitMQ и Identity используются из
+основного Compose-файла. Из каталога `backend/` запустите Inventory вместе
+с локальными Kafka и MongoDB:
+
+```sh
+APP_ENV=dev docker compose -f docker-compose.yml \
+  -f services/inventory-service/docker-compose.yml --profile inventory-kafka \
+  up -d inventory-api inventory-kafka-outbox-worker inventory-read-model-worker
+```
+
+Инициализатор ждёт готовности Kafka и создаёт топик событий и DLQ. Локальные
+порты Kafka и MongoDB доступны на loopback и настраиваются через
+`INVENTORY_LOCAL_KAFKA_PORT` и `INVENTORY_LOCAL_MONGO_PORT`.
+Для подключения к существующим защищённым кластерам используйте
+основной Compose-файл и параметры из раздела выше.
