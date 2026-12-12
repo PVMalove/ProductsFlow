@@ -57,6 +57,8 @@ async def test_outbox_closes_listener_after_worker_cancellation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     graph = build_container(settings)
+    graph.config.catalog_outbox_parallel_publishers.override(1)
+    graph.config.catalog_outbox_retention.enabled.override(False)
     events: list[str] = []
 
     @asynccontextmanager
@@ -71,12 +73,14 @@ async def test_outbox_closes_listener_after_worker_cancellation(
     listener = AsyncMock()
     listener.wait_for_wakeup.side_effect = asyncio.CancelledError()
     graph.engine.override(providers.Resource(tracked, "engine", None))
-    graph.sessionmaker.override(providers.Resource(tracked, "sessions", None))
     graph.rabbitmq.override(providers.Resource(tracked, "rabbitmq", broker))
     graph.outbox_listener.override(providers.Resource(tracked, "listener", listener))
     monkeypatch.setattr(outbox_worker, "declare_search_events_queue", AsyncMock())
     publisher = AsyncMock()
-    monkeypatch.setattr(outbox_worker, "OutboxPublisher", lambda *_: publisher)
+    publisher.run_once.return_value = 0
+    monkeypatch.setattr(
+        outbox_worker, "LeasedOutboxPublisher", lambda *_, **__: publisher
+    )
 
     with pytest.raises(asyncio.CancelledError):
         await outbox_worker.main(graph)
@@ -84,12 +88,10 @@ async def test_outbox_closes_listener_after_worker_cancellation(
     publisher.run_once.assert_awaited_once()
     assert events == [
         "open:engine",
-        "open:sessions",
         "open:rabbitmq",
         "open:listener",
         "close:listener",
         "close:rabbitmq",
-        "close:sessions",
         "close:engine",
     ]
 

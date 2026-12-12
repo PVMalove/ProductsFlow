@@ -3,7 +3,6 @@ from logging.config import fileConfig
 
 from alembic import context
 from persistence_postgres.event_store import event_store_metadata
-from persistence_postgres.outbox.models import Base
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
@@ -14,6 +13,7 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 from infrastructure.db import audit as _audit  # noqa: F401
 from infrastructure.db import product_sales as _product_sales  # noqa: F401
 from infrastructure.db import product_stock as _product_stock  # noqa: F401
+from infrastructure.db.schema import catalog_metadata
 from infrastructure.settings import settings
 
 # this is the Alembic Config object, which provides
@@ -28,7 +28,7 @@ if config.config_file_name is not None:
 
 # add your model's MetaData object here
 # for 'autogenerate' support
-target_metadata = [Base.metadata, event_store_metadata]
+target_metadata = [catalog_metadata(), event_store_metadata]
 
 # other values from the config, defined by the needs of env.py,
 # can be acquired:

@@ -6,7 +6,6 @@ import pytest
 import pytest_asyncio
 from dependency_injector import providers
 from persistence_postgres.event_store import event_store_metadata
-from persistence_postgres.outbox.models import Base
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from core.container import Container, build_container
@@ -21,6 +20,7 @@ from infrastructure.db import processed_messages as _processed_messages  # noqa:
 from infrastructure.db import product_sales as _product_sales  # noqa: F401
 from infrastructure.db import product_stock as _product_stock  # noqa: F401
 from infrastructure.db import search_owner_state as _search_owner_state  # noqa: F401
+from infrastructure.db.schema import catalog_metadata
 from infrastructure.settings import settings
 from tests.integration.fake_identity_gateway import FakeIdentityGateway
 
@@ -31,15 +31,16 @@ async def _schema(db_engine: AsyncEngine) -> AsyncIterator[None]:
     alembic-история) — здесь создаём схему напрямую из ORM-метаданных, тем
     же приёмом, что уже применяет identity-service (tests/integration/
     test_outbox_publisher.py::_outbox_table)."""
+    metadata = catalog_metadata()
     async with db_engine.begin() as connection:
-        await connection.run_sync(Base.metadata.create_all)
+        await connection.run_sync(metadata.create_all)
         await connection.run_sync(event_store_metadata.create_all)
     try:
         yield
     finally:
         async with db_engine.begin() as connection:
             await connection.run_sync(event_store_metadata.drop_all)
-            await connection.run_sync(Base.metadata.drop_all)
+            await connection.run_sync(metadata.drop_all)
 
 
 @pytest.fixture
