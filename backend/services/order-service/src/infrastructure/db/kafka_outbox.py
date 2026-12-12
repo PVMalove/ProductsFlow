@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 
 async def publish_kafka_once(
     sessions: async_sessionmaker[AsyncSession],
-    send: Callable[[OutboxMessage, float], Awaitable[None]],
+    send: Callable[[OutboxMessage, float, bool], Awaitable[None]],
 ) -> bool:
     async with sessions.begin() as session:
         item = (
@@ -40,7 +40,7 @@ async def publish_kafka_once(
             return False
         delivery, event = item
         try:
-            await send(event, DEFAULT_PUBLISH_TIMEOUT_SECONDS)
+            await send(event, DEFAULT_PUBLISH_TIMEOUT_SECONDS, delivery.legacy_event_id)
         except ConnectionError, TimeoutError:
             delivery.attempts += 1
             delivery.next_attempt_at = datetime.now(UTC) + compute_backoff(

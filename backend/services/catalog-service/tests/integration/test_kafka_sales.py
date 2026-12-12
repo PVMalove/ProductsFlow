@@ -47,9 +47,10 @@ async def test_kafka_delivery_projects_duplicates_once_and_routes_poison(
             product_id, marker_id = uuid.uuid4(), uuid.uuid4()
             now = datetime.now(UTC)
 
-            def completion(product: uuid.UUID) -> OutboxMessage:
+            def completion(product: uuid.UUID, outbox_id: int) -> OutboxMessage:
                 order_id = uuid.uuid4()
                 return OutboxMessage(
+                    id=outbox_id,
                     aggregate_type="Order",
                     aggregate_id=order_id,
                     event_type=ORDER_COMPLETED,
@@ -63,11 +64,11 @@ async def test_kafka_delivery_projects_duplicates_once_and_routes_poison(
 
             async with open_producer(broker) as producer:
                 delivery = OrderKafkaDelivery(producer, topic)
-                valid = completion(product_id)
+                valid = completion(product_id, 1)
                 await delivery(valid, 10)
                 await delivery(valid, 10)
                 await producer.send_and_wait(topic, b"malformed")
-                await delivery(completion(marker_id), 10)
+                await delivery(completion(marker_id, 2), 10)
             async with asyncio.timeout(25):
                 async with AIOKafkaConsumer(
                     dead_letters, **broker, auto_offset_reset="earliest"

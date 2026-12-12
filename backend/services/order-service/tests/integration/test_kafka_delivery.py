@@ -31,9 +31,10 @@ async def test_rabbit_delivery_continues_while_kafka_retries(
         )
         session.add(event)
         await session.flush()
-        session.add(OrderKafkaDeliveryModel(outbox_id=event.id))
+        session.add(OrderKafkaDeliveryModel(outbox_id=event.id, legacy_event_id=True))
 
-    async def unavailable(_event: OutboxMessage, _timeout: float) -> None:
+    async def unavailable(_event: OutboxMessage, _timeout: float, legacy: bool) -> None:
+        assert legacy
         raise ConnectionError("test broker is offline")
 
     assert await publish_kafka_once(sessions, unavailable)
@@ -61,7 +62,8 @@ async def test_rabbit_delivery_continues_while_kafka_retries(
 
     delivered: list[int] = []
 
-    async def available(item: OutboxMessage, _timeout: float) -> None:
+    async def available(item: OutboxMessage, _timeout: float, legacy: bool) -> None:
+        assert legacy
         delivered.append(item.id)
 
     assert await publish_kafka_once(sessions, available)
