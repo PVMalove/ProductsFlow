@@ -49,7 +49,7 @@ class ReservationRepository:
     async def try_create(self, reservation: Reservation) -> bool:
         # D3: natural PK (order_id) идемпотентность — тот же идиом, что
         # `InventoryRepository.create_zero()` (issue #367).
-        inserted_id = await self.session.scalar(
+        version = await self.session.scalar(
             pg_insert(ReservationModel)
             .values(
                 order_id=reservation.id,
@@ -58,9 +58,9 @@ class ReservationRepository:
                 created_at=reservation.created_at,
             )
             .on_conflict_do_nothing(index_elements=[ReservationModel.order_id])
-            .returning(ReservationModel.order_id)
+            .returning(ReservationModel.version)
         )
-        if inserted_id is None:
+        if version is None:
             return False
 
         for line in reservation.lines:
@@ -73,7 +73,9 @@ class ReservationRepository:
                     status=line.status.value,
                 )
             )
-        await drain_events_to_outbox(self.session, reservation)
+        await drain_events_to_outbox(
+            self.session, reservation, payload_metadata={"projection_version": version}
+        )
         return True
 
     async def claim_expired(self, *, now: datetime, limit: int) -> list[Reservation]:
@@ -95,10 +97,20 @@ class ReservationRepository:
         return [await self._to_domain(row) for row in rows]
 
     async def save(self, reservation: Reservation) -> None:
-        row = await self.session.get(ReservationModel, reservation.id)
+        row = await self.session.get(
+            ReservationModel,
+            reservation.id,
+            with_for_update=True,
+            populate_existing=True,
+        )
         assert row is not None, "save() expects an already-persisted reservation"
         row.status = reservation.status.value
-        await drain_events_to_outbox(self.session, reservation)
+        row.version += 1
+        await drain_events_to_outbox(
+            self.session,
+            reservation,
+            payload_metadata={"projection_version": row.version},
+        )
 
     async def _to_domain(self, row: ReservationModel) -> Reservation:
         line_rows = (

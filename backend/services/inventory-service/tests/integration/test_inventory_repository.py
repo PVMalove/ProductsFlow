@@ -51,6 +51,9 @@ _LEASE_REVISION = run_path(
 _KAFKA_REVISION = run_path(
     str(_VERSIONS_DIR / "e36ad057c410_inventory_kafka_outbox.py")
 )
+_VERSIONS_REVISION = run_path(
+    str(_VERSIONS_DIR / "303f12d47eb7_projection_versions.py")
+)
 _TABLES = (
     "inventory",
     "inventory_audit_log",
@@ -229,9 +232,28 @@ async def test_alembic_upgrade_to_head_matches_orm_metadata_and_downgrade_revert
                     .order_by(kafka_outbox.c.id)
                 )
             ).all() == [historic_id, new_id]
+            await connection.run_sync(
+                lambda conn: _run(_VERSIONS_REVISION, conn, "upgrade")
+            )
+            stock_version = await connection.scalar(
+                select(_models.InventoryModel.version).where(
+                    _models.InventoryModel.product_id == existing
+                )
+            )
+            reservation_version = await connection.scalar(
+                select(_models.ReservationModel.version).where(
+                    _models.ReservationModel.order_id == prior_order
+                )
+            )
+            assert new_id is not None
+            assert stock_version is not None and stock_version > new_id
+            assert reservation_version is not None and reservation_version > new_id
             diffs = await connection.run_sync(_diff_against_orm_metadata)
             assert diffs == []
 
+            await connection.run_sync(
+                lambda conn: _run(_VERSIONS_REVISION, conn, "downgrade")
+            )
             await connection.run_sync(
                 lambda conn: _run(_KAFKA_REVISION, conn, "downgrade")
             )
@@ -410,6 +432,14 @@ async def test_save_persists_the_status_transition(db_session: AsyncSession) -> 
     fetched = await repo.get_by_order_id(order_id)
     assert fetched is not None
     assert fetched.status is ReservationStatus.RELEASED
+    events = (
+        await db_session.scalars(
+            select(OutboxMessage.payload)
+            .where(OutboxMessage.aggregate_id == order_id)
+            .order_by(OutboxMessage.id)
+        )
+    ).all()
+    assert [event["projection_version"] for event in events] == [1, 2]
 
 
 async def test_claim_expired_returns_only_active_reservations_past_expiry(
@@ -461,3 +491,13 @@ async def test_stock_snapshot_follows_adjustment_reservation_and_release(
         (row.payload["available_stock"], row.payload["reserved_stock"])
         for row in snapshots
     ] == [(0, 0), (5, 0), (2, 3), (3, 2)]
+
+    assert [row.payload["projection_version"] for row in snapshots] == [1, 2, 3, 4]
+    adjusted_version = await db_session.scalar(
+        select(OutboxMessage.payload).where(
+            OutboxMessage.aggregate_id == product,
+            OutboxMessage.event_type == "inventory.adjusted.v1",
+        )
+    )
+    assert adjusted_version is not None
+    assert adjusted_version["projection_version"] == 2
