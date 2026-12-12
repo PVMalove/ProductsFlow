@@ -24,7 +24,14 @@ from core.application.errors import ApplicationError
 from core.container import Container, build_container, resolve, resources
 from hosts.http_api.auth import build_auth
 from hosts.http_api.composition import wire_http
-from hosts.http_api.endpoints import board, intakes, telegram, tickets, tickets_v2
+from hosts.http_api.endpoints import (
+    board,
+    health,
+    intakes,
+    telegram,
+    tickets,
+    tickets_v2,
+)
 from infrastructure.settings import settings
 
 
@@ -76,7 +83,7 @@ def create_app(container: Container | None = None) -> FastAPI:
     register_http_metrics(app, service_name="support-service", registry=registry)
     instrument_fastapi(app, service_name="support-service")
     instrument_httpx()
-    for router in (v1, boards, tg, intake):
+    for router in (v1, boards, tg, intake, health.build_router(graph)):
         app.include_router(router)
     app.include_router(v2, include_in_schema=False)
     app.include_router(intake_v2, include_in_schema=False)
