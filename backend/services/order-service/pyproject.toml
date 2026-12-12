@@ -12,6 +12,7 @@ dependencies = [
     "persistence-postgres",
     "observability-core",
     "dependency-injector>=4.49.1,<5",
+    "aiokafka>=0.13.0",
     "alembic>=1.19.1",
     "asyncpg>=0.31.0",
     "fastapi>=0.141.1",
@@ -60,7 +61,7 @@ exclude = ["^whitelist\\.py$"]
 
 [[tool.mypy.overrides]]
 # asyncpg ships no stubs/py.typed — same treatment identity-service/catalog-service/kernel-platform give it.
-module = ["asyncpg.*"]
+module = ["asyncpg.*", "aiokafka.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
