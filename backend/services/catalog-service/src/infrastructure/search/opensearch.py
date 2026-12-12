@@ -227,6 +227,10 @@ class OpenSearchProductSearch:
         to replay (issue #288 acceptance criterion 2)."""
         targets = [self._index_name, self._rebuild_alias]
         for index_name in targets:
+            refreshed = await self._client.post(f"/{index_name}/_refresh")
+            if refreshed.status_code == 404:
+                continue
+            refreshed.raise_for_status()
             response = await self._client.post(
                 f"/{index_name}/_update_by_query",
                 params={"conflicts": "proceed"},

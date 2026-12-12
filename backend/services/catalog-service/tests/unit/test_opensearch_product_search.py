@@ -163,7 +163,11 @@ async def test_reindex_mirrors_live_writes_then_switches_the_alias_atomically() 
     assert mirrored_write.url.path.endswith(
         "/_doc/00000000-0000-0000-0000-000000000001"
     )
-    live_owner_update, mirrored_owner_update = request_log[6:8]
+    live_refresh, live_owner_update, mirrored_refresh, mirrored_owner_update = (
+        request_log[6:10]
+    )
+    assert live_refresh.url.path == "/catalog-products/_refresh"
+    assert mirrored_refresh.url.path == "/catalog-products-rebuild/_refresh"
     assert live_owner_update.url.path == "/catalog-products/_update_by_query"
     assert mirrored_owner_update.url.path.startswith("/catalog-products-rebuild/")
     assert json.loads(mirrored_owner_update.content)["script"]["params"] == {
@@ -449,7 +453,9 @@ async def test_set_owner_active_updates_every_indexed_product_of_the_owner() -> 
 
     await search.set_owner_active(user_id, is_active=False)
 
-    request, rebuild_request = request_log
+    refresh, request, rebuild_refresh, rebuild_request = request_log
+    assert refresh.url.path == "/catalog-products/_refresh"
+    assert rebuild_refresh.url.path == "/catalog-products-rebuild/_refresh"
     assert request.method == "POST"
     assert request.url.path == "/catalog-products/_update_by_query"
     body = json.loads(request.content)

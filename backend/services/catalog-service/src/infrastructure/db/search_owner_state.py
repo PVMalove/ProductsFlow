@@ -3,7 +3,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from persistence_postgres.outbox.models import Base
-from sqlalchemy import BigInteger, Boolean
+from sqlalchemy import BigInteger, Boolean, func, select
 from sqlalchemy.dialects.postgresql import UUID, insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import Mapped, mapped_column
@@ -78,7 +78,13 @@ class SqlOwnerSearchStateStore:
 
     async def get(self, user_id: uuid.UUID) -> OwnerSearchState | None:
         async with self._session_factory() as session:
-            row = await get_search_owner_state(session, user_id)
+            return await self._read(session, user_id)
+
+    @staticmethod
+    async def _read(
+        session: AsyncSession, user_id: uuid.UUID
+    ) -> OwnerSearchState | None:
+        row = await get_search_owner_state(session, user_id)
         if row is None:
             return None
         return OwnerSearchState(
@@ -88,9 +94,20 @@ class SqlOwnerSearchStateStore:
         )
 
     @asynccontextmanager
+    async def for_indexing(
+        self, user_id: uuid.UUID
+    ) -> AsyncIterator[OwnerSearchState | None]:
+        async with self._session_factory.begin() as session:
+            key = func.hashtextextended(f"catalog.search.owner:{user_id}", 0)
+            await session.execute(select(func.pg_advisory_xact_lock_shared(key)))
+            yield await self._read(session, user_id)
+
+    @asynccontextmanager
     async def apply(self, state: OwnerSearchState) -> AsyncIterator[bool]:
         async with self._session_factory() as session:
             async with session.begin():
+                key = func.hashtextextended(f"catalog.search.owner:{state.user_id}", 0)
+                await session.execute(select(func.pg_advisory_xact_lock(key)))
                 yield await upsert_search_owner_state(
                     session,
                     user_id=state.user_id,
