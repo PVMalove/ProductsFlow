@@ -26,6 +26,12 @@ class UserModel(Base):
     """Представление персистентности агрегата User доменной модели identity."""
 
     __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint(
+            "pending_reactivation_id IS NULL OR (NOT is_active AND NOT is_deleted)",
+            name="ck_users_pending_reactivation_inactive",
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4

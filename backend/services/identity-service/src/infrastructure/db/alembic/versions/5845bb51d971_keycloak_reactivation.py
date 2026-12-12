@@ -11,6 +11,11 @@ depends_on = None
 
 def upgrade() -> None:
     op.add_column("users", sa.Column("pending_reactivation_id", sa.Uuid()))
+    op.create_check_constraint(
+        "ck_users_pending_reactivation_inactive",
+        "users",
+        "pending_reactivation_id IS NULL OR (NOT is_active AND NOT is_deleted)",
+    )
     op.create_table(
         "identity_reactivation_operations",
         sa.Column("id", sa.Uuid(), primary_key=True),
@@ -35,4 +40,5 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_table("identity_reactivation_operations")
+    op.drop_constraint("ck_users_pending_reactivation_inactive", "users", type_="check")
     op.drop_column("users", "pending_reactivation_id")

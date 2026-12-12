@@ -39,6 +39,8 @@ class User(Entity[UserId]):
         super().__init__(id)
         if is_active and is_deleted:
             raise ValueError("deleted user cannot be active")
+        if pending_reactivation_id is not None and (is_active or is_deleted):
+            raise ValueError("Only an inactive account can have a pending reactivation")
         self.email = email
         self.password_hash = password_hash
         self.role = role
