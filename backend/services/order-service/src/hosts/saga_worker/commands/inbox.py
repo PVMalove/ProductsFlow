@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from aio_pika.abc import AbstractIncomingMessage
 from persistence_postgres.outbox.models import InboxMessage
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from infrastructure.db.entity_configurations.models import ProcessedMessageModel
 
@@ -73,3 +73,17 @@ async def claim_message(
         .returning(ProcessedMessageModel.message_id)
     )
     return claimed_message_id is not None
+
+
+async def apply_reply(
+    sessions: async_sessionmaker[AsyncSession],
+    event: ParsedEvent,
+    *,
+    source: str,
+    message_id: int | uuid.UUID,
+) -> bool:
+    async with sessions.begin() as session:
+        if not await claim_message(session, source=source, message_id=message_id):
+            return False
+        await event.apply(session)
+    return True

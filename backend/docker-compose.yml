@@ -895,6 +895,14 @@ services:
       ORDER_SAGA_STEP_TIMEOUT_SECONDS: ${ORDER_SAGA_STEP_TIMEOUT_SECONDS:-180}
       ORDER_PAYMENT_METHOD_TOKEN: ${ORDER_PAYMENT_METHOD_TOKEN:-success}
       ORDER_AMQP_URL: ${ORDER_AMQP_URL}
+      ORDER_KAFKA_SAGA_REPLIES_ENABLED: ${ORDER_KAFKA_SAGA_REPLIES_ENABLED:-false}
+      ORDER_KAFKA_SAGA_REPLIES_TOPIC: ${ORDER_KAFKA_SAGA_REPLIES_TOPIC:-productsflow.order.saga.replies.v1}
+      ORDER_KAFKA_SAGA_REPLIES_GROUP: ${ORDER_KAFKA_SAGA_REPLIES_GROUP:-order-saga-orchestrator}
+      ORDER_KAFKA_BOOTSTRAP_SERVERS: ${ORDER_KAFKA_BOOTSTRAP_SERVERS:-}
+      ORDER_KAFKA_CA_FILE: ${ORDER_KAFKA_CA_FILE:-}
+      ORDER_KAFKA_ALLOW_PLAINTEXT: ${ORDER_KAFKA_ALLOW_PLAINTEXT:-false}
+    volumes:
+      - ${ORDER_KAFKA_CA_DIR:-./secrets/order-kafka-ca}:/run/order-kafka-ca:ro
     depends_on:
       order-bootstrap:
         condition: service_completed_successfully

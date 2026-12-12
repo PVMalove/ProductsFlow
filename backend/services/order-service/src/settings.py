@@ -36,6 +36,9 @@ class Settings(BaseSettings):
     order_kafka_ca_file: str = ""
     order_kafka_allow_plaintext: bool = False
     order_kafka_events_topic: str = "productsflow.order.events.v1"
+    order_kafka_saga_replies_enabled: bool = False
+    order_kafka_saga_replies_topic: str = "productsflow.order.saga.replies.v1"
+    order_kafka_saga_replies_group: str = "order-saga-orchestrator"
 
     db_pool_size: int = 20
     db_max_overflow: int = 10

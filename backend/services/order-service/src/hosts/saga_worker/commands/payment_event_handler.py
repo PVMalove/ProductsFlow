@@ -35,7 +35,7 @@ from core.domain.entities.order import AuthorizationOutcome
 from hosts.saga_worker.commands.inbox import (
     PAYMENT_SOURCE,
     ParsedEvent,
-    claim_message,
+    apply_reply,
     parse_outbox_message_id,
 )
 from infrastructure.clock import utc_now
@@ -197,28 +197,21 @@ async def handle_payment_event(
     else:
         event_type, body = _event_type(message), message.body
         message_id = parse_outbox_message_id(message)
-    event = _ROUTES[event_type](body)
-
-    async with session_factory() as session:
-        async with session.begin():
-            if not await claim_message(
-                session, source=PAYMENT_SOURCE, message_id=message_id
-            ):
-                logger.info(
-                    "order-worker: %s message %s already processed; skipping",
-                    PAYMENT_SOURCE,
-                    message_id,
-                )
-                return
-
-            await event.apply(session)
-
+    event = parse_payment_reply(event_type, body)
+    applied = await apply_reply(
+        session_factory, event, source=PAYMENT_SOURCE, message_id=message_id
+    )
     logger.info(
-        "order-worker: applied %s for order_id=%s at outbox message %s",
+        "order-worker: %s %s for order_id=%s at outbox message %s",
+        "applied" if applied else "skipped duplicate",
         event_type,
         event.order_id,
         message_id,
     )
+
+
+def parse_payment_reply(event_type: str, body: bytes) -> ParsedEvent:
+    return _ROUTES[event_type](body)
 
 
 def build_payment_event_handler(

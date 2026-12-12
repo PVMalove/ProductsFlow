@@ -29,3 +29,14 @@ routing keys RabbitMQ. Воркеры Order, Inventory и Payment принима
 публикацию нового формата. Этот параметр также позволяет вернуть прежний
 формат исходящих сообщений при откате. Маршруты RabbitMQ остаются маршрутами
 ProductsFlow.
+
+### Ответы саги из Kafka
+
+`ORDER_KAFKA_SAGA_REPLIES_ENABLED=true` подключает дополнительный приёмник.
+Укажите `ORDER_KAFKA_BOOTSTRAP_SERVERS`. По умолчанию он подписан на
+`productsflow.order.saga.replies.v1` в группе `order-saga-orchestrator`.
+Kafka-топик и его `.dlq.v1` должны существовать до запуска.
+
+Ответы Inventory и Payment передаются тем же обработчикам саги, что и ответы
+из RabbitMQ. Смещение подтверждается после фиксации inbox и изменений заказа
+либо после подтверждённой публикации повреждённого сообщения в DLQ.
