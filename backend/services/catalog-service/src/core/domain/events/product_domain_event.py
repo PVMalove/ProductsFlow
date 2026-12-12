@@ -62,6 +62,11 @@ class ProductCreated(ProductSnapshotEvent):
 
 
 @dataclass(frozen=True, kw_only=True)
+class ProductImported(ProductSnapshotEvent):
+    event_type: str = ProductEventType.IMPORTED.wire_name
+
+
+@dataclass(frozen=True, kw_only=True)
 class ProductUpdated(ProductSnapshotEvent):
     event_type: str = ProductEventType.UPDATED.wire_name
 

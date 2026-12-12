@@ -2,6 +2,7 @@ import asyncio
 from logging.config import fileConfig
 
 from alembic import context
+from persistence_postgres.event_store import event_store_metadata
 from persistence_postgres.outbox.models import Base
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
@@ -27,7 +28,7 @@ if config.config_file_name is not None:
 
 # add your model's MetaData object here
 # for 'autogenerate' support
-target_metadata = Base.metadata
+target_metadata = [Base.metadata, event_store_metadata]
 
 # other values from the config, defined by the needs of env.py,
 # can be acquired:
