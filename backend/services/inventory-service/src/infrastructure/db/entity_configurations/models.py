@@ -3,6 +3,7 @@ from datetime import datetime
 
 from persistence_postgres.outbox.models import Base
 from sqlalchemy import (
+    BigInteger,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -44,6 +45,7 @@ class InventoryModel(Base):
     product_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
     quantity: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     reserved: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    version: Mapped[int] = mapped_column(BigInteger, server_default="1")
 
     # Транзитное поле, не колонка (`__allow_unmapped__` выше). Несёт `reason`
     # из запроса корректировки в audit before_update-listener в рамках
@@ -66,6 +68,7 @@ class ReservationModel(Base):
 
     order_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
     status: Mapped[str] = mapped_column(Text, nullable=False)
+    version: Mapped[int] = mapped_column(BigInteger, server_default="1")
     expires_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )

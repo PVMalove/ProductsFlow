@@ -47,15 +47,15 @@ class InventoryRepository:
 
     async def create_zero(self, product_id: uuid.UUID) -> bool:
         inventory = Inventory.create_zero(product_id)
-        inserted_id = await self.session.scalar(
+        version = await self.session.scalar(
             pg_insert(InventoryModel)
             .values(product_id=inventory.id, quantity=inventory.quantity)
             .on_conflict_do_nothing(index_elements=[InventoryModel.product_id])
-            .returning(InventoryModel.product_id)
+            .returning(InventoryModel.version)
         )
-        if inserted_id is None:
+        if version is None:
             return False
-        self._stage_stock_snapshot(inventory)
+        self._stage_stock_snapshot(inventory, version)
         return True
 
     async def adjust(
@@ -72,8 +72,13 @@ class InventoryRepository:
 
         row.quantity = inventory.quantity
         row.pending_audit_reason = reason
-        await drain_events_to_outbox(self.session, inventory)
-        self._stage_stock_snapshot(inventory)
+        row.version += 1
+        await drain_events_to_outbox(
+            self.session,
+            inventory,
+            payload_metadata={"projection_version": row.version},
+        )
+        self._stage_stock_snapshot(inventory, row.version)
         return Result[Inventory].ok(inventory)
 
     async def reserve(
@@ -89,7 +94,8 @@ class InventoryRepository:
             return Result[Inventory].fail(result.error)
 
         row.reserved = inventory.reserved
-        self._stage_stock_snapshot(inventory)
+        row.version += 1
+        self._stage_stock_snapshot(inventory, row.version)
         return Result[Inventory].ok(inventory)
 
     async def release(
@@ -105,7 +111,8 @@ class InventoryRepository:
             return Result[Inventory].fail(result.error)
 
         row.reserved = inventory.reserved
-        self._stage_stock_snapshot(inventory)
+        row.version += 1
+        self._stage_stock_snapshot(inventory, row.version)
         return Result[Inventory].ok(inventory)
 
     async def _lock(self, product_id: uuid.UUID) -> InventoryModel | None:
@@ -116,7 +123,7 @@ class InventoryRepository:
             .execution_options(populate_existing=True)
         )
 
-    def _stage_stock_snapshot(self, inventory: Inventory) -> None:
+    def _stage_stock_snapshot(self, inventory: Inventory, version: int) -> None:
         self.session.add(
             OutboxMessage(
                 aggregate_type="Inventory",
@@ -126,6 +133,7 @@ class InventoryRepository:
                     "product_id": str(inventory.id),
                     "available_stock": inventory.quantity - inventory.reserved,
                     "reserved_stock": inventory.reserved,
+                    "projection_version": version,
                 },
                 occurred_at=datetime.now(UTC),
                 trace_context=serialize_trace_context(),
