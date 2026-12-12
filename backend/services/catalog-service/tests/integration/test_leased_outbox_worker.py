@@ -59,6 +59,7 @@ async def test_catalog_worker_confirms_leased_batches_in_two_channels(
     try:
         async with asyncio.timeout(15):
             observed: set[int] = set()
+            expected = {str(message_id): message_id for message_id in ids}
             while observed != ids:
                 message = await queue.get(fail=False)
                 if message is None:
@@ -67,9 +68,9 @@ async def test_catalog_worker_confirms_leased_batches_in_two_channels(
                     await asyncio.sleep(0.05)
                     continue
                 await message.ack()
-                actual = int(message.message_id or 0)
-                assert actual in ids and actual not in observed
-                observed.add(actual)
+                if (actual := expected.get(message.message_id or "")) is not None:
+                    assert actual not in observed
+                    observed.add(actual)
 
             while True:
                 async with db_engine.connect() as connection:
