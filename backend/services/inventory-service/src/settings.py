@@ -1,3 +1,5 @@
+from typing import Literal
+
 from kernel_platform.outbox.settings import OutboxRetentionOptions
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -16,6 +18,13 @@ class Settings(BaseSettings):
     inventory_kafka_read_group: str = "inventory-read-model-projector"
     inventory_mongo_url: str = ""
     inventory_mongo_database: str = "productsflow_inventory_read"
+    inventory_mongo_write_concern: Literal["majority", "w1", "acknowledged"] = (
+        "majority"
+    )
+    inventory_mongo_read_preference: Literal[
+        "primary", "primaryPreferred", "secondaryPreferred", "secondary"
+    ] = "primary"
+    inventory_mongo_max_staleness_seconds: int = Field(default=90, ge=90, le=3600)
     inventory_projection_strict_freshness: bool = False
     inventory_projection_freshness_seconds: int = Field(default=10, ge=1)
     inventory_kafka_allow_plaintext: bool = False

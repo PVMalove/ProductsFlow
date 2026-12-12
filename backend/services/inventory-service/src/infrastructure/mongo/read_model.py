@@ -5,6 +5,7 @@ from pydantic import TypeAdapter
 from pymongo import AsyncMongoClient
 from pymongo.asynchronous.database import AsyncDatabase
 from pymongo.errors import DuplicateKeyError
+from pymongo.write_concern import WriteConcern
 
 from contracts.inventory import ReservationProjectionView, StockProjectionView
 from core.application.inventory_projection import Document, InventoryProjection
@@ -18,8 +19,14 @@ _RESERVATION_VIEW = TypeAdapter(ReservationProjectionView)
 
 class MongoInventoryReadModel:
     def __init__(self, database: AsyncDatabase[Document]) -> None:
+        self._database = database
         self._stock = database[STOCK_COLLECTION]
         self._reservations = database[RESERVATION_COLLECTION]
+
+    async def ping(self) -> None:
+        await self._database.command(
+            "ping", read_preference=self._database.read_preference
+        )
 
     async def ensure_indexes(self) -> None:
         await self._stock.create_index(
@@ -71,10 +78,29 @@ class MongoInventoryReadModel:
 
 
 async def open_read_model(
-    url: str, database: str
+    url: str,
+    database: str,
+    write_concern: str,
+    read_preference: str,
+    max_staleness_seconds: int,
 ) -> AsyncIterator[MongoInventoryReadModel | None]:
     if not url:
         yield None
         return
-    async with AsyncMongoClient[Document](url, timeoutMS=5000, tz_aware=True) as client:
-        yield MongoInventoryReadModel(client[database])
+    concern = {
+        "majority": WriteConcern(w="majority", j=True),
+        "w1": WriteConcern(w=1),
+        "acknowledged": WriteConcern(w=1),
+    }[write_concern]
+    async with AsyncMongoClient[Document](
+        url,
+        timeoutMS=5000,
+        tz_aware=True,
+        readPreference=read_preference,
+        maxStalenessSeconds=-1
+        if read_preference == "primary"
+        else max_staleness_seconds,
+    ) as client:
+        yield MongoInventoryReadModel(
+            client.get_database(database, write_concern=concern)
+        )
