@@ -1,3 +1,5 @@
+from kernel_platform.outbox.settings import DEFAULT_BATCH_SIZE, OutboxRetentionOptions
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -16,7 +18,12 @@ class Settings(BaseSettings):
     identity_profile_keycloak_clients: str = ""
     identity_database_url: str = ""
     identity_amqp_url: str = "amqp://guest:guest@localhost:5672/"
-    identity_outbox_poll_interval_seconds: float = 5.0
+    identity_outbox_poll_interval_seconds: float = Field(default=5.0, gt=0, le=60)
+    identity_outbox_reconnect_delay_seconds: float = Field(default=5.0, gt=0, le=60)
+    identity_outbox_batch_size: int = Field(default=DEFAULT_BATCH_SIZE, ge=1, le=256)
+    identity_outbox_retention: OutboxRetentionOptions = Field(
+        default_factory=OutboxRetentionOptions
+    )
     admin_email: str = ""
     admin_password: str = ""
 
@@ -24,7 +31,9 @@ class Settings(BaseSettings):
     db_max_overflow: int = 10
     db_pool_recycle: int = 1800
 
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=".env", extra="ignore", env_nested_delimiter="__"
+    )
 
 
 settings = Settings()

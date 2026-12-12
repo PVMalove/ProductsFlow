@@ -2,7 +2,6 @@ import asyncio
 from logging.config import fileConfig
 
 from alembic import context
-from persistence_postgres.outbox.models import Base
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
@@ -10,6 +9,7 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 # Import ORM modules so Alembic autogenerate sees identity tables and installs
 # the User audit listeners whenever the service's migration environment loads.
 from infrastructure.db import audit as _audit  # noqa: F401
+from infrastructure.db.schema import identity_metadata
 from settings import settings
 
 # this is the Alembic Config object, which provides
@@ -24,7 +24,7 @@ if config.config_file_name is not None:
 
 # add your model's MetaData object here
 # for 'autogenerate' support
-target_metadata = Base.metadata
+target_metadata = identity_metadata()
 
 # other values from the config, defined by the needs of env.py,
 # can be acquired:

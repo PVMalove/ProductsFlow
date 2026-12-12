@@ -23,6 +23,7 @@ from core.container import Container, build_container, resolve, resources
 from hosts.http_api.composition import wire_http
 from hosts.http_api.endpoints import (
     auth,
+    health,
     jwks,
     keycloak_reconciliations,
     users,
@@ -78,6 +79,7 @@ def create_app(container: Container | None = None) -> FastAPI:
     register_http_metrics(app, service_name="identity-service", registry=registry)
     instrument_fastapi(app, service_name="identity-service")
     instrument_httpx()
+    app.include_router(health.build_router(graph))
     app.include_router(public_keys)
     app.include_router(login)
     app.include_router(users_v1)

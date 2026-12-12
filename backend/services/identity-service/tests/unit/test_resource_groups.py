@@ -74,7 +74,10 @@ async def test_http_and_outbox_open_distinct_resource_groups(
         outbox_worker, "_declare_user_event_consumer_topology", AsyncMock()
     )
     publisher = AsyncMock()
-    monkeypatch.setattr(outbox_worker, "OutboxPublisher", lambda *_: publisher)
+    publisher.run_once.return_value = 0
+    monkeypatch.setattr(
+        outbox_worker, "LeasedOutboxPublisher", lambda *_, **__: publisher
+    )
     with pytest.raises(asyncio.CancelledError):
         await outbox_worker.main(graph)
     publisher.run_once.assert_awaited_once()

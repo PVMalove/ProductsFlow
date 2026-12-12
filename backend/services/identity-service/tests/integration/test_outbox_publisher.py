@@ -2,17 +2,27 @@ import asyncio
 import json
 import uuid
 from collections.abc import AsyncIterator
+from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 
 import aio_pika
+import httpx
 import pytest
 import pytest_asyncio
 from aio_pika import DeliveryMode
 from aio_pika.abc import AbstractExchange, AbstractRobustConnection
+from kernel_platform.outbox.settings import EVENTS_EXCHANGE_NAME
 from messaging_rabbitmq.outbox import OutboxPublisher
-from persistence_postgres.outbox.models import Base, OutboxMessage
+from persistence_postgres.outbox.leased import leased_outbox
+from persistence_postgres.outbox.models import OutboxMessage
 from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
+
+from core.container import build_container
+from hosts.http_api.main import create_app
+from hosts.outbox_worker import main
+from infrastructure.db.schema import identity_metadata
+from settings import Settings
 
 # db_engine/rabbitmq_amqp_url привязаны к session-scoped testcontainers,
 # поэтому тесты, использующие оба, должны выполняться на том же event loop —
@@ -27,13 +37,14 @@ UNROUTED_ROUTING_KEY = "user.orphaned.v1"
 
 @pytest_asyncio.fixture(scope="module", loop_scope="session")
 async def _outbox_table(db_engine: AsyncEngine) -> AsyncIterator[None]:
+    metadata = identity_metadata()
     async with db_engine.begin() as connection:
-        await connection.run_sync(Base.metadata.create_all)
+        await connection.run_sync(metadata.create_all)
     try:
         yield
     finally:
         async with db_engine.begin() as connection:
-            await connection.run_sync(Base.metadata.drop_all)
+            await connection.run_sync(metadata.drop_all)
 
 
 @pytest_asyncio.fixture(loop_scope="session")
@@ -242,3 +253,67 @@ async def test_two_parallel_publishers_never_deliver_the_same_row_twice(
     assert delivered_ids == {str(row.id) for row in rows}
     for row in rows:
         assert await _published_at(session_factory, row.id) is not None
+
+
+@asyncio_session_loop
+async def test_identity_worker_confirms_a_leased_event_and_api_is_ready(
+    db_engine: AsyncEngine,
+    rabbitmq_amqp_url: str,
+    amqp_connection: AbstractRobustConnection,
+    _clear_outbox_after_test: None,
+) -> None:
+    sessions = async_sessionmaker(db_engine, expire_on_commit=False)
+    event_type = "test.identity.leased.v1"
+    event = await _insert_row(sessions, event_type=event_type)
+    graph = build_container(
+        Settings(
+            identity_database_url=db_engine.url.render_as_string(hide_password=False),
+            identity_amqp_url=rabbitmq_amqp_url,
+            identity_outbox_poll_interval_seconds=0.05,
+        )
+    )
+    channel = await amqp_connection.channel()
+    exchange = await channel.declare_exchange(
+        EVENTS_EXCHANGE_NAME, aio_pika.ExchangeType.TOPIC, durable=True
+    )
+    queue = await channel.declare_queue(exclusive=True)
+    await queue.bind(exchange, routing_key=event_type)
+    worker = asyncio.create_task(main(graph))
+    try:
+        async with (
+            asyncio.timeout(15),
+            queue.iterator() as deliveries,
+            httpx.AsyncClient(
+                base_url="http://identity",
+                transport=httpx.ASGITransport(app=create_app(graph)),
+            ) as client,
+        ):
+            assert (await client.get("/health/live")).json() == {"status": "live"}
+            response = await client.get("/health/ready")
+            assert response.status_code == 200
+            assert response.json() == {"status": "ready"}
+            async for message in deliveries:
+                await message.ack()
+                if message.message_id == str(event.id):
+                    break
+
+            while True:
+                async with db_engine.connect() as connection:
+                    published, lease = (
+                        await connection.execute(
+                            select(
+                                leased_outbox.c.published_at, leased_outbox.c.lease_id
+                            ).where(leased_outbox.c.id == event.id)
+                        )
+                    ).one()
+                if published is not None:
+                    assert lease is None
+                    break
+                if worker.done():
+                    await worker
+                await asyncio.sleep(0.05)
+    finally:
+        worker.cancel()
+        with suppress(asyncio.CancelledError):
+            await worker
+        await channel.close()
