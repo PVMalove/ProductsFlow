@@ -1,3 +1,4 @@
+import asyncio
 import uuid
 from unittest.mock import AsyncMock
 
@@ -111,3 +112,26 @@ async def test_search_state_rolls_back_if_visibility_projection_fails(
     indexer.set_owner_active.side_effect = None
     assert await project_owner_search_state(event, store, indexer)
     assert await store.get(event.user_id) == OwnerSearchState(event.user_id, False, 1)
+
+
+async def test_owner_update_waits_for_already_indexing_product(
+    db_engine: AsyncEngine,
+) -> None:
+    store = SqlOwnerSearchStateStore(async_sessionmaker(db_engine))
+    owner = uuid.uuid4()
+    indexer = AsyncMock(spec=ProductSearchIndexer)
+    event = OwnerLifecycleEvent(owner, 1, None, True)
+
+    async with store.for_indexing(owner) as initial:
+        assert initial is None
+        activation = asyncio.create_task(
+            project_owner_search_state(event, store, indexer)
+        )
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(asyncio.shield(activation), 0.2)
+        indexer.set_owner_active.assert_not_awaited()
+
+    assert await asyncio.wait_for(activation, 5)
+    async with store.for_indexing(owner) as state:
+        assert state == OwnerSearchState(owner, True, 1)
+    indexer.set_owner_active.assert_awaited_once_with(owner, is_active=True)

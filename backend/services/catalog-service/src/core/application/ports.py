@@ -259,7 +259,9 @@ class OwnerSearchState:
 
 
 class OwnerSearchStateStore(Protocol):
-    async def get(self, user_id: uuid.UUID) -> OwnerSearchState | None: ...
+    def for_indexing(
+        self, user_id: uuid.UUID
+    ) -> AbstractAsyncContextManager[OwnerSearchState | None]: ...
 
     def apply(self, state: OwnerSearchState) -> AbstractAsyncContextManager[bool]:
         """Yield whether the version was accepted. Roll back if projection fails."""

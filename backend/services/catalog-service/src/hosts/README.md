@@ -32,3 +32,7 @@ HTTP-хост и заполнение демоданными собирают о
 ## Композиция и ресурсы
 
 Хосты используют [контейнер Catalog](../core/container.py). HTTP открывает PostgreSQL, HTTP-клиент Identity, OpenSearch и Redis. Потребители событий отдельно открывают RabbitMQ. Reindex использует PostgreSQL и OpenSearch. Создание bucket выполняет bootstrap.
+
+Воркер Catalog берёт короткую аренду записей PostgreSQL перед публикацией
+в RabbitMQ. По умолчанию два издателя работают в отдельных каналах
+с Publisher Confirms. `CATALOG_OUTBOX_PARALLEL_PUBLISHERS` задаёт их число.

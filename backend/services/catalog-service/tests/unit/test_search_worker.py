@@ -76,6 +76,12 @@ class FakeOwnerSearchStateStore:
         return self._states.get(user_id)
 
     @asynccontextmanager
+    async def for_indexing(
+        self, user_id: uuid.UUID
+    ) -> AsyncIterator[OwnerSearchState | None]:
+        yield self._states.get(user_id)
+
+    @asynccontextmanager
     async def apply(self, state: OwnerSearchState) -> AsyncIterator[bool]:
         existing = self._states.get(state.user_id)
         if existing is not None and existing.last_applied_outbox_id >= (

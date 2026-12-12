@@ -156,9 +156,9 @@ async def handle_product_event(
     hidden owner (issue #288 acceptance criterion 3)."""
     event_type = _event_type(message)
     snapshot = _parse_product_snapshot(message.body)
-    owner_state = await owner_states.get(snapshot.user_id)
-    owner_is_active = owner_state.is_active if owner_state is not None else False
-    await indexer.index(snapshot, owner_is_active=owner_is_active)
+    async with owner_states.for_indexing(snapshot.user_id) as owner_state:
+        owner_is_active = owner_state.is_active if owner_state is not None else False
+        await indexer.index(snapshot, owner_is_active=owner_is_active)
     logger.info(
         "catalog-search-worker: indexed %s for product %s at revision %s "
         "(owner_is_active=%s)",

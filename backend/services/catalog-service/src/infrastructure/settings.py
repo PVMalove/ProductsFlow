@@ -1,5 +1,11 @@
 from pathlib import Path
 
+from kernel_platform.outbox.settings import (
+    DEFAULT_BATCH_SIZE,
+    DEFAULT_PUBLISH_TIMEOUT_SECONDS,
+    OutboxRetentionOptions,
+)
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Дефолт резолвится относительно расположения этого файла на диске
@@ -31,7 +37,15 @@ class Settings(BaseSettings):
     catalog_amqp_url: str = "amqp://guest:guest@localhost:5672/"
     catalog_opensearch_url: str = "http://localhost:9200"
     catalog_search_index_name: str = "catalog-products"
-    catalog_outbox_poll_interval_seconds: float = 5.0
+    catalog_outbox_poll_interval_seconds: float = Field(default=5.0, gt=0)
+    catalog_outbox_parallel_publishers: int = Field(default=2, ge=1, le=16)
+    catalog_outbox_batch_size: int = Field(default=DEFAULT_BATCH_SIZE, ge=1, le=1000)
+    catalog_outbox_publish_timeout_seconds: float = Field(
+        default=DEFAULT_PUBLISH_TIMEOUT_SECONDS, gt=0
+    )
+    catalog_outbox_retention: OutboxRetentionOptions = Field(
+        default_factory=OutboxRetentionOptions
+    )
     catalog_redis_url: str = "redis://localhost:6379/0"
     # Ровно 60с (issue #293 acceptance criterion 2) — TTL, не сложная
     # адресная инвалидация, и есть контракт свежести первой страницы поиска.
