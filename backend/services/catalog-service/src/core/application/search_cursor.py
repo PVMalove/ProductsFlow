@@ -7,12 +7,12 @@
 и режим сортировки, и её значение на границе страницы, и Product ID как
 обязательный тай-брейкер (ADR-декларация epic #283)."""
 
-import base64
-import binascii
 import enum
-import json
+import math
 import uuid
 from dataclasses import dataclass
+
+from core.application.cursor_encoding import decode_cursor_fields, encode_cursor_fields
 
 
 class ProductSortOption(enum.StrEnum):
@@ -51,8 +51,7 @@ class InvalidSearchCursorError(ValueError):
 
 def encode_search_cursor(cursor: SearchCursor) -> str:
     """Кодирует позицию поиска в непрозрачный курсор (см. `decode_search_cursor`)."""
-    raw = json.dumps([cursor.sort.value, cursor.sort_value, str(cursor.product_id)])
-    return base64.urlsafe_b64encode(raw.encode("utf-8")).decode("ascii")
+    return encode_cursor_fields(cursor.sort.value, cursor.sort_value, cursor.product_id)
 
 
 def decode_search_cursor(
@@ -65,21 +64,13 @@ def decode_search_cursor(
             сортировку, отличную от `expected_sort` (issue #291 acceptance
             criterion — смешанные cursor-параметры отклоняются)."""
     try:
-        raw = base64.urlsafe_b64decode(token.encode("ascii")).decode("utf-8")
-        sort_raw, value_raw, id_raw = json.loads(raw)
-        sort = ProductSortOption(sort_raw)
-        if sort is not expected_sort:
-            raise ValueError("Курсор закодирован под другую сортировку")
-        return SearchCursor(
-            sort=sort,
-            sort_value=float(value_raw),
-            product_id=uuid.UUID(id_raw),
-        )
-    except (
-        ValueError,
-        TypeError,
-        binascii.Error,
-        UnicodeDecodeError,
-        json.JSONDecodeError,
-    ) as exc:
+        value, product_id = decode_cursor_fields(token, expected_sort.value)
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+        ):
+            raise ValueError
+        return SearchCursor(expected_sort, float(value), product_id)
+    except (ValueError, TypeError, OverflowError) as exc:
         raise InvalidSearchCursorError("Некорректный курсор поиска") from exc

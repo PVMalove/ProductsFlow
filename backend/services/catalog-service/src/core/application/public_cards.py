@@ -1,7 +1,5 @@
 """Read-only Storefront product cards and their keyset cursor."""
 
-import base64
-import json
 import math
 import uuid
 from dataclasses import dataclass
@@ -9,6 +7,11 @@ from datetime import datetime
 from enum import StrEnum
 
 from contracts.product import ProductView
+from core.application.cursor_encoding import (
+    decode_cursor_fields,
+    encode_cursor_fields,
+    utc_cursor_datetime,
+)
 
 
 class CardSort(StrEnum):
@@ -49,32 +52,35 @@ class CardPage:
 
 def encode_cursor(cursor: CardCursor, sort: CardSort) -> str:
     value = cursor.value
-    data = [
-        sort.value,
-        value.isoformat() if isinstance(value, datetime) else value,
-        str(cursor.product_id),
-    ]
-    return base64.urlsafe_b64encode(json.dumps(data).encode()).decode("ascii")
+    if isinstance(value, datetime):
+        return encode_cursor_fields(
+            sort.value,
+            utc_cursor_datetime(value).isoformat(timespec="microseconds"),
+            cursor.product_id,
+        )
+    return encode_cursor_fields(sort.value, value, cursor.product_id)
 
 
 def decode_cursor(token: str, sort: CardSort) -> CardCursor:
-    if not 1 <= len(token) <= 512:
-        raise ValueError("invalid_cursor")
     try:
-        kind, value, product_id = json.loads(
-            base64.b64decode(token, altchars=b"-_", validate=True)
-        )
-        if kind != sort:
-            raise ValueError
+        value, product_id = decode_cursor_fields(token, sort.value)
         if sort is CardSort.NEWEST:
-            value = datetime.fromisoformat(value)
-            if value.tzinfo is not None:
+            if not isinstance(value, str):
                 raise ValueError
-        elif sort is CardSort.POPULAR:
+            return CardCursor(
+                product_id, utc_cursor_datetime(datetime.fromisoformat(value))
+            )
+        if sort is CardSort.POPULAR:
             if type(value) is not int or not 0 <= value < 2**63:
                 raise ValueError
-        elif type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+            return CardCursor(product_id, value)
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+            or value < 0
+        ):
             raise ValueError
-        return CardCursor(product_id=uuid.UUID(product_id), value=value)
-    except (ValueError, TypeError, AttributeError, OverflowError) as exc:
+        return CardCursor(product_id, value)
+    except (ValueError, TypeError, OverflowError) as exc:
         raise ValueError("invalid_cursor") from exc

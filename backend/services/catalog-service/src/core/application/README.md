@@ -35,3 +35,9 @@ Search Worker обновляет видимость товаров только 
 Из `backend/` выполните `make check pkg=catalog-service` и `make test pkg=catalog-service`.
 
 [README сервиса](../../../README.md)
+
+Курсоры HTTP-списка, gRPC-карточек и поиска передают массив
+`[sort, value, product_id]` в Base64 URL-safe. Декодеры читают курсоры C#
+с завершающим заполнением Base64 и без него. Время курсоров карточек
+нормализуется к UTC с микросекундной точностью. Поиск отклоняет
+неконечные значения `search_after` до обращения к OpenSearch.

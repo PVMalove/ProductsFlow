@@ -1,10 +1,10 @@
-import base64
-import binascii
-import json
 import math
-import uuid
 from datetime import datetime
 
+from core.application.cursor_encoding import (
+    decode_cursor_fields,
+    encode_cursor_fields,
+)
 from core.domain.repositories import CatalogListCursor, ProductListSortOption
 
 
@@ -18,8 +18,7 @@ def encode_catalog_cursor(cursor: CatalogListCursor) -> str:
         if isinstance(cursor.sort_value, datetime)
         else cursor.sort_value
     )
-    raw = json.dumps([cursor.sort.value, sort_value, str(cursor.product_id)])
-    return base64.urlsafe_b64encode(raw.encode("utf-8")).decode("ascii")
+    return encode_cursor_fields(cursor.sort.value, sort_value, cursor.product_id)
 
 
 def _decode_sort_value(sort: ProductListSortOption, value: object) -> datetime | float:
@@ -40,25 +39,11 @@ def decode_catalog_cursor(
     token: str, *, expected_sort: ProductListSortOption
 ) -> CatalogListCursor:
     try:
-        raw = base64.b64decode(
-            token.encode("ascii"), altchars=b"-_", validate=True
-        ).decode("utf-8")
-        sort_raw, value_raw, id_raw = json.loads(raw)
-        sort = ProductListSortOption(sort_raw)
-        if sort is not expected_sort:
-            raise ValueError("Курсор закодирован под другую сортировку")
-        if not isinstance(id_raw, str):
-            raise TypeError("ID товара в курсоре должен быть строкой")
+        value, product_id = decode_cursor_fields(token, expected_sort.value)
         return CatalogListCursor(
-            sort=sort,
-            sort_value=_decode_sort_value(sort, value_raw),
-            product_id=uuid.UUID(id_raw),
+            sort=expected_sort,
+            sort_value=_decode_sort_value(expected_sort, value),
+            product_id=product_id,
         )
-    except (
-        ValueError,
-        TypeError,
-        binascii.Error,
-        UnicodeError,
-        json.JSONDecodeError,
-    ) as exc:
+    except (ValueError, TypeError, OverflowError) as exc:
         raise InvalidCatalogCursorError("Некорректный курсор пагинации") from exc
