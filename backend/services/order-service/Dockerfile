@@ -56,6 +56,9 @@ CMD ["python", "-m", "hosts.saga_worker"]
 FROM runtime AS outbox_worker
 CMD ["python", "-m", "hosts.outbox_worker"]
 
+FROM runtime AS kafka_outbox_worker
+CMD ["python", "-m", "hosts.kafka_outbox_worker"]
+
 FROM runtime AS grpc_customer
 CMD ["python", "-m", "hosts.grpc_customer"]
 

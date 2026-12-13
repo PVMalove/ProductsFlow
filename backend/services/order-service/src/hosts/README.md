@@ -7,7 +7,8 @@
 - [`http_api/main.py`](http_api/main.py). Composition root REST v1/v2.
 - [`grpc_customer.py`](grpc_customer.py). Операции корзины и заказа с делегированной авторизацией.
 - [`saga_worker`](saga_worker/README.md). Приём результатов Inventory и Payment, таймауты и восстановление.
-- [`outbox_worker.py`](outbox_worker.py). Доставка RabbitMQ и Kafka-публикация завершённых заказов.
+- [`outbox_worker.py`](outbox_worker.py). Доставка команд и событий RabbitMQ.
+- [`kafka_outbox_worker.py`](kafka_outbox_worker.py). Самостоятельная Kafka-публикация из PostgreSQL.
 - [`migrator.py`](migrator.py). Миграции Order.
 
 - [Описание пакета http_api](http_api/README.md)
@@ -25,3 +26,5 @@
 ## Композиция и ресурсы
 
 REST использует PostgreSQL, Identity и Catalog. gRPC использует PostgreSQL, отдельный HTTP-клиент Keycloak и gRPC-клиент Catalog. Saga и outbox открывают RabbitMQ отдельно, а outbox также владеет подписками PostgreSQL на уведомления. Bootstrap проверяет PostgreSQL. Подробнее в [ADR 0017](../../../../../docs/adr/0017-dependency-injector-composition-roots.md).
+
+Kafka outbox открывает собственный пул PostgreSQL и Kafka-продюсер.
