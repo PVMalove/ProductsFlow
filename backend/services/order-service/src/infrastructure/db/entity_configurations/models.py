@@ -247,6 +247,10 @@ class ProcessedMessageModel(Base):
 class OrderKafkaDeliveryModel(Base):
     __tablename__ = "order_kafka_delivery"
     __table_args__ = (
+        CheckConstraint(
+            "(lease_token IS NULL) = (leased_until IS NULL)",
+            name="ck_order_kafka_delivery_lease",
+        ),
         Index(
             "ix_order_kafka_delivery_due",
             "next_attempt_at",
@@ -266,3 +270,5 @@ class OrderKafkaDeliveryModel(Base):
         DateTime(timezone=True), server_default=func.now()
     )
     delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    lease_token: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    leased_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

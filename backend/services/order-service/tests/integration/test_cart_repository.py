@@ -64,6 +64,9 @@ _KAFKA_REVISION = run_path(str(_VERSIONS_DIR / "fe1ccf225460_kafka_delivery.py")
 _KAFKA_EVENT_IDS_REVISION = run_path(
     str(_VERSIONS_DIR / "c9782a5e9061_kafka_event_ids.py")
 )
+_KAFKA_LEASES_REVISION = run_path(
+    str(_VERSIONS_DIR / "a1f6d92be047_kafka_delivery_leases.py")
+)
 _CUSTOMER_ANONYMIZATION_REVISION = run_path(
     str(_VERSIONS_DIR / "b3c6a3488a70_customer_anonymization.py")
 )
@@ -333,9 +336,35 @@ async def test_alembic_upgrade_to_head_matches_orm_metadata_and_downgrade_revert
                 )
                 is False
             )
+            await connection.run_sync(
+                lambda conn: _run(_KAFKA_LEASES_REVISION, conn, "upgrade")
+            )
+            deliveries = await connection.execute(
+                select(
+                    OrderKafkaDeliveryModel.outbox_id,
+                    OrderKafkaDeliveryModel.legacy_event_id,
+                    OrderKafkaDeliveryModel.lease_token,
+                    OrderKafkaDeliveryModel.leased_until,
+                )
+            )
+            assert set(deliveries.tuples()) == {
+                (existing_message_id, True, None, None),
+                (new_message_id, True, None, None),
+                (next_message_id, False, None, None),
+            }
             diffs = await connection.run_sync(_diff_against_orm_metadata)
             assert diffs == []
 
+            await connection.run_sync(
+                lambda conn: _run(_KAFKA_LEASES_REVISION, conn, "downgrade")
+            )
+            assert set(
+                await connection.scalars(select(OrderKafkaDeliveryModel.outbox_id))
+            ) == {
+                existing_message_id,
+                new_message_id,
+                next_message_id,
+            }
             await connection.run_sync(
                 lambda conn: _run(_KAFKA_EVENT_IDS_REVISION, conn, "downgrade")
             )
