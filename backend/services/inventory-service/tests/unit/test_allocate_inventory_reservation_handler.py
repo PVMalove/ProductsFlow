@@ -47,7 +47,9 @@ async def test_execute_allocates_active_reservation_and_saves_once() -> None:
         ],
     )
     reservation_repo = FakeReservationRepository([reservation])
-    handler = AllocateInventoryReservationCommandHandler(reservation_repo)
+    handler = AllocateInventoryReservationCommandHandler(
+        reservation_repo, clock=lambda: NOW
+    )
 
     await handler.execute(AllocateInventoryReservationCommand(order_id=order_id))
 
@@ -59,7 +61,9 @@ async def test_execute_allocates_active_reservation_and_saves_once() -> None:
 
 async def test_execute_is_a_noop_for_an_unknown_order_id() -> None:
     reservation_repo = FakeReservationRepository()
-    handler = AllocateInventoryReservationCommandHandler(reservation_repo)
+    handler = AllocateInventoryReservationCommandHandler(
+        reservation_repo, clock=lambda: NOW
+    )
 
     await handler.execute(AllocateInventoryReservationCommand(order_id=uuid.uuid4()))
 
@@ -79,10 +83,12 @@ async def test_execute_is_a_noop_for_an_already_allocated_reservation() -> None:
             )
         ],
     )
-    reservation.allocate()
+    reservation.allocate(now=NOW)
     reservation.pull_events()
     reservation_repo = FakeReservationRepository([reservation])
-    handler = AllocateInventoryReservationCommandHandler(reservation_repo)
+    handler = AllocateInventoryReservationCommandHandler(
+        reservation_repo, clock=lambda: NOW
+    )
 
     await handler.execute(AllocateInventoryReservationCommand(order_id=order_id))
 
@@ -105,7 +111,9 @@ async def test_execute_is_a_noop_for_a_released_reservation() -> None:
     reservation.release(reason="manual")
     reservation.pull_events()
     reservation_repo = FakeReservationRepository([reservation])
-    handler = AllocateInventoryReservationCommandHandler(reservation_repo)
+    handler = AllocateInventoryReservationCommandHandler(
+        reservation_repo, clock=lambda: NOW
+    )
 
     await handler.execute(AllocateInventoryReservationCommand(order_id=order_id))
 

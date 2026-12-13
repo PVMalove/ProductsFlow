@@ -9,6 +9,7 @@
 
 import asyncio
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
 import pytest_asyncio
@@ -445,3 +446,62 @@ async def test_full_cycle_reserve_allocate_release_transitions_status_and_restor
         await reserve_queue.cancel(reserve_tag)
         await allocate_queue.cancel(allocate_tag)
         await release_queue.cancel(release_tag)
+
+
+async def test_expired_reservation_acknowledges_allocation_without_event(
+    inventory_graph: Container,
+    channel: AbstractChannel,
+    command_session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    now = datetime.now(UTC)
+    order_id = uuid.uuid4()
+    async with command_session_factory.begin() as session:
+        session.add(
+            ReservationModel(
+                order_id=order_id,
+                status="active",
+                expires_at=now - timedelta(minutes=1),
+                created_at=now - timedelta(minutes=16),
+            )
+        )
+
+    command = _allocate_command(order_id)
+    queue = await declare_command_topology(channel, command.command_type)
+    await queue.purge()
+    exchange = await channel.get_exchange(COMMANDS_EXCHANGE_NAME)
+    handlers = build_command_handlers(inventory_graph)
+    consumer_tag = await consume_command(
+        queue, command_session_factory, handlers[command.command_type]
+    )
+    try:
+        await publish_command(exchange, command, timeout_seconds=5.0)
+        async with asyncio.timeout(5):
+            while True:
+                async with command_session_factory() as session:
+                    processed = await session.scalar(
+                        select(InboxMessage.command_id).where(
+                            InboxMessage.command_id == command.command_id
+                        )
+                    )
+                    if processed is not None:
+                        reservation = await session.get(ReservationModel, order_id)
+                        assert reservation is not None
+                        assert reservation.status == "active"
+                        assert (
+                            await session.scalar(
+                                select(OutboxMessage.id).where(
+                                    OutboxMessage.aggregate_id == order_id,
+                                    OutboxMessage.event_type
+                                    == "inventory.allocated.v1",
+                                )
+                            )
+                            is None
+                        )
+                        break
+                await asyncio.sleep(0.05)
+    finally:
+        await queue.cancel(consumer_tag)
+        async with command_session_factory.begin() as session:
+            reservation = await session.get(ReservationModel, order_id)
+            if reservation is not None:
+                await session.delete(reservation)
