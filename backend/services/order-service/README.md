@@ -50,9 +50,23 @@ PostgreSQL уведомляет издателей команд и событи�
 
 `ORDER_KAFKA_BOOTSTRAP_SERVERS` включает доставку `order.completed.v1` в Kafka-топик `productsflow.order.events.v1`. PostgreSQL ставит задание Kafka в той же транзакции, где сохраняется новое событие outbox. Миграция ставит в очередь ещё не опубликованные на момент обновления завершения.
 
-RabbitMQ и Kafka обрабатывают свои подтверждения и повторы независимо. Команды саги и публикация доменных событий RabbitMQ продолжаются при отказе Kafka. Повтор Kafka сохраняет идентификатор события и ключ партиции заказа.
+Команды и события RabbitMQ доставляет `order-outbox-worker`. Для Kafka
+запускается отдельный `order-kafka-outbox-worker` с собственным пулом
+PostgreSQL. Повтор Kafka сохраняет идентификатор события и ключ партиции заказа.
 
 Для TLS с частным центром сертификации укажите `ORDER_KAFKA_CA_FILE` под `/run/order-kafka-ca`. Для изолированной локальной проверки разрешён `ORDER_KAFKA_ALLOW_PLAINTEXT=true`.
+
+Из `backend/` запустите локальный Kafka и его издателя:
+
+```bash
+docker compose -f docker-compose.yml -f services/order-service/docker-compose.kafka.yml \
+  --profile order-kafka up -d --build order-kafka-outbox-worker
+```
+
+Брокер доступен с хоста на `localhost:9094`. Инициализатор создаёт топики
+событий, команд и ответов саги, а также по одному DLQ на каждый топик.
+Для приёма ответов на том же брокере запустите `order-worker` с этим
+Compose-файлом. Команды основной саги доставляются через RabbitMQ.
 
 ## Внутренний gRPC для Storefront
 

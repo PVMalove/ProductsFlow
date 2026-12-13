@@ -2,8 +2,10 @@ import logging
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 
-from kernel_platform.outbox.settings import DEFAULT_PUBLISH_TIMEOUT_SECONDS
-from messaging_rabbitmq.outbox import compute_backoff
+from kernel_platform.outbox.settings import (
+    DEFAULT_PUBLISH_TIMEOUT_SECONDS,
+    compute_backoff,
+)
 from persistence_postgres.outbox.models import OutboxMessage
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
