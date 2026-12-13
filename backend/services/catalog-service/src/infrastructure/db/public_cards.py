@@ -14,7 +14,10 @@ from core.application.public_cards import (
     encode_cursor,
 )
 from core.application.views import product_view
-from infrastructure.db.entity_configurations.models import ProductModel
+from infrastructure.db.entity_configurations.models import (
+    ProductImageModel,
+    ProductModel,
+)
 from infrastructure.db.owner_read_model import OwnerReadModelRow
 from infrastructure.db.product_repository import _to_domain
 from infrastructure.db.product_sales import ProductSalesRow
@@ -23,7 +26,7 @@ from infrastructure.db.product_stock import ProductStockRow
 
 def _public_cards():
     return (
-        select(ProductModel, ProductStockRow.available_stock)
+        select(ProductModel, ProductStockRow.available_stock, ProductImageModel.s3_key)
         .join(OwnerReadModelRow, OwnerReadModelRow.user_id == ProductModel.user_id)
         .outerjoin(
             ProductStockRow,
@@ -32,12 +35,17 @@ def _public_cards():
                 ProductModel.tenant_id.is_(None),
             ),
         )
+        .outerjoin(ProductImageModel, ProductImageModel.product_id == ProductModel.id)
         .where(ProductModel.is_active.is_(True), OwnerReadModelRow.is_active.is_(True))
     )
 
 
-def _card(product: ProductModel, available: int | None) -> PublicCard:
-    return PublicCard(product_view(_to_domain(product)), (available or 0) > 0)
+def _card(
+    product: ProductModel, available: int | None, image_s3_key: str | None
+) -> PublicCard:
+    return PublicCard(
+        product_view(_to_domain(product)), (available or 0) > 0, image_s3_key
+    )
 
 
 class PublicCardRepository:
@@ -50,7 +58,10 @@ class PublicCardRepository:
         rows = await self._session.execute(
             _public_cards().where(ProductModel.id.in_(product_ids))
         )
-        return {product.id: _card(product, available) for product, available in rows}
+        return {
+            product.id: _card(product, available, key)
+            for product, available, key in rows
+        }
 
     async def list(self, query: CardQuery) -> CardPage:
         stmt = _public_cards()
@@ -96,8 +107,9 @@ class PublicCardRepository:
         page = rows[: query.limit]
         cursor = None
         if len(rows) > query.limit:
-            product, _, value = page[-1]
+            product, _, _, value = page[-1]
             cursor = encode_cursor(CardCursor(product.id, value), query.sort)
         return CardPage(
-            [_card(product, available) for product, available, _ in page], cursor
+            [_card(product, available, key) for product, available, key, _ in page],
+            cursor,
         )

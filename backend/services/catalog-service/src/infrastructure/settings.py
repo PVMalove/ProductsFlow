@@ -22,6 +22,7 @@ _DEFAULT_SEED_PLACEHOLDER_IMAGE_PATH = str(
 class Settings(BaseSettings):
     app_env: str = "dev"
     catalog_database_url: str = ""
+    catalog_read_model_database_url: str = ""
     catalog_tenant_required: bool = False
     catalog_grpc_read_token_file: str = ""
     catalog_checkout_keycloak_issuer: str = ""

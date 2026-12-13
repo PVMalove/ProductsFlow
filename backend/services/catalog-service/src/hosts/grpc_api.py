@@ -40,6 +40,7 @@ from core.application.tenant_scope import (
 )
 from core.container import Container, build_container, resolve, resources
 from hosts.grpc_read import CatalogReadService
+from infrastructure.db.engine import build_engine
 from infrastructure.db.product_repository import ProductRepository
 from infrastructure.db.tenancy import is_tenant_member
 from infrastructure.settings import Settings, settings
@@ -257,6 +258,18 @@ async def main(container: Container | None = None) -> None:
             token_file = options.catalog_grpc_read_token_file
             token = Path(token_file).read_text().strip() if token_file else ""
             if token:
+                card_sessions = None
+                if options.catalog_read_model_database_url:
+                    card_engine = build_engine(
+                        options.catalog_read_model_database_url,
+                        pool_size=options.db_pool_size,
+                        max_overflow=options.db_max_overflow,
+                        pool_recycle=options.db_pool_recycle,
+                    )
+                    contexts.push_async_callback(card_engine.dispose)
+                    card_sessions = async_sessionmaker(
+                        card_engine, expire_on_commit=False
+                    )
                 signer = await contexts.enter_async_context(
                     (await resolve(graph.storage)).image_url_signer()
                 )
@@ -268,6 +281,7 @@ async def main(container: Container | None = None) -> None:
                         search,
                         token,
                         tenant_required=options.catalog_tenant_required,
+                        card_sessions=card_sessions,
                     ),
                     server,
                 )
