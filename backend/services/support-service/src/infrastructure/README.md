@@ -20,3 +20,9 @@
 Из `backend/` выполните `make check pkg=support-service` и `make test pkg=support-service`.
 
 [README сервиса](../../README.md)
+
+`cqrs_metrics.py` регистрирует исходы и длительность команд и запросов
+Ticket. HTTP-хост публикует счётчик `support_cqrs_requests_total` и
+гистограмму `support_cqrs_duration_ms` через существующий `/metrics`.
+Метки содержат тип операции и категорию исхода. Идентификаторы, тексты
+обращений и данные авторизации в метрики не попадают.

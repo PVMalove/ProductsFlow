@@ -39,6 +39,7 @@ def create_app(container: Container | None = None) -> FastAPI:
     graph = container if container is not None else build_container(settings)
     configure_logging(graph.config.app_env(), "support-service")
     registry = CollectorRegistry(auto_describe=True)
+    registry.register(graph.cqrs_metrics())
     ProcessCollector(registry=registry)
     PlatformCollector(registry=registry)
     GCCollector(registry=registry)

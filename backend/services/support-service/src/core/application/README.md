@@ -19,3 +19,6 @@
 Из `backend/` выполните `make check pkg=support-service` и `make test pkg=support-service`.
 
 [README сервиса](../../../README.md)
+
+Команды и запросы Ticket подключаются через декоратор метрик в контейнере.
+Обработчики сохраняют исходные результаты и исключения.

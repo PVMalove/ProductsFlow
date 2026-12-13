@@ -242,6 +242,21 @@ async def test_support_http_flow_covers_tickets_and_actor_states(
     assert forbidden_admin_detail.status_code == 403
     assert forbidden_admin_detail.json()["error"]["code"] == "FORBIDDEN"
 
+    unknown_ticket = await client.get(
+        f"/api/v1/tickets/{uuid4()}", headers=user_headers
+    )
+    assert unknown_ticket.status_code == 404
+    metrics = await client.get("/metrics")
+    assert metrics.status_code == 200
+    assert (
+        'support_cqrs_requests_total{error_type="none",handler="CreateTicketCommand",'
+        'kind="command",outcome="success"} 1.0'
+    ) in metrics.text
+    assert (
+        'support_cqrs_duration_ms_count{error_type="NotFound",handler="GetTicketDetailQuery",'
+        'kind="query",outcome="failure"} 1.0'
+    ) in metrics.text
+
     row = await db_session.get(UserProjectionRow, user_id)
     assert row is not None
     row.is_active = False
