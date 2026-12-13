@@ -27,11 +27,9 @@ async def run_once(
     *,
     now: datetime,
 ) -> int:
-    """Один sweep-проход: одна транзакция на каждый просроченный `ACTIVE`-
-    резерв, повторяется, пока `claim_expired` находит хотя бы один. Возвращает
-    число освобождённых резервов — тестируемо через фиксированный `now`."""
+    """Освободить до batch_limit резервов, фиксируя каждый отдельно."""
     released = 0
-    while True:
+    for _ in range(graph.config.inventory_reservation_sweep_batch_limit()):
         async with session_factory() as session:
             async with session.begin():
                 reservation_repo = graph.message_reservations(session=session)
@@ -48,6 +46,7 @@ async def run_once(
                     )
                 )
         released += 1
+    return released
 
 
 async def run(
