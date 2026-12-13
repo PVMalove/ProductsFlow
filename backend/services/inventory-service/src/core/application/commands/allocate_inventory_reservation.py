@@ -8,7 +8,9 @@ message-driven use case, тот же приём, что `release_inventory_reser
 конструктора доказывает отсутствие побочного эффекта на остаток."""
 
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 from core.domain.repositories import ReservationRepository
 
@@ -23,19 +25,25 @@ class AllocateInventoryReservationCommandHandler:
     Business Logic Summary
 
     Context & Purpose: Переводит живой резерв заказа целиком из ACTIVE в ALLOCATED.
-    Validations: несуществующий/уже неактивный (не ACTIVE) резерв — no-op, не исключение (легитимный повтор не должен уехать в DLQ).
+    Validations: несуществующий, просроченный или неактивный резерв — no-op, не исключение (легитимный повтор не должен уехать в DLQ).
     Side Effects: `Reservation` переходит в ALLOCATED (+ `InventoryAllocated` в outbox через `save()`). `Inventory.reserved` не меняется.
     """
 
-    def __init__(self, reservation_repo: ReservationRepository) -> None:
+    def __init__(
+        self,
+        reservation_repo: ReservationRepository,
+        *,
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> None:
         self._reservation_repo = reservation_repo
+        self._clock = clock
 
     async def execute(self, command: AllocateInventoryReservationCommand) -> None:
         reservation = await self._reservation_repo.get_by_order_id(command.order_id)
         if reservation is None:
             return
 
-        result = reservation.allocate()
+        result = reservation.allocate(now=self._clock())
         if result.is_err:
             return
 

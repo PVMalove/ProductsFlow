@@ -154,15 +154,13 @@ class Reservation(Entity[uuid.UUID]):
         )
         return Result[None].ok(None)
 
-    def allocate(self) -> Result[None]:
-        """Переводит живой резерв ACTIVE -> ALLOCATED (issue #373, ADR 0016).
-        Идемпотентный guard в том же стиле, что `release()`: повторный
-        allocate уже аллоцированного (или неактивного) резерва — `Result.fail`,
-        не исключение, без повторной публикации события. Не трогает
-        `Inventory.reserved` — сумма уже учтена `reserve()`, ALLOCATED остаётся
-        «живым» статусом для инварианта остатка."""
+    def allocate(self, *, now: datetime) -> Result[None]:
+        """Выделяет активный резерв до истечения TTL."""
         if self.status is not ReservationStatus.ACTIVE:
             return Result[None].fail(InventoryErrors.reservation_not_active())
+
+        if now >= self.expires_at:
+            return Result[None].fail(InventoryErrors.reservation_expired())
 
         self.status = ReservationStatus.ALLOCATED
         confirmed_lines = tuple(
@@ -171,6 +169,8 @@ class Reservation(Entity[uuid.UUID]):
             if line.status is ReservationLineStatus.CONFIRMED
         )
         self.add_domain_event(
-            InventoryAllocated(order_id=self.id, allocated_lines=confirmed_lines)
+            InventoryAllocated(
+                order_id=self.id, allocated_lines=confirmed_lines, occurred_on_utc=now
+            )
         )
         return Result[None].ok(None)

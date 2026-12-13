@@ -60,3 +60,7 @@ class InventoryErrors:
             "reservation_not_active",
             "Резерв не находится в активном состоянии",
         )
+
+    @staticmethod
+    def reservation_expired() -> Error:
+        return Error.conflict("reservation_expired", "Срок действия резерва истёк")

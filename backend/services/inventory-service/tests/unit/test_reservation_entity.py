@@ -106,7 +106,7 @@ def test_allocate_from_active_transitions_to_allocated_and_emits_event() -> None
     )
     reservation.pull_events()
 
-    result = reservation.allocate()
+    result = reservation.allocate(now=NOW)
 
     assert result.is_ok
     assert reservation.status is ReservationStatus.ALLOCATED
@@ -115,6 +115,7 @@ def test_allocate_from_active_transitions_to_allocated_and_emits_event() -> None
     event = events[0]
     assert isinstance(event, InventoryAllocated)
     assert event.event_type == "inventory.allocated.v1"
+    assert event.occurred_on_utc == NOW
     assert event.order_id == reservation.id
     assert event.allocated_lines == ((confirmed.product_id, 4),)
 
@@ -127,11 +128,11 @@ def test_allocate_twice_is_rejected_as_an_idempotent_guard() -> None:
         now=NOW,
     )
     reservation.pull_events()
-    first = reservation.allocate()
+    first = reservation.allocate(now=NOW)
     assert first.is_ok
     reservation.pull_events()
 
-    second = reservation.allocate()
+    second = reservation.allocate(now=NOW)
 
     assert second.is_err
     assert second.error.code == "reservation_not_active"
@@ -153,7 +154,7 @@ def test_allocate_on_released_or_expired_reservation_is_rejected(
     reservation.release(reason=reason)  # type: ignore[arg-type]
     reservation.pull_events()
 
-    result = reservation.allocate()
+    result = reservation.allocate(now=NOW)
 
     assert result.is_err
     assert result.error.code == "reservation_not_active"
@@ -169,7 +170,7 @@ def test_release_from_allocated_transitions_to_released_keeping_confirmed_lines(
         uuid.uuid4(), lines=[confirmed, unavailable], ttl_minutes=15, now=NOW
     )
     reservation.pull_events()
-    reservation.allocate()
+    reservation.allocate(now=NOW)
     reservation.pull_events()
 
     result = reservation.release(reason="manual")
@@ -193,7 +194,7 @@ def test_release_twice_after_allocation_is_rejected_as_idempotent_guard() -> Non
         now=NOW,
     )
     reservation.pull_events()
-    reservation.allocate()
+    reservation.allocate(now=NOW)
     reservation.pull_events()
     first = reservation.release(reason="manual")
     assert first.is_ok
@@ -204,4 +205,21 @@ def test_release_twice_after_allocation_is_rejected_as_idempotent_guard() -> Non
     assert second.is_err
     assert second.error.code == "reservation_not_active"
     assert reservation.status is ReservationStatus.RELEASED
+    assert reservation.pull_events() == []
+
+
+def test_active_reservation_cannot_be_allocated_at_the_ttl_boundary() -> None:
+    reservation = Reservation.create(
+        uuid.uuid4(),
+        lines=[_line(ReservationLineStatus.CONFIRMED)],
+        ttl_minutes=15,
+        now=NOW,
+    )
+    reservation.pull_events()
+
+    result = reservation.allocate(now=reservation.expires_at)
+
+    assert result.is_err
+    assert result.error.code == "reservation_expired"
+    assert reservation.status is ReservationStatus.ACTIVE
     assert reservation.pull_events() == []

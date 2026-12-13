@@ -27,3 +27,8 @@ TTL-воркер освобождает до 50 просроченных рез�
 предел от 1 до 500, `INVENTORY_RESERVATION_SWEEP_INTERVAL_SECONDS` задаёт паузу
 между проходами. `INVENTORY_RESERVATION_SWEEP_ENABLED=false` отключает
 плановую очистку. Обработчики команд RabbitMQ продолжают работу.
+
+После блокировки строки команда `inventory.allocate.v1` проверяет TTL по
+текущему времени UTC. При истёкшем TTL команда подтверждается без
+`inventory.allocated.v1`. Освобождение позиции остаётся за TTL-очисткой
+или явной командой release.
