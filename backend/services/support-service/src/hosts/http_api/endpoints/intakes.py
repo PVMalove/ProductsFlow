@@ -1,4 +1,3 @@
-import asyncio
 from collections.abc import Callable
 from typing import Annotated
 from urllib.parse import unquote
@@ -6,14 +5,23 @@ from uuid import UUID
 
 from dependency_injector.wiring import Provide, inject
 from fastapi import APIRouter, Depends, Header, Request, Response
-from kernel_platform.http.errors import ApiError
+from kernel_domain.errors import Error, ErrorType
+from kernel_domain.result import Result
+from kernel_platform.http.errors import ApiError, status_code_for_error_type
 from kernel_platform.security import Actor
 from pydantic import BaseModel, Field
-from redis.asyncio import Redis
-from redis.exceptions import RedisError
-from sqlalchemy.ext.asyncio import AsyncSession
 
+from contracts.intake import IntakeView
+from core.application.commands.accept_intake import (
+    AcceptSupportIntakeCommand,
+    AcceptSupportIntakeCommandHandler,
+    validate_intake_identity,
+)
 from core.application.ports import UserProjectionPort
+from core.application.queries.get_intake import (
+    GetSupportIntakeQuery,
+    GetSupportIntakeQueryHandler,
+)
 from core.container import Container
 from hosts.http_api.auth import resolve_actor
 from hosts.http_api.problem_route import SupportProblemRoute
@@ -23,13 +31,7 @@ from hosts.http_api.support_credentials import (
     same_origin_read,
     verified_subject,
 )
-from infrastructure.audio.storage import (
-    MAX_AUDIO_BYTES,
-    AudioStorage,
-    AudioStorageError,
-)
-from infrastructure.db.entity_configurations.models import IntakeRow
-from infrastructure.db.intakes import IntakeConflict, accept
+from infrastructure.audio.storage import MAX_AUDIO_BYTES, AudioStorage
 
 
 class TextInput(BaseModel):
@@ -37,36 +39,19 @@ class TextInput(BaseModel):
     body: str = Field(min_length=1, max_length=10_000)
 
 
-class IntakeView(BaseModel):
-    id: UUID
-    status: str
-    ticket_id: UUID | None
-    failure_code: str | None
-
-
-def _view(row: IntakeRow) -> IntakeView:
-    return IntakeView(
-        id=row.id,
-        status=row.status,
-        ticket_id=row.ticket_id,
-        failure_code=row.failure_code,
+def _api_error(error: Error) -> ApiError:
+    status = (
+        503
+        if error.type is ErrorType.FAILURE
+        else status_code_for_error_type(error.type)
     )
+    return ApiError(status_code=status, code=error.code, message=error.description)
 
 
-def _valid(key: UUID, subject: str) -> None:
-    if not key.int or not 0 < len(subject) <= 200 or "\x00" in subject:
-        raise ApiError(
-            status_code=400, code="invalid_intake", message="Некорректное обращение"
-        )
-
-
-async def _wake(redis: Redis | None, stream: str, intake_id: UUID) -> None:
-    if redis is not None:
-        try:
-            async with asyncio.timeout(0.5):
-                await redis.xadd(stream, {"id": str(intake_id)}, maxlen=4096)
-        except RedisError, TimeoutError:
-            pass
+def _intake_view(result: Result[IntakeView]) -> IntakeView:
+    if result.is_err:
+        raise _api_error(result.error)
+    return result.value
 
 
 def _accepted(request: Request, response: Response, view: IntakeView) -> IntakeView:
@@ -124,15 +109,13 @@ def build_router() -> tuple[APIRouter, APIRouter, Callable[..., object]]:
         payload: TextInput,
         idempotency_key: IdempotencyKey,
         actor: Annotated[Actor, Depends(intake_actor)],
-        session: Annotated[AsyncSession, Depends(Provide[Container.request_session])],
+        handler: Annotated[
+            AcceptSupportIntakeCommandHandler, Depends(Provide[Container.accept_intake])
+        ],
         request: Request,
         response: Response,
         enabled: Annotated[
             bool, Depends(Provide[Container.config.support_intakes_enabled])
-        ],
-        redis: Annotated[Redis | None, Depends(Provide[Container.redis])],
-        stream: Annotated[
-            str, Depends(Provide[Container.config.support_intake_stream])
         ],
     ) -> IntakeView:
         if not enabled:
@@ -141,30 +124,12 @@ def build_router() -> tuple[APIRouter, APIRouter, Callable[..., object]]:
                 code="intakes_unavailable",
                 message="Приём обращений недоступен",
             )
-        subject, body = payload.subject.strip(), payload.body.strip()
-        _valid(idempotency_key, subject)
-        if not body or "\x00" in body:
-            raise ApiError(
-                status_code=400, code="invalid_intake", message="Текст обращения пуст"
+        result = await handler.execute(
+            AcceptSupportIntakeCommand(
+                actor.id, idempotency_key, payload.subject, body=payload.body
             )
-        try:
-            row = await accept(
-                session,
-                user_id=actor.id,
-                request_key=idempotency_key,
-                subject=subject,
-                body=body,
-            )
-        except IntakeConflict:
-            raise ApiError(
-                status_code=409,
-                code="idempotency_key_conflict",
-                message="Ключ уже использован",
-            ) from None
-        view = _view(row)
-        await session.commit()
-        await _wake(redis, stream, view.id)
-        return _accepted(request, response, view)
+        )
+        return _accepted(request, response, _intake_view(result))
 
     @router.post("/voice", status_code=202)
     @router_v2.post("/voice", status_code=202)
@@ -172,7 +137,9 @@ def build_router() -> tuple[APIRouter, APIRouter, Callable[..., object]]:
     async def voice_intake(
         idempotency_key: IdempotencyKey,
         actor: Annotated[Actor, Depends(intake_actor)],
-        session: Annotated[AsyncSession, Depends(Provide[Container.request_session])],
+        handler: Annotated[
+            AcceptSupportIntakeCommandHandler, Depends(Provide[Container.accept_intake])
+        ],
         request: Request,
         response: Response,
         subject_header: Annotated[
@@ -180,10 +147,6 @@ def build_router() -> tuple[APIRouter, APIRouter, Callable[..., object]]:
         ],
         enabled: Annotated[
             bool, Depends(Provide[Container.config.support_intakes_enabled])
-        ],
-        redis: Annotated[Redis | None, Depends(Provide[Container.redis])],
-        stream: Annotated[
-            str, Depends(Provide[Container.config.support_intake_stream])
         ],
         storage: Annotated[
             AudioStorage | None, Depends(Provide[Container.audio_storage])
@@ -196,7 +159,8 @@ def build_router() -> tuple[APIRouter, APIRouter, Callable[..., object]]:
                 message="Приём аудио недоступен",
             )
         subject = unquote(subject_header).strip()
-        _valid(idempotency_key, subject)
+        if error := validate_intake_identity(actor.id, idempotency_key, subject):
+            raise _api_error(error)
         audio = bytearray()
         async for chunk in request.stream():
             if len(audio) + len(chunk) > MAX_AUDIO_BYTES:
@@ -210,46 +174,12 @@ def build_router() -> tuple[APIRouter, APIRouter, Callable[..., object]]:
             raise ApiError(
                 status_code=400, code="empty_audio", message="Аудио отсутствует"
             )
-        raw = bytes(audio)
-        try:
-            row = await accept(
-                session,
-                user_id=actor.id,
-                request_key=idempotency_key,
-                subject=subject,
-                audio=raw,
+        result = await handler.execute(
+            AcceptSupportIntakeCommand(
+                actor.id, idempotency_key, subject, audio=bytes(audio)
             )
-        except IntakeConflict:
-            raise ApiError(
-                status_code=409,
-                code="idempotency_key_conflict",
-                message="Ключ уже использован",
-            ) from None
-
-        pending = _view(row)
-        await session.commit()
-        if pending.status == "uploading":
-            # Keep the row locked until workers can see the uploaded object.
-            # The stable key and lock prevent retries from restoring deleted audio.
-            async with session.begin():
-                updated = await session.get(
-                    IntakeRow, pending.id, with_for_update=True, populate_existing=True
-                )
-                assert updated is not None
-                if updated.status == "uploading":
-                    try:
-                        async with asyncio.timeout(20):
-                            await storage.put(updated.id, raw)
-                    except AudioStorageError, TimeoutError:
-                        raise ApiError(
-                            status_code=503,
-                            code="audio_storage_unavailable",
-                            message="Хранилище аудио недоступно",
-                        ) from None
-                    updated.status = "queued"
-                pending = _view(updated)
-            await _wake(redis, stream, pending.id)
-        return _accepted(request, response, pending)
+        )
+        return _accepted(request, response, _intake_view(result))
 
     @router.get("/{intake_id}")
     @router_v2.get("/{intake_id}")
@@ -257,15 +187,14 @@ def build_router() -> tuple[APIRouter, APIRouter, Callable[..., object]]:
     async def intake_status(
         intake_id: UUID,
         actor: Annotated[Actor, Depends(intake_actor)],
-        session: Annotated[AsyncSession, Depends(Provide[Container.request_session])],
+        handler: Annotated[
+            GetSupportIntakeQueryHandler, Depends(Provide[Container.get_intake])
+        ],
         response: Response,
     ) -> IntakeView:
-        row = await session.get(IntakeRow, intake_id)
-        if row is None or row.user_id != actor.id:
-            raise ApiError(
-                status_code=404, code="intake_not_found", message="Обращение не найдено"
-            )
+        result = await handler.execute(GetSupportIntakeQuery(intake_id, actor.id))
+        view = _intake_view(result)
         response.headers["Cache-Control"] = "no-store"
-        return _view(row)
+        return view
 
     return router, router_v2, intake_actor

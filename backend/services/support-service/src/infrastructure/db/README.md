@@ -7,7 +7,8 @@
 - [`alembic`](alembic)
 - [`engine.py`](engine.py)
 - [`entity_configurations`](entity_configurations)
-- [`intakes.py`](intakes.py)
+- [`intakes.py`](intakes.py). Идемпотентное сохранение и очереди обработки.
+- [`intake_gateway.py`](intake_gateway.py). Приём текста и аудио, чтение статуса по автору и сигнал Redis после коммита.
 - [`telegram.py`](telegram.py)
 - [`telegram_receipts.py`](telegram_receipts.py)
 - [`ticket_repository.py`](ticket_repository.py)

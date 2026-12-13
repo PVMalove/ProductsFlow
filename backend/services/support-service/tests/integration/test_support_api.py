@@ -522,6 +522,11 @@ async def test_telegram_webhook_persists_authenticated_private_text_once(
             assert granted.status_code == 200
             assert granted.headers["cache-control"] == "no-store"
             code = granted.json()["code"]
+            metrics = await client.get("/metrics")
+            assert (
+                'support_cqrs_requests_total{error_type="none",handler="IssueTelegramGrantCommand",'
+                'kind="command",outcome="success"} 1.0'
+            ) in metrics.text
             headers = {"X-Telegram-Bot-Api-Secret-Token": env_secret}
             rejected = await client.post(path + "/webhook", json=update(0, "untrusted"))
             assert rejected.status_code == 401
@@ -717,6 +722,15 @@ async def test_voice_intake_is_idempotent_and_cleans_audio_after_ticket_commit(
                 },
             )
             assert foreign.status_code == 404
+            metrics = await client.get("/metrics")
+            assert (
+                'support_cqrs_requests_total{error_type="Conflict",handler="AcceptSupportIntakeCommand",'
+                'kind="command",outcome="failure"} 1.0'
+            ) in metrics.text
+            assert (
+                'support_cqrs_requests_total{error_type="NotFound",handler="GetSupportIntakeQuery",'
+                'kind="query",outcome="failure"} 1.0'
+            ) in metrics.text
 
             work = await claim(sessions)
             assert work is not None and work.intake_id == intake_id and work.is_voice

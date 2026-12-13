@@ -193,3 +193,13 @@ async def prune_updates(sessions: async_sessionmaker[AsyncSession]) -> None:
         await session.execute(
             delete(TelegramLinkRow).where(TelegramLinkRow.expires_at < func.now())
         )
+
+
+class SqlTelegramGrants:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def issue(self, author_id: UUID) -> str:
+        code = await issue_grant(self._session, author_id)
+        await self._session.commit()
+        return code
