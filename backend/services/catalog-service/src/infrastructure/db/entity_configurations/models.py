@@ -15,17 +15,29 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
+from infrastructure.db.tenancy import TenantScopedRow
+
 # Тот же `Base` (и, значит, `Base.metadata`), что и `kernel_platform`'овский
 # `OutboxMessage` (ADR 0010) — так тесты (`Base.metadata.create_all`) и
 # написанная вручную Alembic-ревизия видят все таблицы catalog-service вместе.
 
 
-class ProductModel(Base):
+class ProductModel(TenantScopedRow, Base):
     __tablename__ = "products"
     __table_args__ = (
         Index("ix_products_category", "category"),
         Index("ix_products_price", "price"),
         Index("ix_products_user_id", "user_id"),
+        Index(
+            "ix_catalog_products_tenant_created",
+            "tenant_id",
+            "is_active",
+            "created_at",
+            "id",
+        ),
+        Index(
+            "ix_catalog_products_tenant_price", "tenant_id", "is_active", "price", "id"
+        ),
         Index("ix_products_is_active_created_at_id", "is_active", "created_at", "id"),
     )
 
@@ -44,7 +56,7 @@ class ProductModel(Base):
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
-class ProductImageModel(Base):
+class ProductImageModel(TenantScopedRow, Base):
     __tablename__ = "product_images"
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)

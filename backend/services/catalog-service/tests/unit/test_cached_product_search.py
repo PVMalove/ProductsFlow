@@ -5,6 +5,7 @@ from kernel_platform.pagination import Page, PageInfo
 
 from contracts.product import ProductView
 from core.application.search_cursor import ProductSortOption, SearchCursor
+from core.application.tenant_scope import bind_catalog_tenant
 from infrastructure.metrics.search_metrics import SEARCH_CACHE_REQUESTS
 from infrastructure.search.cache import CachedProductSearch
 
@@ -249,3 +250,17 @@ async def test_corrupted_cache_entry_is_treated_as_a_miss() -> None:
 
     assert page == _PAGE
     assert len(inner.calls) == 2
+
+
+async def test_cache_keys_separate_tenants_and_legacy_products() -> None:
+    inner = FakeProductSearch()
+    redis = FakeRedis()
+    cache = CachedProductSearch(inner, redis, ttl_seconds=60)
+
+    for tenant in (uuid.uuid4(), uuid.uuid4(), None):
+        with bind_catalog_tenant(tenant):
+            assert await cache.search("drill") == _PAGE
+            assert await cache.search("drill") == _PAGE
+
+    assert len(inner.calls) == 3
+    assert len(redis.store) == 3

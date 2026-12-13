@@ -2,6 +2,8 @@
 
 import hmac
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import NoReturn
 
 import grpc
@@ -15,6 +17,11 @@ from core.application.ports import ProductImageUrlBuilder, ProductSearchPort
 from core.application.public_cards import CardQuery, CardSort, decode_cursor
 from core.application.queries.attach_image_urls import attach_image_urls
 from core.application.search_cursor import ProductSortOption, decode_search_cursor
+from core.application.tenant_scope import (
+    CATALOG_TENANT_HEADER,
+    bind_catalog_tenant,
+    parse_catalog_tenant,
+)
 from infrastructure.db.product_repository import ProductRepository
 from infrastructure.db.public_cards import PublicCardRepository
 
@@ -93,14 +100,31 @@ class CatalogReadService:
         bucket_name: str,
         search: ProductSearchPort,
         service_token: str,
+        *,
+        tenant_required: bool = False,
     ) -> None:
         self._sessions = sessions
+        self._tenant_required = tenant_required
         self._storage = storage
         self._bucket_name = bucket_name
         self._search = search
         self._token = service_token.encode()
 
-    async def _authorize(self, context: grpc.aio.ServicerContext) -> None:
+    async def _authorize(self, context: grpc.aio.ServicerContext) -> uuid.UUID | None:
+        tenant = None
+        if self._tenant_required:
+            try:
+                tenant = parse_catalog_tenant(
+                    [
+                        value
+                        for key, value in context.invocation_metadata()
+                        if key == CATALOG_TENANT_HEADER
+                    ]
+                )
+            except ValueError:
+                await _abort(
+                    context, grpc.StatusCode.INVALID_ARGUMENT, "invalid_catalog_tenant"
+                )
         values = [
             value.encode()
             for key, value in context.invocation_metadata()
@@ -115,6 +139,16 @@ class CatalogReadService:
                 context, grpc.StatusCode.UNAUTHENTICATED, "service_auth_required"
             )
 
+        return tenant
+
+    @asynccontextmanager
+    async def _scoped_session(
+        self, tenant: uuid.UUID | None
+    ) -> AsyncIterator[AsyncSession]:
+        async with self._sessions() as session:
+            with bind_catalog_tenant(tenant):
+                yield session
+
     async def _with_images(
         self, session: AsyncSession, products: list[ProductView]
     ) -> list[ProductView]:
@@ -128,7 +162,7 @@ class CatalogReadService:
     async def ListProductCards(
         self, request: wire.ListProductCardsRequest, context: grpc.aio.ServicerContext
     ) -> wire.ListProductCardsResponse:
-        await self._authorize(context)
+        tenant = await self._authorize(context)
         try:
             limit, category, low, high = _filters(request)
             sort = _CARD_SORTS.get(request.sort)
@@ -142,7 +176,7 @@ class CatalogReadService:
         except ValueError as exc:
             await _abort(context, grpc.StatusCode.INVALID_ARGUMENT, str(exc))
 
-        async with self._sessions() as session:
+        async with self._scoped_session(tenant) as session:
             page = await PublicCardRepository(session).list(
                 CardQuery(
                     limit, sort, category, low, high, request.only_in_stock, after
@@ -164,14 +198,14 @@ class CatalogReadService:
     async def GetProductCard(
         self, request: wire.GetProductCardRequest, context: grpc.aio.ServicerContext
     ) -> wire.ProductCard:
-        await self._authorize(context)
+        tenant = await self._authorize(context)
         try:
             product_id = _product_id(request.product_id)
         except ValueError:
             await _abort(
                 context, grpc.StatusCode.INVALID_ARGUMENT, "invalid_product_id"
             )
-        async with self._sessions() as session:
+        async with self._scoped_session(tenant) as session:
             card = (await PublicCardRepository(session).get_by_ids([product_id])).get(
                 product_id
             )
@@ -188,7 +222,7 @@ class CatalogReadService:
         request: wire.BatchGetCartProductsRequest,
         context: grpc.aio.ServicerContext,
     ) -> wire.BatchGetCartProductsResponse:
-        await self._authorize(context)
+        tenant = await self._authorize(context)
         try:
             ids = [_product_id(raw) for raw in request.product_ids]
             if not 1 <= len(ids) <= 100 or len(set(ids)) != len(ids):
@@ -197,7 +231,7 @@ class CatalogReadService:
             await _abort(
                 context, grpc.StatusCode.INVALID_ARGUMENT, "invalid_product_ids"
             )
-        async with self._sessions() as session:
+        async with self._scoped_session(tenant) as session:
             cards = await PublicCardRepository(session).get_by_ids(ids)
             products = await self._with_images(
                 session, [cards[k].product for k in ids if k in cards]
@@ -215,7 +249,7 @@ class CatalogReadService:
     async def SearchProducts(
         self, request: wire.SearchProductsRequest, context: grpc.aio.ServicerContext
     ) -> wire.SearchProductsResponse:
-        await self._authorize(context)
+        tenant = await self._authorize(context)
         try:
             limit, category, low, high = _filters(request)
             text = request.query.strip()
@@ -231,7 +265,7 @@ class CatalogReadService:
             )
         except ValueError as exc:
             await _abort(context, grpc.StatusCode.INVALID_ARGUMENT, str(exc))
-        async with self._sessions() as session:
+        async with self._scoped_session(tenant) as session:
             page = await self._search.search(
                 text,
                 category=category,

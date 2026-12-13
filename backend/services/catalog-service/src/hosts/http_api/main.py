@@ -2,7 +2,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from kernel_platform.http.exception_handlers import register_error_handlers
 from observability.db_metrics import instrument_sqlalchemy_sessionmaker
 from observability.formatters import configure_logging
@@ -25,6 +25,7 @@ from core.container import Container, build_container, resolve, resources
 from hosts.http_api.auth import build_auth
 from hosts.http_api.composition import wire_http
 from hosts.http_api.endpoints import product_images, products, products_v2
+from hosts.http_api.tenancy import build_tenant_dependency
 from infrastructure.settings import settings
 
 
@@ -68,11 +69,17 @@ def create_app(container: Container | None = None) -> FastAPI:
 
     app = FastAPI(lifespan=lifespan)
     auth = build_auth()
+    bind_tenant = build_tenant_dependency(graph)
+    tenant_dependencies = [Depends(bind_tenant)]
     v1 = products.build_router(auth)
     images = product_images.build_router(auth)
     v2, schema = products_v2.build_router(auth)
     scope = wire_http(
-        graph, (v1, images, v2), auth.required, auth.optional, auth.writable
+        graph,
+        (v1, images, v2),
+        auth.required,
+        auth.optional,
+        auth.writable,
     )
     register_error_handlers(
         app,
@@ -86,9 +93,9 @@ def create_app(container: Container | None = None) -> FastAPI:
     register_http_metrics(app, service_name="catalog-service", registry=registry)
     instrument_fastapi(app, service_name="catalog-service")
     instrument_httpx()
-    app.include_router(v1)
-    app.include_router(images)
-    app.include_router(v2, include_in_schema=False)
+    app.include_router(v1, dependencies=tenant_dependencies)
+    app.include_router(images, dependencies=tenant_dependencies)
+    app.include_router(v2, dependencies=tenant_dependencies, include_in_schema=False)
     app.include_router(schema)
     return app
 

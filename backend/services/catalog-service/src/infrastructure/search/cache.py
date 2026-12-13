@@ -27,6 +27,7 @@ from core.application.search_cursor import (
     SearchCursor,
     resolve_search_sort,
 )
+from core.application.tenant_scope import get_catalog_tenant
 from infrastructure.metrics.search_metrics import SEARCH_CACHE_REQUESTS
 
 logger = logging.getLogger(__name__)
@@ -58,8 +59,10 @@ def _cache_key(
     чтобы регистр и пробелы на границах не плодили отдельные записи кэша для
     результата, который OpenSearch и так вернёт идентичным (`category` в
     индексе матчится через `normalizer: lowercase`, см. `opensearch.py`)."""
+    tenant = get_catalog_tenant()
     canonical = json.dumps(
         [
+            str(tenant) if tenant is not None else None,
             query.strip().casefold() if query is not None else None,
             category.strip().casefold() if category is not None else None,
             min_price,

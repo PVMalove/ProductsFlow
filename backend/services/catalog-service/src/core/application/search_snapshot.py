@@ -16,6 +16,7 @@ class ProductSearchSnapshot:
     is_active: bool
     search_revision: int
     created_at: datetime
+    tenant_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True)

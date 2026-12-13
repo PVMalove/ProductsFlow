@@ -75,3 +75,13 @@ Swagger сервиса будет доступен по адресу: [http://lo
 Воркер владельцев принимает запрос из очереди `catalog.owner-barrier-requests`, фиксирует запрещённую запись в проекции и добавляет подписанное подтверждение в outbox в той же транзакции. Версия события защищает от запоздалой доставки после активации. Отдельный outbox-воркер доставляет ответ в Identity.
 
 Чтобы запустить обработчик, задайте `CATALOG_OWNER_BARRIER_KEY_FILE` с путём под `/run/owner-barrier`. `CATALOG_OWNER_BARRIER_KEY_DIR` указывает каталог, содержащий тот же 32-байтный ключ в Base64, который использует воркер Identity.
+
+## Изоляция tenant
+
+`CATALOG_TENANT_REQUIRED=true` включает проверку `X-Catalog-Tenant` в HTTP
+и gRPC. Перед включением заполните доверенный реестр
+`catalog_tenant_memberships`, сопоставьте существующие строки с tenant,
+пересоберите OpenSearch и настройте клиентов передавать заголовок.
+В переходном режиме клиенты видят товары без назначенного tenant.
+
+[README PostgreSQL](src/infrastructure/db/README.md) · [README HTTP API](src/hosts/http_api/README.md)

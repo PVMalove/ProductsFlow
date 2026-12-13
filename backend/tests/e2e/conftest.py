@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import logging
 import os
 import socket
 import subprocess
@@ -23,6 +24,7 @@ _COMPOSE_FILES = (
 _COMPOSE_PROJECT = f"productsflow-e2e-{uuid.uuid4().hex[:12]}"
 _ADMIN_EMAIL = "e2e-admin@example.test"
 _ADMIN_PASSWORD = "E2e-admin-password-123"
+_logger = logging.getLogger(__name__)
 _READINESS_DEADLINE_SECONDS = 30.0
 _MIN_RETRY_DELAY_SECONDS = 0.1
 _MAX_RETRY_DELAY_SECONDS = 2.0
@@ -55,6 +57,41 @@ def _run_compose(*args: str, environment: dict[str, str]) -> None:
             f"docker compose {' '.join(args)} failed with {result.returncode}:\n"
             f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
         )
+
+
+async def _log_catalog_failure(
+    response: httpx.Response, *, environment: dict[str, str]
+) -> None:
+    if (
+        response.status_code < 500
+        or response.request.url.path != "/api/v1/products/search"
+    ):
+        return
+    try:
+        result = await asyncio.to_thread(
+            subprocess.run,
+            _compose_command("logs", "--no-color", "--tail", "100", "catalog-api"),
+            cwd=_BACKEND_DIR,
+            env=environment,
+            text=True,
+            capture_output=True,
+            check=False,
+            timeout=10,
+        )
+    except OSError, subprocess.TimeoutExpired:
+        _logger.warning("Could not retrieve Catalog API failure details")
+        return
+    # Include exception types and summaries from the isolated test stack.
+    # Exclude request headers, payloads, SQL parameters, and environment dumps.
+    for line in result.stdout.splitlines():
+        _, _, message = line.partition("|")
+        message = message.strip()
+        if message.startswith(("httpx.", "sqlalchemy.exc.", "redis.exceptions.")):
+            _logger.error("Catalog API: %s", message[:400])
+        elif message.startswith(
+            ("ValueError:", "KeyError:", "TypeError:", "TimeoutError:")
+        ):
+            _logger.error("Catalog API: %s", message[:400])
 
 
 async def _wait_for_response(
@@ -205,8 +242,13 @@ async def gateway_client(storefront_port: int) -> AsyncIterator[httpx.AsyncClien
 
         try:
             _run_compose("up", "--build", "--detach", "--wait", environment=environment)
+
+            async def log_catalog_failure(response: httpx.Response) -> None:
+                await _log_catalog_failure(response, environment=environment)
+
             async with httpx.AsyncClient(
                 base_url=f"http://127.0.0.1:{port}",
+                event_hooks={"response": [log_catalog_failure]},
                 timeout=15.0,
                 limits=httpx.Limits(max_keepalive_connections=0),
             ) as client:
