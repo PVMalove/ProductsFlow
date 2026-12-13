@@ -21,3 +21,9 @@
 Результаты саги из outbox по умолчанию публикуются в конверте MassTransit.
 Версия компенсации переносится из команды в результат освобождения.
 `SAGA_MASSTRANSIT_PUBLISH=false` возвращает исходящий JSON прежнего формата.
+
+TTL-воркер освобождает до 50 просроченных резервов за проход с отдельной
+транзакцией на резерв. `INVENTORY_RESERVATION_SWEEP_BATCH_LIMIT` задаёт
+предел от 1 до 500, `INVENTORY_RESERVATION_SWEEP_INTERVAL_SECONDS` задаёт паузу
+между проходами. `INVENTORY_RESERVATION_SWEEP_ENABLED=false` отключает
+плановую очистку. Обработчики команд RabbitMQ продолжают работу.

@@ -51,6 +51,11 @@ async def main(container: Container | None = None) -> None:
             )
         logger.info("inventory-worker: reservation command consumers started")
 
+        if not graph.config.inventory_reservation_sweep_enabled():
+            logger.info("inventory-worker: reservation TTL sweep is disabled")
+            await asyncio.Future()
+            return
+
         await reservation_sweep.run(
             session_factory,
             graph,

@@ -135,3 +135,41 @@ async def test_run_once_is_a_noop_when_nothing_is_expired(
     released_count = await run_once(sweep_session_factory, inventory_graph, now=now)
 
     assert released_count == 0
+
+
+async def test_run_once_leaves_reservations_beyond_the_batch_limit_for_next_pass(
+    inventory_graph: Container,
+    sweep_session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    inventory_graph.config.inventory_reservation_sweep_batch_limit.override(1)
+    now = datetime(2026, 9, 12, 12, 0, tzinfo=UTC)
+    orders = (uuid.uuid4(), uuid.uuid4())
+    product_id = uuid.uuid4()
+
+    async with sweep_session_factory.begin() as session:
+        session.add(InventoryModel(product_id=product_id, quantity=10, reserved=6))
+        repository = ReservationRepository(session)
+        for order_id in orders:
+            await repository.try_create(
+                Reservation.create(
+                    order_id,
+                    lines=[
+                        ReservationLine(
+                            id=uuid.uuid4(),
+                            product_id=product_id,
+                            quantity=3,
+                            status=ReservationLineStatus.CONFIRMED,
+                        )
+                    ],
+                    ttl_minutes=15,
+                    now=now - timedelta(minutes=30),
+                )
+            )
+
+    for expected_reserved in (3, 0):
+        assert await run_once(sweep_session_factory, inventory_graph, now=now) == 1
+        async with sweep_session_factory() as session:
+            stock = await session.get(InventoryModel, product_id)
+            assert stock is not None and stock.reserved == expected_reserved
+
+    assert await run_once(sweep_session_factory, inventory_graph, now=now) == 0

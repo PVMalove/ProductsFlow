@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import AsyncIterator
 from unittest.mock import AsyncMock
 
@@ -73,3 +74,42 @@ async def test_inventory_hosts_open_and_close_only_their_resources(
     await migrator.verify_database(graph)
     check.assert_awaited_once_with(engine)
     assert events == ["open:engine", "close:engine"]
+
+
+async def test_disabling_ttl_sweep_keeps_saga_consumers_running(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    graph = build_container(settings)
+    graph.config.inventory_reservation_sweep_enabled.override(False)
+    broker = AsyncMock()
+    ready = asyncio.Event()
+    commands_started = 0
+
+    async def consume_command(*args: object, **kwargs: object) -> None:
+        assert len(args) == 3 and callable(kwargs["decode"])
+        nonlocal commands_started
+        commands_started += 1
+        if commands_started == 3:
+            ready.set()
+
+    monkeypatch.setattr(saga_worker, "declare_topology", AsyncMock())
+    monkeypatch.setattr(saga_worker, "declare_command_topology", AsyncMock())
+    monkeypatch.setattr(saga_worker, "consume", AsyncMock())
+    monkeypatch.setattr(saga_worker, "consume_command", consume_command)
+    sweep = AsyncMock()
+    monkeypatch.setattr(saga_worker.reservation_sweep, "run", sweep)
+
+    with (
+        graph.engine.override(providers.Object(None)),
+        graph.sessionmaker.override(providers.Object(async_sessionmaker())),
+        graph.rabbitmq.override(providers.Object(broker)),
+    ):
+        task = asyncio.create_task(saga_worker.main(graph))
+        try:
+            await asyncio.wait_for(ready.wait(), timeout=2)
+            assert not task.done()
+            sweep.assert_not_awaited()
+        finally:
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
