@@ -2,9 +2,11 @@
 
 import math
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
+from typing import Protocol
 
 from contracts.product import ProductView
 from core.application.cursor_encoding import (
@@ -42,12 +44,20 @@ class CardQuery:
 class PublicCard:
     product: ProductView
     in_stock: bool
+    image_s3_key: str | None = None
 
 
 @dataclass(frozen=True)
 class CardPage:
     items: list[PublicCard]
     next_cursor: str | None
+
+
+class CardReader(Protocol):
+    async def get_by_ids(
+        self, product_ids: Sequence[uuid.UUID]
+    ) -> dict[uuid.UUID, PublicCard]: ...
+    async def list(self, query: CardQuery) -> CardPage: ...
 
 
 def encode_cursor(cursor: CardCursor, sort: CardSort) -> str:

@@ -85,3 +85,10 @@ Swagger сервиса будет доступен по адресу: [http://lo
 В переходном режиме клиенты видят товары без назначенного tenant.
 
 [README PostgreSQL](src/infrastructure/db/README.md) · [README HTTP API](src/hosts/http_api/README.md)
+
+### Выделенная PostgreSQL-проекция карточек
+
+`CATALOG_READ_MODEL_DATABASE_URL` подключает gRPC карточек к существующей
+проекции C#. Этим же пулом проверяется видимость результатов поиска.
+Checkout Quote продолжает читать основную базу Catalog. См. [README
+адаптера PostgreSQL Read Model](src/infrastructure/read_model/README.md).

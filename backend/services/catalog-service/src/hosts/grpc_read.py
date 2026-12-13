@@ -4,6 +4,7 @@ import hmac
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from typing import NoReturn
 
 import grpc
@@ -14,16 +15,21 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from contracts.money import rubles_to_kopecks
 from contracts.product import ProductView
 from core.application.ports import ProductImageUrlBuilder, ProductSearchPort
-from core.application.public_cards import CardQuery, CardSort, decode_cursor
-from core.application.queries.attach_image_urls import attach_image_urls
+from core.application.public_cards import (
+    CardQuery,
+    CardReader,
+    CardSort,
+    PublicCard,
+    decode_cursor,
+)
 from core.application.search_cursor import ProductSortOption, decode_search_cursor
 from core.application.tenant_scope import (
     CATALOG_TENANT_HEADER,
     bind_catalog_tenant,
     parse_catalog_tenant,
 )
-from infrastructure.db.product_repository import ProductRepository
 from infrastructure.db.public_cards import PublicCardRepository
+from infrastructure.read_model.reader import PostgresCardReader
 
 _MAX_MONEY = 9_007_199_254_740_991
 _CARD_SORTS = {
@@ -102,8 +108,10 @@ class CatalogReadService:
         service_token: str,
         *,
         tenant_required: bool = False,
+        card_sessions: async_sessionmaker[AsyncSession] | None = None,
     ) -> None:
         self._sessions = sessions
+        self._card_sessions = card_sessions
         self._tenant_required = tenant_required
         self._storage = storage
         self._bucket_name = bucket_name
@@ -142,22 +150,30 @@ class CatalogReadService:
         return tenant
 
     @asynccontextmanager
-    async def _scoped_session(
-        self, tenant: uuid.UUID | None
-    ) -> AsyncIterator[AsyncSession]:
-        async with self._sessions() as session:
-            with bind_catalog_tenant(tenant):
-                yield session
-
-    async def _with_images(
-        self, session: AsyncSession, products: list[ProductView]
-    ) -> list[ProductView]:
-        return await attach_image_urls(
-            products,
-            repository=ProductRepository(session),
-            storage=self._storage,
-            bucket_name=self._bucket_name,
+    async def _cards(self, tenant: uuid.UUID | None) -> AsyncIterator[CardReader]:
+        pool = (
+            self._card_sessions if self._card_sessions is not None else self._sessions
         )
+        async with pool() as session:
+            with bind_catalog_tenant(tenant):
+                yield (
+                    PublicCardRepository(session)
+                    if self._card_sessions is None
+                    else PostgresCardReader(session)
+                )
+
+    async def _with_images(self, cards: list[PublicCard]) -> list[ProductView]:
+        return [
+            card.product
+            if card.image_s3_key is None
+            else replace(
+                card.product,
+                image_url=await self._storage.build_presigned_url(
+                    self._bucket_name, card.image_s3_key
+                ),
+            )
+            for card in cards
+        ]
 
     async def ListProductCards(
         self, request: wire.ListProductCardsRequest, context: grpc.aio.ServicerContext
@@ -176,15 +192,13 @@ class CatalogReadService:
         except ValueError as exc:
             await _abort(context, grpc.StatusCode.INVALID_ARGUMENT, str(exc))
 
-        async with self._scoped_session(tenant) as session:
-            page = await PublicCardRepository(session).list(
+        async with self._cards(tenant) as reader:
+            page = await reader.list(
                 CardQuery(
                     limit, sort, category, low, high, request.only_in_stock, after
                 )
             )
-            products = await self._with_images(
-                session, [item.product for item in page.items]
-            )
+            products = await self._with_images(page.items)
         reply = wire.ListProductCardsResponse(
             items=[
                 wire.CatalogItem(product=_summary(product), in_stock=item.in_stock)
@@ -205,13 +219,11 @@ class CatalogReadService:
             await _abort(
                 context, grpc.StatusCode.INVALID_ARGUMENT, "invalid_product_id"
             )
-        async with self._scoped_session(tenant) as session:
-            card = (await PublicCardRepository(session).get_by_ids([product_id])).get(
-                product_id
-            )
+        async with self._cards(tenant) as reader:
+            card = (await reader.get_by_ids([product_id])).get(product_id)
             if card is None:
                 await _abort(context, grpc.StatusCode.NOT_FOUND, "product_not_found")
-            (product,) = await self._with_images(session, [card.product])
+            (product,) = await self._with_images([card])
         return wire.ProductCard(
             item=wire.CatalogItem(product=_summary(product), in_stock=card.in_stock),
             description=product.description,
@@ -231,11 +243,9 @@ class CatalogReadService:
             await _abort(
                 context, grpc.StatusCode.INVALID_ARGUMENT, "invalid_product_ids"
             )
-        async with self._scoped_session(tenant) as session:
-            cards = await PublicCardRepository(session).get_by_ids(ids)
-            products = await self._with_images(
-                session, [cards[k].product for k in ids if k in cards]
-            )
+        async with self._cards(tenant) as reader:
+            cards = await reader.get_by_ids(ids)
+            products = await self._with_images([cards[k] for k in ids if k in cards])
         items = []
         for product in products:
             item = wire.CartProductSummary(
@@ -265,7 +275,7 @@ class CatalogReadService:
             )
         except ValueError as exc:
             await _abort(context, grpc.StatusCode.INVALID_ARGUMENT, str(exc))
-        async with self._scoped_session(tenant) as session:
+        async with self._cards(tenant) as reader:
             page = await self._search.search(
                 text,
                 category=category,
@@ -276,12 +286,9 @@ class CatalogReadService:
                 cursor=cursor,
             )
             # Check current visibility even when OpenSearch or its cache is behind.
-            visible = await PublicCardRepository(session).get_by_ids(
-                [view.id for view in page.items]
-            )
+            visible = await reader.get_by_ids([view.id for view in page.items])
             products = await self._with_images(
-                session,
-                [visible[view.id].product for view in page.items if view.id in visible],
+                [visible[view.id] for view in page.items if view.id in visible],
             )
         reply = wire.SearchProductsResponse(
             items=[_summary(product) for product in products]
