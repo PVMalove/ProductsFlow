@@ -2,7 +2,7 @@ import uuid
 from collections.abc import Sequence
 from datetime import datetime
 
-from sqlalchemy import ColumnElement, func, literal, select, tuple_
+from sqlalchemy import ColumnElement, and_, func, literal, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.application.public_cards import (
@@ -25,7 +25,13 @@ def _public_cards():
     return (
         select(ProductModel, ProductStockRow.available_stock)
         .join(OwnerReadModelRow, OwnerReadModelRow.user_id == ProductModel.user_id)
-        .outerjoin(ProductStockRow, ProductStockRow.product_id == ProductModel.id)
+        .outerjoin(
+            ProductStockRow,
+            and_(
+                ProductStockRow.product_id == ProductModel.id,
+                ProductModel.tenant_id.is_(None),
+            ),
+        )
         .where(ProductModel.is_active.is_(True), OwnerReadModelRow.is_active.is_(True))
     )
 
@@ -51,7 +57,11 @@ class PublicCardRepository:
         ordering: ColumnElement[datetime] | ColumnElement[int] | ColumnElement[float]
         if query.sort is CardSort.POPULAR:
             stmt = stmt.outerjoin(
-                ProductSalesRow, ProductSalesRow.product_id == ProductModel.id
+                ProductSalesRow,
+                and_(
+                    ProductSalesRow.product_id == ProductModel.id,
+                    ProductModel.tenant_id.is_(None),
+                ),
             )
             ordering = func.coalesce(ProductSalesRow.total_sold, 0)
         elif query.sort is CardSort.NEWEST:

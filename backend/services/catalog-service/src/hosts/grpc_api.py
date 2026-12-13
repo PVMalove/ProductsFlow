@@ -33,9 +33,15 @@ from core.application.queries.batch_checkout_quotes import (
     CheckoutQuoteItem,
     InvalidCheckoutQuoteBatch,
 )
+from core.application.tenant_scope import (
+    CATALOG_TENANT_HEADER,
+    bind_catalog_tenant,
+    parse_catalog_tenant,
+)
 from core.container import Container, build_container, resolve, resources
 from hosts.grpc_read import CatalogReadService
 from infrastructure.db.product_repository import ProductRepository
+from infrastructure.db.tenancy import is_tenant_member
 from infrastructure.settings import Settings, settings
 
 
@@ -59,10 +65,12 @@ class CatalogQuoteService:
         sessions: async_sessionmaker[AsyncSession],
         verifier: TokenVerifier,
         *,
+        tenant_required: bool = False,
         delegated_issuer: str = "",
         delegated_verifier: KeycloakAccessVerifier | None = None,
     ) -> None:
         self._sessions = sessions
+        self._tenant_required = tenant_required
         self._verifier = verifier
         self._delegated_issuer = delegated_issuer
         self._delegated_verifier = delegated_verifier
@@ -87,7 +95,21 @@ class CatalogQuoteService:
         requests: Iterable[messages.GetCheckoutQuoteRequest],
         context: grpc.aio.ServicerContext,
     ) -> list[messages.GetCheckoutQuoteReply]:
-        await self._authenticate(context)
+        tenant = None
+        if self._tenant_required:
+            try:
+                tenant = parse_catalog_tenant(
+                    [
+                        value
+                        for key, value in context.invocation_metadata()
+                        if key == CATALOG_TENANT_HEADER
+                    ]
+                )
+            except ValueError:
+                await self._abort(
+                    context, grpc.StatusCode.INVALID_ARGUMENT, "invalid_catalog_tenant"
+                )
+        actor = await self._authenticate(context)
         items: list[CheckoutQuoteItem] = []
         try:
             for request in requests:
@@ -100,9 +122,18 @@ class CatalogQuoteService:
                 items.append(CheckoutQuoteItem(product_id, request.quantity))
 
             async with self._sessions() as session:
-                quotes = await BatchCheckoutQuoteHandler(
-                    ProductRepository(session)
-                ).execute(items)
+                if tenant is not None and not await is_tenant_member(
+                    session, tenant, actor
+                ):
+                    await self._abort(
+                        context,
+                        grpc.StatusCode.PERMISSION_DENIED,
+                        "tenant_access_denied",
+                    )
+                with bind_catalog_tenant(tenant):
+                    quotes = await BatchCheckoutQuoteHandler(
+                        ProductRepository(session)
+                    ).execute(items)
         except InvalidCheckoutQuoteBatch as error:
             await self._abort(context, grpc.StatusCode.INVALID_ARGUMENT, str(error))
         except (
@@ -116,7 +147,7 @@ class CatalogQuoteService:
             )
         return [_reply(view) for view in quotes]
 
-    async def _authenticate(self, context: grpc.aio.ServicerContext) -> None:
+    async def _authenticate(self, context: grpc.aio.ServicerContext) -> uuid.UUID:
         values = [
             value
             for name, value in context.invocation_metadata()
@@ -131,10 +162,9 @@ class CatalogQuoteService:
             if self._delegated_verifier is not None:
                 unverified = jwt.decode(token, options={"verify_signature": False})
                 if unverified.get("iss") == self._delegated_issuer:
-                    await self._delegated_verifier.verify(token)
-                    return
+                    return (await self._delegated_verifier.verify(token)).user_id
             claims = await self._verifier.verify_token(token)
-            uuid.UUID(str(claims["sub"]))
+            return uuid.UUID(str(claims["sub"]))
         except KeycloakUnavailable:
             await self._abort(
                 context, grpc.StatusCode.UNAVAILABLE, "keycloak_unavailable"
@@ -217,6 +247,7 @@ async def main(container: Container | None = None) -> None:
                 CatalogQuoteService(
                     sessions,
                     identity,
+                    tenant_required=options.catalog_tenant_required,
                     delegated_issuer=options.catalog_checkout_keycloak_issuer,
                     delegated_verifier=_delegated_verifier(http, options),
                 ),
@@ -236,6 +267,7 @@ async def main(container: Container | None = None) -> None:
                         options.minio_bucket_name_product,
                         search,
                         token,
+                        tenant_required=options.catalog_tenant_required,
                     ),
                     server,
                 )

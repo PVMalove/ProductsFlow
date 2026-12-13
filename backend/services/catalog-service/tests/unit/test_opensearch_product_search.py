@@ -76,7 +76,8 @@ async def test_index_uses_product_revision_for_opensearch_external_versioning() 
         "owner_is_active": True,
         "created_at": _CREATED_AT.isoformat(),
     }
-    assert rebuild_request.url.path == f"/catalog-products-rebuild/_doc/{product_id}"
+    assert rebuild_request.url.path == f"/catalog-products-rebuild-v2/_doc/{product_id}"
+    assert rebuild_request.url.params["require_alias"] == "true"
     await client.aclose()
 
 
@@ -86,6 +87,10 @@ async def test_delete_uses_tombstone_revision_and_acks_a_stale_delete() -> None:
 
     async def _handler(request: httpx.Request) -> httpx.Response:
         request_log.append(request)
+        if request.url.path == "/catalog-products-v1":
+            return httpx.Response(200, json={"acknowledged": True})
+        if request.url.path == "/_alias/catalog-products-rebuild-v2":
+            return httpx.Response(404)
         return httpx.Response(409, json={"error": {"type": "version_conflict"}})
 
     client = httpx.AsyncClient(
@@ -104,11 +109,12 @@ async def test_delete_uses_tombstone_revision_and_acks_a_stale_delete() -> None:
         )
     )
 
-    request, rebuild_request = request_log
+    _, request, rebuild_request = request_log
     assert request.method == "DELETE"
     assert request.url.path == f"/catalog-products/_doc/{product_id}"
     assert dict(request.url.params) == {"version": "2", "version_type": "external_gte"}
-    assert rebuild_request.url.path == f"/catalog-products-rebuild/_doc/{product_id}"
+    assert rebuild_request.method == "GET"
+    assert rebuild_request.url.path == "/_alias/catalog-products-rebuild-v2"
     await client.aclose()
 
 
@@ -152,7 +158,7 @@ async def test_reindex_mirrors_live_writes_then_switches_the_alias_atomically() 
     assert live_write.url.path == (
         "/catalog-products/_doc/00000000-0000-0000-0000-000000000001"
     )
-    assert mirrored_write.url.path.startswith("/catalog-products-rebuild/")
+    assert mirrored_write.url.path.startswith("/catalog-products-rebuild-v2/")
     assert mirrored_write.url.path.endswith(
         "/_doc/00000000-0000-0000-0000-000000000001"
     )
@@ -160,9 +166,9 @@ async def test_reindex_mirrors_live_writes_then_switches_the_alias_atomically() 
         request_log[5:9]
     )
     assert live_refresh.url.path == "/catalog-products/_refresh"
-    assert mirrored_refresh.url.path == "/catalog-products-rebuild/_refresh"
+    assert mirrored_refresh.url.path == "/catalog-products-rebuild-v2/_refresh"
     assert live_owner_update.url.path == "/catalog-products/_update_by_query"
-    assert mirrored_owner_update.url.path.startswith("/catalog-products-rebuild/")
+    assert mirrored_owner_update.url.path.startswith("/catalog-products-rebuild-v2/")
     assert json.loads(mirrored_owner_update.content)["script"]["params"] == {
         "is_active": False
     }
@@ -229,6 +235,7 @@ async def test_search_configures_multilingual_fields_and_weighted_fuzzy_matching
                 for field in ("name", "description")
             },
             "id": {"type": "keyword"},
+            "tenant_id": {"type": "keyword"},
             "category": {"type": "keyword", "normalizer": "lowercase"},
             "price": {"type": "double"},
             "created_at": {"type": "date"},
@@ -307,7 +314,7 @@ async def test_index_migrates_existing_index_and_reindexes_its_documents() -> No
         ("PUT", "/catalog-products/_doc/00000000-0000-0000-0000-000000000001"),
         (
             "PUT",
-            "/catalog-products-rebuild/_doc/00000000-0000-0000-0000-000000000001",
+            "/catalog-products-rebuild-v2/_doc/00000000-0000-0000-0000-000000000001",
         ),
     ]
     assert json.loads(request_log[3].content) == {"query": {"match_all": {}}}
@@ -369,7 +376,7 @@ async def test_recovers_public_alias_before_writing_to_orphaned_v1_index() -> No
         ("GET", f"/{index_name}-v1/_mapping"),
         ("PUT", f"/{index_name}-v1/_alias/{index_name}"),
         ("PUT", f"/{index_name}/_doc/{product_id}"),
-        ("PUT", f"/{index_name}-rebuild/_doc/{product_id}"),
+        ("PUT", f"/{index_name}-rebuild-v2/_doc/{product_id}"),
     ]
 
 
@@ -430,12 +437,12 @@ async def test_index_checks_an_existing_mapping_only_once_per_worker() -> None:
         ("PUT", "/catalog-products/_doc/00000000-0000-0000-0000-000000000001"),
         (
             "PUT",
-            "/catalog-products-rebuild/_doc/00000000-0000-0000-0000-000000000001",
+            "/catalog-products-rebuild-v2/_doc/00000000-0000-0000-0000-000000000001",
         ),
         ("PUT", "/catalog-products/_doc/00000000-0000-0000-0000-000000000003"),
         (
             "PUT",
-            "/catalog-products-rebuild/_doc/00000000-0000-0000-0000-000000000003",
+            "/catalog-products-rebuild-v2/_doc/00000000-0000-0000-0000-000000000003",
         ),
     ]
     await client.aclose()
@@ -504,13 +511,13 @@ async def test_set_owner_active_updates_every_indexed_product_of_the_owner() -> 
 
     refresh, request, rebuild_refresh, rebuild_request = request_log
     assert refresh.url.path == "/catalog-products/_refresh"
-    assert rebuild_refresh.url.path == "/catalog-products-rebuild/_refresh"
+    assert rebuild_refresh.url.path == "/catalog-products-rebuild-v2/_refresh"
     assert request.method == "POST"
     assert request.url.path == "/catalog-products/_update_by_query"
     body = json.loads(request.content)
     assert body["query"] == {"term": {"user_id": str(user_id)}}
     assert body["script"]["params"] == {"is_active": False}
-    assert rebuild_request.url.path == "/catalog-products-rebuild/_update_by_query"
+    assert rebuild_request.url.path == "/catalog-products-rebuild-v2/_update_by_query"
     await client.aclose()
 
 

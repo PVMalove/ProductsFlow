@@ -15,9 +15,10 @@ from core.application.ports import (
     ProductAuditReader,
 )
 from infrastructure.db.entity_configurations.models import ProductModel
+from infrastructure.db.tenancy import TenantScopedRow
 
 
-class ProductAuditLog(Base):
+class ProductAuditLog(TenantScopedRow, Base):
     """Audit-лог мутаций Товара (ADR 0008, issue #148). `product_id` —
     намеренно без FK: audit-строка должна пережить удаление Товара
     (CONTEXT.md «Существование продукта»), как и в монолите."""
@@ -41,6 +42,7 @@ def _on_product_insert(
         insert(ProductAuditLog).values(
             action=ProductAuditAction.CREATED,
             product_id=target.id,
+            tenant_id=target.tenant_id,
             actor_user_id=_actor_for_audit(),
             description=(
                 f'Создан товар "{target.name}" '
@@ -70,6 +72,7 @@ def _on_product_update(
             insert(ProductAuditLog).values(
                 action=ProductAuditAction.UPDATED,
                 product_id=target.id,
+                tenant_id=target.tenant_id,
                 actor_user_id=actor,
                 description=f'Изменён товар "{target.name}": ' + "; ".join(changes),
             )
@@ -85,6 +88,7 @@ def _on_product_update(
             insert(ProductAuditLog).values(
                 action=action,
                 product_id=target.id,
+                tenant_id=target.tenant_id,
                 actor_user_id=actor,
                 description=(
                     f'Товар "{target.name}" активирован'
@@ -103,6 +107,7 @@ def _on_product_delete(
         insert(ProductAuditLog).values(
             action=ProductAuditAction.DELETED,
             product_id=target.id,
+            tenant_id=target.tenant_id,
             actor_user_id=_actor_for_audit(),
             description=(
                 f'Удалён товар "{target.name}" (категория: {target.category})'

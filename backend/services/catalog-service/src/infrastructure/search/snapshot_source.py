@@ -72,6 +72,7 @@ class PostgresProductSearchSnapshotSource:
                 is_active=product.is_active,
                 search_revision=product.search_revision,
                 created_at=product.created_at,
+                tenant_id=product.tenant_id,
             ),
             owner_is_active=owner_is_active is True,
         )

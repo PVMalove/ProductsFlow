@@ -18,6 +18,7 @@ from core.application.ports import (
     ProductQueryPort,
 )
 from core.application.queries.batch_checkout_quotes import CheckoutQuoteSnapshot
+from core.application.tenant_scope import get_catalog_tenant
 from core.domain.entities.product import Product
 from core.domain.events.product_domain_event import ProductImported
 from core.domain.product_image import ProductImage
@@ -127,6 +128,7 @@ class ProductRepository:
         self.session.add(
             ProductModel(
                 id=product.id.value,
+                tenant_id=get_catalog_tenant(),
                 name=product.name,
                 description=product.description,
                 price=product.price,
@@ -155,7 +157,9 @@ class ProductRepository:
         }
 
     async def get_by_id(self, product_id: ProductId) -> Product | None:
-        row = await self.session.get(ProductModel, product_id.value)
+        row = await self.session.scalar(
+            select(ProductModel).where(ProductModel.id == product_id.value)
+        )
         return _to_domain(row) if row is not None else None
 
     async def update(
@@ -249,6 +253,7 @@ class ProductRepository:
     ) -> ProductImage:
         insert_stmt = pg_insert(ProductImageModel).values(
             product_id=product_id.value,
+            tenant_id=get_catalog_tenant(),
             s3_key=s3_key,
             content_type=content_type,
             size_bytes=size_bytes,
@@ -268,6 +273,7 @@ class ProductRepository:
             ProductAuditLog(
                 action=ProductAuditAction.IMAGE_UPDATED,
                 product_id=product_id.value,
+                tenant_id=get_catalog_tenant(),
                 actor_user_id=str(actor_user_id),
                 description=(
                     f"Загружена картинка товара (content_type={content_type}, "
@@ -289,6 +295,7 @@ class ProductRepository:
             ProductAuditLog(
                 action=ProductAuditAction.IMAGE_DELETED,
                 product_id=product_id.value,
+                tenant_id=get_catalog_tenant(),
                 actor_user_id=str(actor_user_id),
                 description="Удалена картинка товара",
             )
@@ -469,12 +476,14 @@ class ProductRepository:
             ),
         )
         if result.is_ok:
+            tenant_id = get_catalog_tenant()
+            tenant_fields = {} if tenant_id is None else {"tenant_id": str(tenant_id)}
             self.session.add_all(
                 OutboxMessage(
                     aggregate_type=event.aggregate_type,
                     aggregate_id=event.aggregate_id(),
                     event_type=event.event_type,
-                    payload=event.to_payload(),
+                    payload={**event.to_payload(), **tenant_fields},
                     occurred_at=event.occurred_on_utc,
                     trace_context=trace_context,
                 )

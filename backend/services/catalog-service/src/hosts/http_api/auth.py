@@ -5,7 +5,7 @@ from typing import Annotated
 
 import httpx
 from dependency_injector.wiring import Provide, inject
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from kernel_platform.security import ActorRole
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -61,6 +61,17 @@ async def _authenticate(
     except ValueError as exc:
         raise _INVALID_TOKEN from exc
     return AuthContext(token=token, user_id=user_id)
+
+
+async def authenticate_request(
+    request: Request, identity: IdentityGateway
+) -> AuthContext:
+    credentials = await _bearer_scheme(request)
+    if credentials is None:
+        raise HTTPException(
+            401, "invalid_token", headers={"WWW-Authenticate": "Bearer"}
+        )
+    return await _authenticate(credentials, identity)
 
 
 @dataclass(frozen=True)

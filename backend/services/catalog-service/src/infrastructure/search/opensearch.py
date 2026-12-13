@@ -16,6 +16,7 @@ from core.application.search_snapshot import (
     ProductSearchSnapshot,
     ProductSearchTombstone,
 )
+from core.application.tenant_scope import get_catalog_tenant
 from infrastructure.metrics.search_metrics import observe_opensearch_latency
 
 _SORT_CLAUSES: dict[ProductSortOption, list[dict[str, str]]] = {
@@ -42,7 +43,7 @@ class OpenSearchProductSearch:
         self._index_ready = False
         self._index_ready_lock = asyncio.Lock()
         self._reindex_target: str | None = None
-        self._rebuild_alias = f"{index_name}-rebuild"
+        self._rebuild_alias = f"{index_name}-rebuild-v2"
 
     async def close(self) -> None:
         if self._owns_client:
@@ -75,6 +76,11 @@ class OpenSearchProductSearch:
             filters.append({"range": {"price": price_range}})
 
         bool_query: dict[str, object] = {"filter": filters}
+        tenant = get_catalog_tenant()
+        if tenant is None:
+            bool_query["must_not"] = [{"exists": {"field": "tenant_id"}}]
+        else:
+            filters.append({"term": {"tenant_id": str(tenant)}})
         if query:
             bool_query["must"] = [
                 {
@@ -206,20 +212,31 @@ class OpenSearchProductSearch:
         ``external_gte`` makes this operation idempotent and ensures a late
         deletion cannot erase a document written at a higher revision.
         """
-        targets = [self._index_name, self._rebuild_alias]
-        for index_name in targets:
-            async with observe_opensearch_latency("delete"):
-                response = await self._client.delete(
-                    f"/{index_name}/_doc/{tombstone.product_id}",
-                    params={
-                        "version": tombstone.search_revision,
-                        "version_type": "external_gte",
-                    },
-                )
-            # 404 means this index never observed the Product.  409 is a stale
-            # tombstone, which is likewise already superseded and must be acked.
-            if response.status_code not in {404, 409}:
-                response.raise_for_status()
+        await self._ensure_index()
+        await self._delete_document(self._index_name, tombstone)
+
+        # An external-version DELETE can create an index. Resolve the
+        # optional mirror to its physical target before issuing a DELETE.
+        mirror = await self._client.get(f"/_alias/{self._rebuild_alias}")
+        if mirror.status_code == 404:
+            return
+        mirror.raise_for_status()
+        for target in mirror.json():
+            await self._delete_document(target, tombstone)
+
+    async def _delete_document(
+        self, index: str, tombstone: ProductSearchTombstone
+    ) -> None:
+        async with observe_opensearch_latency("delete"):
+            response = await self._client.delete(
+                f"/{index}/_doc/{tombstone.product_id}",
+                params={
+                    "version": tombstone.search_revision,
+                    "version_type": "external_gte",
+                },
+            )
+        if response.status_code not in {404, 409}:
+            response.raise_for_status()
 
     async def set_owner_active(self, user_id: uuid.UUID, *, is_active: bool) -> None:
         """Mass-updates every already-indexed Product of `user_id` in place,
@@ -254,16 +271,24 @@ class OpenSearchProductSearch:
         owner_is_active: bool,
         ignore_missing: bool = False,
     ) -> None:
+        params: dict[str, str | int] = {
+            "version": snapshot.search_revision,
+            "version_type": "external_gte",
+        }
+        if ignore_missing:
+            params["require_alias"] = "true"
         async with observe_opensearch_latency("index"):
             response = await self._client.put(
                 f"/{index_name}/_doc/{snapshot.product_id}",
-                params={
-                    "version": snapshot.search_revision,
-                    "version_type": "external_gte",
-                },
+                params=params,
                 json={
                     "id": str(snapshot.product_id),
                     "user_id": str(snapshot.user_id),
+                    **(
+                        {}
+                        if snapshot.tenant_id is None
+                        else {"tenant_id": str(snapshot.tenant_id)}
+                    ),
                     "name": snapshot.name,
                     "description": snapshot.description,
                     "category": snapshot.category,
@@ -317,12 +342,15 @@ class OpenSearchProductSearch:
                 )
                 alias_response.raise_for_status()
             mapping_response.raise_for_status()
-            if not self._has_current_mapping(mapping_response.json()):
+            properties = self._mapping_properties(mapping_response.json())
+            rebuild_fields = not self._has_current_mapping(properties)
+            if rebuild_fields or properties.get("tenant_id") != {"type": "keyword"}:
                 update_mapping_response = await self._client.put(
                     f"/{self._index_name}/_mapping",
                     json={"properties": self._index_properties()},
                 )
                 update_mapping_response.raise_for_status()
+            if rebuild_fields:
                 reindex_response = await self._client.post(
                     f"/{self._index_name}/_update_by_query",
                     params={"conflicts": "proceed", "refresh": "true"},
@@ -359,12 +387,13 @@ class OpenSearchProductSearch:
         return {
             **OpenSearchProductSearch._multilingual_properties(),
             "id": {"type": "keyword"},
+            "tenant_id": {"type": "keyword"},
             "category": {"type": "keyword", "normalizer": "lowercase"},
             "price": {"type": "double"},
             "created_at": {"type": "date"},
         }
 
-    def _has_current_mapping(self, payload: dict[str, object]) -> bool:
+    def _mapping_properties(self, payload: dict[str, object]) -> dict[str, object]:
         index = payload.get(f"{self._index_name}-v1")
         if not isinstance(index, dict):
             # OpenSearch may return a concrete generation other than v1 when
@@ -373,13 +402,16 @@ class OpenSearchProductSearch:
                 (value for value in payload.values() if isinstance(value, dict)), None
             )
         if not isinstance(index, dict):
-            return False
+            return {}
         mappings = index.get("mappings")
         if not isinstance(mappings, dict):
-            return False
+            return {}
         properties = mappings.get("properties")
         if not isinstance(properties, dict):
-            return False
+            return {}
+        return properties
+
+    def _has_current_mapping(self, properties: dict[str, object]) -> bool:
         return self._has_multilingual_properties(properties) and all(
             properties.get(field) == expected
             for field, expected in (

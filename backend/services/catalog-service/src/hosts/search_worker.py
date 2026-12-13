@@ -24,6 +24,7 @@ from core.application.search_snapshot import (
     ProductSearchSnapshot,
     ProductSearchTombstone,
 )
+from core.application.tenant_scope import parse_catalog_tenant
 from core.container import Container, build_container, resolve, resources
 from infrastructure.db.search_owner_state import SqlOwnerSearchStateStore
 from infrastructure.metrics.search_metrics import (
@@ -80,6 +81,8 @@ def _parse_product_snapshot(body: bytes) -> ProductSearchSnapshot:
     try:
         product_id = uuid.UUID(str(payload["product_id"]))
         user_id = uuid.UUID(str(payload["user_id"]))
+        tenant_raw = payload.get("tenant_id")
+        tenant_id = None if tenant_raw is None else parse_catalog_tenant([tenant_raw])
         name = payload["name"]
         description = payload["description"]
         category = payload["category"]
@@ -116,6 +119,7 @@ def _parse_product_snapshot(body: bytes) -> ProductSearchSnapshot:
         is_active=is_active,
         search_revision=search_revision,
         created_at=created_at,
+        tenant_id=tenant_id,
     )
 
 
