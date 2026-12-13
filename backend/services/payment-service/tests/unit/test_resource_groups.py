@@ -12,9 +12,10 @@ from hosts.saga_worker import __main__ as saga_worker
 from settings import settings
 
 
-async def test_psp_guard_runs_before_other_resources() -> None:
+@pytest.mark.parametrize("environment", ["", "prod", "Production"])
+async def test_psp_guard_runs_before_other_resources(environment: str) -> None:
     graph = build_container(settings)
-    graph.config.app_env.override("prod")
+    graph.config.app_env.override(environment)
 
     def unexpected() -> object:
         raise AssertionError("PostgreSQL must stay closed when PSP is unavailable")
