@@ -11,7 +11,9 @@
 - [`owner_barrier_worker.py`](owner_barrier_worker.py). Транзакционный барьер записи и подписанное подтверждение Identity.
 - [`search_worker.py`](search_worker.py). Индексация товаров и проекция активности владельцев для поиска.
 - [`search_reindex.py`](search_reindex.py). Переиндексация поиска.
-- [`read_model_worker.py`](read_model_worker.py). Проекции количества и продаж.
+- [`read_model_worker.py`](read_model_worker.py). Остатки и продажи в основной базе.
+- [`card_projector_migrator.py`](card_projector_migrator.py). Миграции отдельной базы карточек.
+- [`card_projector_worker.py`](card_projector_worker.py). Отдельные карточки из событий Catalog, Identity, Inventory и Order.
 - [`outbox_worker.py`](outbox_worker.py). Публикация событий Catalog.
 - [`migrator.py`](migrator.py). Применение миграций.
 
@@ -45,3 +47,8 @@ Checkout Quote проверяет членство по UUID пользоват�
 `CATALOG_READ_MODEL_DATABASE_URL` открывает отдельный пул для gRPC карточек.
 Для проверки текущей видимости результатов OpenSearch хост читает тот же
 контур карточек. Контракт и схема описаны в [README адаптера](../infrastructure/read_model/README.md).
+
+Проектор карточек открывает выделенную PostgreSQL-базу и подписку RabbitMQ
+`catalog.read-model-events`. Перед подпиской он проверяет таблицы проекции.
+Потребитель подтверждает сообщение после записи в PostgreSQL и использует
+общую очередь повторов и DLQ.

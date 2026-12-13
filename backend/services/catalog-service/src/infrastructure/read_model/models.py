@@ -55,3 +55,10 @@ class CatalogCardOwnerRow(CardProjectionBase):
     identity_is_active: Mapped[bool | None]
     role_version: Mapped[int] = mapped_column(BigInteger)
     activity_version: Mapped[int] = mapped_column(BigInteger)
+
+
+class CatalogCardSaleRow(CardProjectionBase):
+    __tablename__ = "catalog_card_sales_events"
+
+    product_id: Mapped[UUID] = mapped_column(primary_key=True)
+    order_event_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
