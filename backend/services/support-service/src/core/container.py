@@ -29,6 +29,7 @@ from core.application.queries import (
 )
 from infrastructure.audio.storage import configured_audio_storage
 from infrastructure.board_signals import BoardSignals
+from infrastructure.cqrs_metrics import ObservedHandler, SupportApplicationMetrics
 from infrastructure.db.engine import build_engine
 from infrastructure.db.ticket_repository import TicketRepository
 from infrastructure.db.unit_of_work import SqlSupportUnitOfWork
@@ -166,6 +167,7 @@ def _replica_url(read_url: str, primary_url: str) -> str:
 
 class Container(containers.DeclarativeContainer):
     config = providers.Configuration()
+    cqrs_metrics = providers.Singleton(SupportApplicationMetrics)
     engine = providers.Resource(
         _engine,
         config.support_database_url,
@@ -231,14 +233,54 @@ class Container(containers.DeclarativeContainer):
     ticket_lists = providers.Factory(
         TicketRepository, request_session, list_engine=read_engine
     )
-    create_ticket = providers.Factory(CreateTicketCommandHandler, uow)
-    add_message = providers.Factory(AddTicketMessageCommandHandler, uow)
-    change_status = providers.Factory(ChangeTicketStatusCommandHandler, uow)
-    edit_message = providers.Factory(EditTicketMessageCommandHandler, uow)
-    delete_message = providers.Factory(DeleteTicketMessageCommandHandler, uow)
-    get_ticket = providers.Factory(GetTicketDetailQueryHandler, tickets)
-    list_tickets = providers.Factory(ListTicketsQueryHandler, ticket_lists)
-    list_admin_tickets = providers.Factory(ListAdminTicketsQueryHandler, ticket_lists)
+    create_ticket = providers.Factory(
+        ObservedHandler,
+        providers.Factory(CreateTicketCommandHandler, uow),
+        cqrs_metrics,
+        kind="command",
+    )
+    add_message = providers.Factory(
+        ObservedHandler,
+        providers.Factory(AddTicketMessageCommandHandler, uow),
+        cqrs_metrics,
+        kind="command",
+    )
+    change_status = providers.Factory(
+        ObservedHandler,
+        providers.Factory(ChangeTicketStatusCommandHandler, uow),
+        cqrs_metrics,
+        kind="command",
+    )
+    edit_message = providers.Factory(
+        ObservedHandler,
+        providers.Factory(EditTicketMessageCommandHandler, uow),
+        cqrs_metrics,
+        kind="command",
+    )
+    delete_message = providers.Factory(
+        ObservedHandler,
+        providers.Factory(DeleteTicketMessageCommandHandler, uow),
+        cqrs_metrics,
+        kind="command",
+    )
+    get_ticket = providers.Factory(
+        ObservedHandler,
+        providers.Factory(GetTicketDetailQueryHandler, tickets),
+        cqrs_metrics,
+        kind="query",
+    )
+    list_tickets = providers.Factory(
+        ObservedHandler,
+        providers.Factory(ListTicketsQueryHandler, ticket_lists),
+        cqrs_metrics,
+        kind="query",
+    )
+    list_admin_tickets = providers.Factory(
+        ObservedHandler,
+        providers.Factory(ListAdminTicketsQueryHandler, ticket_lists),
+        cqrs_metrics,
+        kind="query",
+    )
 
 
 def build_container(settings: Settings) -> Container:
