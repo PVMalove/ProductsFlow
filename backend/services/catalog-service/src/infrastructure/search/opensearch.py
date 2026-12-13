@@ -290,44 +290,41 @@ class OpenSearchProductSearch:
                 json={
                     "settings": self._index_settings(),
                     "mappings": {"properties": self._index_properties()},
+                    "aliases": {self._index_name: {}},
                 },
             )
             if response.status_code in {200, 201}:
-                alias_response = await self._client.post(
-                    "/_aliases",
-                    json={
-                        "actions": [
-                            {
-                                "add": {
-                                    "index": concrete_index,
-                                    "alias": self._index_name,
-                                }
-                            }
-                        ]
-                    },
-                )
-                alias_response.raise_for_status()
                 self._index_ready = True
                 return
             if response.status_code != 400:
                 response.raise_for_status()
             error = response.json().get("error", {})
-            if error.get("type") != "resource_already_exists_exception":
+            if error.get("type") not in {
+                "resource_already_exists_exception",
+                "invalid_alias_name_exception",
+            }:
                 response.raise_for_status()
 
-            # A pre-alias legacy index continues to work as the read/write
-            # target.  The first explicit rebuild moves it to versioned alias
-            # topology without interrupting the existing search endpoint.
-            mapping_response = await self._client.get(f"/{concrete_index}/_mapping")
+            # An existing public name can be a legacy concrete index or an
+            # alias that already points to a newer generation after a rebuild.
+            mapping_response = await self._client.get(f"/{self._index_name}/_mapping")
+            if mapping_response.status_code == 404:
+                # Recover a v1 index created by the old two-request bootstrap.
+                mapping_response = await self._client.get(f"/{concrete_index}/_mapping")
+                mapping_response.raise_for_status()
+                alias_response = await self._client.put(
+                    f"/{concrete_index}/_alias/{self._index_name}"
+                )
+                alias_response.raise_for_status()
             mapping_response.raise_for_status()
             if not self._has_current_mapping(mapping_response.json()):
                 update_mapping_response = await self._client.put(
-                    f"/{concrete_index}/_mapping",
+                    f"/{self._index_name}/_mapping",
                     json={"properties": self._index_properties()},
                 )
                 update_mapping_response.raise_for_status()
                 reindex_response = await self._client.post(
-                    f"/{concrete_index}/_update_by_query",
+                    f"/{self._index_name}/_update_by_query",
                     params={"conflicts": "proceed", "refresh": "true"},
                     json={"query": {"match_all": {}}},
                 )
