@@ -6,13 +6,17 @@ from typing import Annotated, TypeGuard
 
 from dependency_injector.wiring import Provide, inject
 from fastapi import APIRouter, Depends, Request, Response
-from kernel_platform.http.errors import ApiError
+from kernel_platform.http.errors import ApiError, status_code_for_error_type
 from kernel_platform.security import Actor
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.application.commands.issue_telegram_grant import (
+    IssueTelegramGrantCommand,
+    IssueTelegramGrantCommandHandler,
+)
 from core.container import Container
 from infrastructure.audio.storage import MAX_AUDIO_BYTES
-from infrastructure.db.telegram import accept_update, issue_grant
+from infrastructure.db.telegram import accept_update
 
 _MAX_BODY = 64 * 1024
 _SECRET_HEADER = "x-telegram-bot-api-secret-token"
@@ -42,14 +46,26 @@ def build_router(actor_dependency: Callable[..., Awaitable[Actor]]) -> APIRouter
     async def telegram_grant(
         secret_value: Annotated[str, Depends(Provide[Container.telegram_secret])],
         actor: Annotated[Actor, Depends(actor_dependency)],
-        session: Annotated[AsyncSession, Depends(Provide[Container.request_session])],
+        handler: Annotated[
+            IssueTelegramGrantCommandHandler,
+            Depends(Provide[Container.issue_telegram_grant]),
+        ],
         response: Response,
     ) -> dict[str, str]:
         _secret(secret_value)
-        code = await issue_grant(session, actor.id)
-        await session.commit()
+        result = await handler.execute(IssueTelegramGrantCommand(actor.id))
+        if result.is_err:
+            error = result.error
+            status = (
+                503
+                if error.code == "telegram_unavailable"
+                else status_code_for_error_type(error.type)
+            )
+            raise ApiError(
+                status_code=status, code=error.code, message=error.description
+            )
         response.headers["Cache-Control"] = "no-store"
-        return {"code": code}
+        return {"code": result.value}
 
     async def _read_json(request: Request) -> dict:
         if (

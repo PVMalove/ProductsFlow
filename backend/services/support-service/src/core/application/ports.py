@@ -5,6 +5,9 @@ import uuid
 from dataclasses import dataclass
 from typing import Protocol
 
+from kernel_domain.result import Result
+
+from contracts.intake import IntakeView
 from core.domain.entities.ticket import Ticket
 from core.domain.repositories import Cursor, MessagePage, TicketPage
 from core.domain.value_objects.ticket_id import TicketId
@@ -63,7 +66,29 @@ class TicketQueryPort(Protocol):
     ) -> MessagePage: ...
 
 
+class IntakePort(Protocol):
+    async def accept(
+        self,
+        *,
+        author_id: uuid.UUID,
+        request_key: uuid.UUID,
+        subject: str,
+        body: str | None,
+        audio: bytes | None,
+    ) -> Result[IntakeView]: ...
+
+    async def get(
+        self, intake_id: uuid.UUID, author_id: uuid.UUID
+    ) -> IntakeView | None: ...
+
+
+class TelegramGrantPort(Protocol):
+    async def issue(self, author_id: uuid.UUID) -> str: ...
+
+
 __all__ = [
+    "IntakePort",
+    "TelegramGrantPort",
     "TicketQueryPort",
     "UserProjectionPort",
     "UserProjectionSnapshot",

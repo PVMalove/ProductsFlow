@@ -22,15 +22,22 @@ from core.application.commands import (
     DeleteTicketMessageCommandHandler,
     EditTicketMessageCommandHandler,
 )
+from core.application.commands.accept_intake import AcceptSupportIntakeCommandHandler
+from core.application.commands.issue_telegram_grant import (
+    IssueTelegramGrantCommandHandler,
+)
 from core.application.queries import (
     GetTicketDetailQueryHandler,
     ListAdminTicketsQueryHandler,
     ListTicketsQueryHandler,
 )
+from core.application.queries.get_intake import GetSupportIntakeQueryHandler
 from infrastructure.audio.storage import configured_audio_storage
 from infrastructure.board_signals import BoardSignals
 from infrastructure.cqrs_metrics import ObservedHandler, SupportApplicationMetrics
 from infrastructure.db.engine import build_engine
+from infrastructure.db.intake_gateway import SqlSupportIntake
+from infrastructure.db.telegram import SqlTelegramGrants
 from infrastructure.db.ticket_repository import TicketRepository
 from infrastructure.db.unit_of_work import SqlSupportUnitOfWork
 from infrastructure.db.user_projection import SqlUserProjection
@@ -232,6 +239,32 @@ class Container(containers.DeclarativeContainer):
     tickets = providers.Factory(TicketRepository, request_session)
     ticket_lists = providers.Factory(
         TicketRepository, request_session, list_engine=read_engine
+    )
+    intakes = providers.Factory(
+        SqlSupportIntake,
+        request_session,
+        audio_storage,
+        redis,
+        config.support_intake_stream,
+    )
+    telegram_grants = providers.Factory(SqlTelegramGrants, request_session)
+    accept_intake = providers.Factory(
+        ObservedHandler,
+        providers.Factory(AcceptSupportIntakeCommandHandler, intakes),
+        cqrs_metrics,
+        kind="command",
+    )
+    get_intake = providers.Factory(
+        ObservedHandler,
+        providers.Factory(GetSupportIntakeQueryHandler, intakes),
+        cqrs_metrics,
+        kind="query",
+    )
+    issue_telegram_grant = providers.Factory(
+        ObservedHandler,
+        providers.Factory(IssueTelegramGrantCommandHandler, telegram_grants),
+        cqrs_metrics,
+        kind="command",
     )
     create_ticket = providers.Factory(
         ObservedHandler,
