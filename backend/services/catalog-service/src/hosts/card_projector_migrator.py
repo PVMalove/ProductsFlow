@@ -8,7 +8,7 @@ from alembic.config import Config
 from observability.formatters import configure_logging
 from sqlalchemy.engine import Connection
 
-from infrastructure.db.engine import build_engine
+from infrastructure.read_model.routing import card_shard_router
 from infrastructure.settings import Settings, settings
 
 
@@ -24,17 +24,12 @@ def card_migration_config(connection: Connection) -> Config:
 
 async def main(options: Settings = settings) -> None:
     configure_logging(options.app_env, "catalog-card-migrator")
-    if not options.catalog_read_model_database_url:
-        raise ValueError("CATALOG_READ_MODEL_DATABASE_URL is required")
-
-    engine = build_engine(options.catalog_read_model_database_url)
-    try:
-        async with engine.begin() as connection:
-            await connection.run_sync(
-                lambda conn: command.upgrade(card_migration_config(conn), "head")
-            )
-    finally:
-        await engine.dispose()
+    async with card_shard_router(options) as router:
+        for engine in router.primaries():
+            async with engine.begin() as connection:
+                await connection.run_sync(
+                    lambda conn: command.upgrade(card_migration_config(conn), "head")
+                )
 
 
 if __name__ == "__main__":

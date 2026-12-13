@@ -25,3 +25,45 @@
 снимки и события с сохранением числовых ID. Публичная видимость в этом
 режиме следует за состоянием отдельной проекции с задержкой доставки.
 События метаданных изображения обрабатываются в wire-формате C#.
+
+## Шарды и реплики
+
+В режиме одной базы укажите `CATALOG_READ_MODEL_DATABASE_URL`. Для чтения
+с реплики этого шарда задайте `CATALOG_READ_MODEL_REPLICA_URL`.
+
+Для нескольких баз задайте `CATALOG_READ_MODEL_SHARDING` в виде JSON.
+Мигратор, проектор и gRPC используют одну версию реестра. Пример конфигурации
+с условными адресами PostgreSQL.
+
+```json
+{
+  "registry_version": 2,
+  "legacy_shard_id": "legacy",
+  "shards": {
+    "legacy": {"primary_url": "postgresql+asyncpg://legacy-db/catalog_cards"},
+    "eu": {
+      "primary_url": "postgresql+asyncpg://eu-primary/catalog_cards",
+      "replica_url": "postgresql+asyncpg://eu-replica/catalog_cards"
+    }
+  },
+  "tenant_assignments": {"11111111-1111-4111-8111-111111111111": "eu"}
+}
+```
+
+Снимки и изображения направляются на назначенный шард. Неизвестный tenant
+получает `catalog_tenant_shard_unassigned`. Глобальное состояние владельца
+применяется на всех шардах. При частичном сбое повтор доставки безопасен
+благодаря независимым версиям роли и активности. Остатки и продажи из
+legacy-событий хранятся на legacy-шарде.
+
+Реплика проверяется перед первым чтением и затем раз в
+`CATALOG_READ_MODEL_REPLICA_PROBE_INTERVAL_SECONDS` секунд (по умолчанию 5).
+При превышении `CATALOG_READ_MODEL_MAX_REPLICA_LAG_SECONDS` (5 секунд) или
+сбое проверки gRPC читает с основного сервера этого шарда. На такие запросы
+действует общая квота `CATALOG_READ_MODEL_MAX_PRIMARY_FALLBACK_CONCURRENCY`
+(32) и ожидание `CATALOG_READ_MODEL_PRIMARY_FALLBACK_WAIT_TIMEOUT_MS`
+(250 мс). При исчерпании квоты клиент получает `UNAVAILABLE`.
+
+Перед сменой назначения остановите запись проекции на переносимый шард,
+перенесите данные и запустите проектор, мигратор и gRPC с согласованной
+версией реестра. Сама запись в реестр данные между базами не перемещает.

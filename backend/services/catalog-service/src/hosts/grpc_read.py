@@ -30,6 +30,11 @@ from core.application.tenant_scope import (
 )
 from infrastructure.db.public_cards import PublicCardRepository
 from infrastructure.read_model.reader import PostgresCardReader
+from infrastructure.read_model.routing import (
+    CardShardRouter,
+    CatalogFallbackCapacityExceeded,
+    CatalogShardUnassigned,
+)
 
 _MAX_MONEY = 9_007_199_254_740_991
 _CARD_SORTS = {
@@ -109,9 +114,11 @@ class CatalogReadService:
         *,
         tenant_required: bool = False,
         card_sessions: async_sessionmaker[AsyncSession] | None = None,
+        card_router: CardShardRouter | None = None,
     ) -> None:
         self._sessions = sessions
         self._card_sessions = card_sessions
+        self._card_router = card_router
         self._tenant_required = tenant_required
         self._storage = storage
         self._bucket_name = bucket_name
@@ -120,19 +127,23 @@ class CatalogReadService:
 
     async def _authorize(self, context: grpc.aio.ServicerContext) -> uuid.UUID | None:
         tenant = None
-        if self._tenant_required:
-            try:
-                tenant = parse_catalog_tenant(
-                    [
-                        value
-                        for key, value in context.invocation_metadata()
-                        if key == CATALOG_TENANT_HEADER
-                    ]
-                )
-            except ValueError:
-                await _abort(
-                    context, grpc.StatusCode.INVALID_ARGUMENT, "invalid_catalog_tenant"
-                )
+        if self._tenant_required or (
+            self._card_router is not None and self._card_router.sharding_enabled
+        ):
+            tenant_headers = [
+                value
+                for key, value in context.invocation_metadata()
+                if key == CATALOG_TENANT_HEADER
+            ]
+            if self._tenant_required or tenant_headers:
+                try:
+                    tenant = parse_catalog_tenant(tenant_headers)
+                except ValueError:
+                    await _abort(
+                        context,
+                        grpc.StatusCode.INVALID_ARGUMENT,
+                        "invalid_catalog_tenant",
+                    )
         values = [
             value.encode()
             for key, value in context.invocation_metadata()
@@ -150,17 +161,34 @@ class CatalogReadService:
         return tenant
 
     @asynccontextmanager
-    async def _cards(self, tenant: uuid.UUID | None) -> AsyncIterator[CardReader]:
-        pool = (
-            self._card_sessions if self._card_sessions is not None else self._sessions
-        )
-        async with pool() as session:
-            with bind_catalog_tenant(tenant):
-                yield (
-                    PublicCardRepository(session)
-                    if self._card_sessions is None
-                    else PostgresCardReader(session)
-                )
+    async def _cards(
+        self, tenant: uuid.UUID | None, context: grpc.aio.ServicerContext
+    ) -> AsyncIterator[CardReader]:
+        with bind_catalog_tenant(tenant):
+            if self._card_router is not None:
+                try:
+                    async with self._card_router.read(tenant) as session:
+                        yield PostgresCardReader(session)
+                except CatalogShardUnassigned:
+                    await _abort(
+                        context,
+                        grpc.StatusCode.INVALID_ARGUMENT,
+                        "catalog_tenant_shard_unassigned",
+                    )
+                except CatalogFallbackCapacityExceeded:
+                    await _abort(
+                        context,
+                        grpc.StatusCode.UNAVAILABLE,
+                        "catalog_capacity_exceeded",
+                    )
+            else:
+                pool = self._card_sessions or self._sessions
+                async with pool() as session:
+                    yield (
+                        PublicCardRepository(session)
+                        if self._card_sessions is None
+                        else PostgresCardReader(session)
+                    )
 
     async def _with_images(self, cards: list[PublicCard]) -> list[ProductView]:
         return [
@@ -192,7 +220,7 @@ class CatalogReadService:
         except ValueError as exc:
             await _abort(context, grpc.StatusCode.INVALID_ARGUMENT, str(exc))
 
-        async with self._cards(tenant) as reader:
+        async with self._cards(tenant, context) as reader:
             page = await reader.list(
                 CardQuery(
                     limit, sort, category, low, high, request.only_in_stock, after
@@ -219,7 +247,7 @@ class CatalogReadService:
             await _abort(
                 context, grpc.StatusCode.INVALID_ARGUMENT, "invalid_product_id"
             )
-        async with self._cards(tenant) as reader:
+        async with self._cards(tenant, context) as reader:
             card = (await reader.get_by_ids([product_id])).get(product_id)
             if card is None:
                 await _abort(context, grpc.StatusCode.NOT_FOUND, "product_not_found")
@@ -243,7 +271,7 @@ class CatalogReadService:
             await _abort(
                 context, grpc.StatusCode.INVALID_ARGUMENT, "invalid_product_ids"
             )
-        async with self._cards(tenant) as reader:
+        async with self._cards(tenant, context) as reader:
             cards = await reader.get_by_ids(ids)
             products = await self._with_images([cards[k] for k in ids if k in cards])
         items = []
@@ -275,7 +303,7 @@ class CatalogReadService:
             )
         except ValueError as exc:
             await _abort(context, grpc.StatusCode.INVALID_ARGUMENT, str(exc))
-        async with self._cards(tenant) as reader:
+        with bind_catalog_tenant(tenant):
             page = await self._search.search(
                 text,
                 category=category,
@@ -285,11 +313,12 @@ class CatalogReadService:
                 limit=limit,
                 cursor=cursor,
             )
-            # Check current visibility even when OpenSearch or its cache is behind.
+        # Only the PostgreSQL lookup occupies a primary fallback slot.
+        async with self._cards(tenant, context) as reader:
             visible = await reader.get_by_ids([view.id for view in page.items])
-            products = await self._with_images(
-                [visible[view.id] for view in page.items if view.id in visible],
-            )
+        products = await self._with_images(
+            [visible[view.id] for view in page.items if view.id in visible],
+        )
         reply = wire.SearchProductsResponse(
             items=[_summary(product) for product in products]
         )
