@@ -69,3 +69,61 @@ async def test_rabbit_delivery_continues_while_kafka_retries(
     assert await publish_kafka_once(sessions, available)
     assert not await publish_kafka_once(sessions, available)
     assert delivered == [event.id]
+
+
+@pytest.mark.parametrize("stale_send_fails", [False, True])
+async def test_kafka_outbox_reclaims_expired_lease_and_fences_old_worker(
+    saga_session_factory: async_sessionmaker[AsyncSession],
+    stale_send_fails: bool,
+) -> None:
+    sessions = saga_session_factory
+    aggregate_id = uuid4()
+    async with sessions.begin() as session:
+        item = OutboxMessage(
+            aggregate_type="Order",
+            aggregate_id=aggregate_id,
+            event_type=ORDER_COMPLETED,
+            payload={"order_id": str(aggregate_id)},
+            occurred_at=datetime.now(UTC),
+        )
+        session.add(item)
+        await session.flush()
+        outbox_id = item.id
+        session.add(OrderKafkaDeliveryModel(outbox_id=outbox_id))
+
+    expire_on_commit_sessions = async_sessionmaker(sessions.kw["bind"])
+    replacement_deliveries: list[int] = []
+    replacement_delivered_at: list[datetime] = []
+
+    async def replacement(event: OutboxMessage, _timeout: float, legacy: bool) -> None:
+        assert not legacy
+        assert event.payload == {"order_id": str(aggregate_id)}
+        replacement_deliveries.append(event.id)
+
+    async def original(event: OutboxMessage, _timeout: float, legacy: bool) -> None:
+        assert event.id == outbox_id
+        assert not legacy
+        assert not await publish_kafka_once(sessions, replacement)
+        async with sessions.begin() as session:
+            # The callback can acquire the same row from a separate transaction.
+            leased = await session.get(
+                OrderKafkaDeliveryModel, outbox_id, with_for_update={"nowait": True}
+            )
+            assert leased is not None and leased.lease_token is not None
+            leased.leased_until = datetime.now(UTC) - timedelta(seconds=1)
+        assert await publish_kafka_once(sessions, replacement)
+        async with sessions.begin() as session:
+            delivered = await session.get(OrderKafkaDeliveryModel, outbox_id)
+            assert delivered is not None and delivered.delivered_at is not None
+            replacement_delivered_at.append(delivered.delivered_at)
+        if stale_send_fails:
+            raise TimeoutError("late acknowledgment from Kafka")
+
+    assert await publish_kafka_once(expire_on_commit_sessions, original)
+    assert replacement_deliveries == [outbox_id]
+    async with sessions.begin() as session:
+        saved = await session.get(OrderKafkaDeliveryModel, outbox_id)
+        assert saved is not None
+        assert [saved.delivered_at] == replacement_delivered_at
+        assert saved.attempts == 0
+        assert saved.lease_token is None and saved.leased_until is None

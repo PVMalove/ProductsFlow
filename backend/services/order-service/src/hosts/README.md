@@ -27,4 +27,6 @@
 
 REST использует PostgreSQL, Identity и Catalog. gRPC использует PostgreSQL, отдельный HTTP-клиент Keycloak и gRPC-клиент Catalog. Saga и outbox открывают RabbitMQ отдельно, а outbox также владеет подписками PostgreSQL на уведомления. Bootstrap проверяет PostgreSQL. Подробнее в [ADR 0017](../../../../../docs/adr/0017-dependency-injector-composition-roots.md).
 
-Kafka outbox открывает собственный пул PostgreSQL и Kafka-продюсер.
+Kafka outbox открывает собственный пул PostgreSQL и Kafka-продюсер. Каждый
+воркер фиксирует аренду записи перед отправкой. Другой экземпляр может
+повторить доставку после истечения аренды.
