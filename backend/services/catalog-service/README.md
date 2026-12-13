@@ -88,7 +88,16 @@ Swagger сервиса будет доступен по адресу: [http://lo
 
 ### Выделенная PostgreSQL-проекция карточек
 
-`CATALOG_READ_MODEL_DATABASE_URL` подключает gRPC карточек к существующей
-проекции C#. Этим же пулом проверяется видимость результатов поиска.
-Checkout Quote продолжает читать основную базу Catalog. См. [README
-адаптера PostgreSQL Read Model](src/infrastructure/read_model/README.md).
+`CATALOG_READ_MODEL_DATABASE_URL` подключает gRPC карточек к выделенной
+проекции. Этим же пулом проверяется видимость результатов поиска.
+Checkout Quote продолжает читать основную базу Catalog.
+
+Для новой базы примените миграцию из `backend/`. Затем запустите
+проектор с настроенными PostgreSQL и RabbitMQ.
+
+```bash
+docker compose --profile catalog-read-model run --rm --build catalog-card-migrator
+docker compose --profile catalog-read-model up -d --build catalog-card-projector
+```
+
+Порядок заполнения и гарантии описаны в [README PostgreSQL Read Model](src/infrastructure/read_model/README.md).

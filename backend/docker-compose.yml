@@ -358,6 +358,35 @@ services:
     networks:
       - backend-network
 
+  catalog-card-migrator:
+    profiles: ["catalog-read-model"]
+    build:
+      context: .
+      dockerfile: services/catalog-service/Dockerfile
+      target: card_migrator
+    environment:
+      APP_ENV: ${APP_ENV}
+      CATALOG_READ_MODEL_DATABASE_URL: ${CATALOG_READ_MODEL_DATABASE_URL:-}
+    networks:
+      - backend-network
+
+  catalog-card-projector:
+    profiles: ["catalog-read-model"]
+    restart: unless-stopped
+    build:
+      context: .
+      dockerfile: services/catalog-service/Dockerfile
+      target: card_projector
+    environment:
+      APP_ENV: ${APP_ENV}
+      CATALOG_READ_MODEL_DATABASE_URL: ${CATALOG_READ_MODEL_DATABASE_URL:-}
+      CATALOG_AMQP_URL: ${CATALOG_AMQP_URL}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - backend-network
+
   catalog-search-reconciler:
     restart: unless-stopped
     build:

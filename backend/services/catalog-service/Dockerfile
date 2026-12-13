@@ -69,6 +69,13 @@ FROM runtime AS sales_worker
 STOPSIGNAL SIGINT
 CMD ["python", "-m", "hosts.read_model_worker"]
 
+FROM runtime AS card_migrator
+CMD ["python", "-m", "hosts.card_projector_migrator"]
+
+FROM runtime AS card_projector
+STOPSIGNAL SIGINT
+CMD ["python", "-m", "hosts.card_projector_worker"]
+
 FROM runtime AS search_reconciler
 CMD ["sh", "-c", "while true; do python -m hosts.search_reindex --reconcile-only; sleep 86400; done"]
 
