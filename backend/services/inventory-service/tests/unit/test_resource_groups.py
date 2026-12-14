@@ -53,8 +53,16 @@ async def test_inventory_hosts_open_and_close_only_their_resources(
         "identity_http",
         "identity",
     ]
-    async with app.router.lifespan_context(app):
-        assert set(events) == {f"open:{name}" for name in http_resources}
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://inventory"
+        ) as client,
+    ):
+        for _ in range(2):
+            response = await client.get("/api/v1/inventory/reservations/invalid")
+            assert response.status_code == 401
+            assert set(events) == {f"open:{name}" for name in http_resources}
     assert set(events[len(http_resources) :]) == {
         f"close:{name}" for name in http_resources
     }

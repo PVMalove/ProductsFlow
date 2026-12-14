@@ -14,6 +14,7 @@ from contracts.inventory import ReservationProjectionView, StockProjectionView
 from core.application.inventory_projection import InventoryProjectionReader
 from core.container import Container
 from hosts.http_api.auth import AuthContext
+from infrastructure.metrics.cqrs import observe
 
 _EPOCH = datetime(1, 1, 1, tzinfo=UTC)
 
@@ -70,7 +71,11 @@ def build_router(
     async def stock(
         product_id: UUID, request: Request, response: Response, reader: ReaderDependency
     ) -> ApiResponse[StockProjectionView] | Response:
-        view = await _require_reader(reader).get_stock(product_id)
+        view = await observe(
+            "GetInventoryStockQuery",
+            "query",
+            _require_reader(reader).get_stock(product_id),
+        )
         if view is None:
             raise ApiError(
                 status_code=404, code="stock_not_found", message="Остаток не найден"
@@ -106,7 +111,11 @@ def build_router(
     async def reservation(
         order_id: UUID, response: Response, reader: ReaderDependency
     ) -> ApiResponse[ReservationProjectionView] | Response:
-        view = await _require_reader(reader).get_reservation(order_id)
+        view = await observe(
+            "GetReservationByOrderQuery",
+            "query",
+            _require_reader(reader).get_reservation(order_id),
+        )
         if view is None:
             raise ApiError(
                 status_code=404,

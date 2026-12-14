@@ -46,3 +46,6 @@ Python-проекторов с `roundrobin` остановите их, зате�
 `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` подключает метрики API, саги,
 издателей и Kafka/MongoDB-проекции к OTLP gRPC. Сага продолжает отдавать
 Prometheus-метрики на `INVENTORY_SAGA_METRICS_PORT`.
+
+HTTP-сессия SQLAlchemy закрывается в конце запроса. Пулы PostgreSQL
+и MongoDB и клиент Identity завершают работу вместе с HTTP-хостом.
