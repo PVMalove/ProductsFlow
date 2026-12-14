@@ -5,8 +5,10 @@ from kernel_platform.outbox.settings import (
     DEFAULT_PUBLISH_TIMEOUT_SECONDS,
     OutboxRetentionOptions,
 )
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from infrastructure.read_model.routing_options import CardSharding
 
 # Дефолт резолвится относительно расположения этого файла на диске
 # (стабильно независимо от CWD процесса — `make test`/`make dev` запускают
@@ -23,6 +25,22 @@ class Settings(BaseSettings):
     app_env: str = "dev"
     catalog_database_url: str = ""
     catalog_read_model_database_url: str = ""
+    catalog_read_model_replica_url: SecretStr = SecretStr("")
+    catalog_read_model_sharding: CardSharding | None = None
+    catalog_read_model_pool_size: int = Field(default=30, ge=1, le=500)
+    catalog_read_model_command_timeout_seconds: int = Field(default=15, ge=1, le=120)
+    catalog_read_model_max_replica_lag_seconds: float = Field(
+        default=5.0, ge=0.1, le=300
+    )
+    catalog_read_model_replica_probe_interval_seconds: int = Field(
+        default=5, ge=1, le=300
+    )
+    catalog_read_model_max_primary_fallback_concurrency: int = Field(
+        default=32, ge=1, le=512
+    )
+    catalog_read_model_primary_fallback_wait_timeout_ms: int = Field(
+        default=250, ge=10, le=10_000
+    )
     catalog_tenant_required: bool = False
     catalog_grpc_read_token_file: str = ""
     catalog_checkout_keycloak_issuer: str = ""
@@ -74,7 +92,9 @@ class Settings(BaseSettings):
     db_max_overflow: int = 10
     db_pool_recycle: int = 1800
 
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=".env", extra="ignore", hide_input_in_errors=True
+    )
 
 
 settings = Settings()
