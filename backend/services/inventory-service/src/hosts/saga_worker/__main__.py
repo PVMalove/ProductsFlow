@@ -8,6 +8,7 @@ from messaging_rabbitmq.commands import consume_command
 from messaging_rabbitmq.consumer import consume
 from messaging_rabbitmq.saga import decode_saga_command
 from messaging_rabbitmq.topology import declare_command_topology, declare_topology
+from observability_core.metrics import configure_metrics
 from observability_core.tracing import configure_tracing
 from prometheus_client import start_http_server
 
@@ -28,6 +29,7 @@ logger = logging.getLogger(__name__)
 async def main(container: Container | None = None) -> None:
     graph = container if container is not None else build_container(settings)
     configure_tracing("inventory-worker")
+    configure_metrics("inventory-worker")
     metrics = InventorySagaMetrics()
     port = graph.config.inventory_saga_metrics_port()
     if not port:

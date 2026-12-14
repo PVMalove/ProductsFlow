@@ -7,6 +7,7 @@ from kernel_platform.outbox.settings import EVENTS_EXCHANGE_NAME, OutboxRetentio
 from messaging_rabbitmq.outbox import RabbitMqOutboxTransport, build_message
 from messaging_rabbitmq.saga import build_saga_reply
 from messaging_rabbitmq.topology import declare_topology
+from observability_core.metrics import configure_metrics
 from observability_core.outbox_retention import OutboxRetentionCleanup
 from observability_core.tracing import configure_tracing
 from persistence_postgres.outbox.leased import (
@@ -42,6 +43,7 @@ async def main(container: Container | None = None) -> None:
     """Publish committed Inventory outbox rows with short database leases."""
     graph = container if container is not None else build_container(settings)
     configure_tracing("inventory-outbox-worker")
+    configure_metrics("inventory-outbox-worker")
     async with resources(graph.engine, graph.rabbitmq):
         engine = await resolve(graph.engine)
         connection = await resolve(graph.rabbitmq)
