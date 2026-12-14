@@ -111,3 +111,7 @@ APP_ENV=dev docker compose -f docker-compose.yml \
 `INVENTORY_LOCAL_KAFKA_PORT` и `INVENTORY_LOCAL_MONGO_PORT`.
 Для подключения к существующим защищённым кластерам используйте
 основной Compose-файл и параметры из раздела выше.
+
+Воркер саги публикует длительность и исходы команд, число позиций reserve
+и результаты TTL-очистки. Настройка порта и состав метрик описаны в
+[README воркера](src/hosts/saga_worker/README.md).

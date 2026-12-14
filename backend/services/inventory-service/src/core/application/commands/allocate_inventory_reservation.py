@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from core.domain.repositories import ReservationRepository
+from core.domain.reservation_status import ReservationStatus
 
 
 @dataclass(frozen=True)
@@ -38,13 +39,16 @@ class AllocateInventoryReservationCommandHandler:
         self._reservation_repo = reservation_repo
         self._clock = clock
 
-    async def execute(self, command: AllocateInventoryReservationCommand) -> None:
+    async def execute(self, command: AllocateInventoryReservationCommand) -> bool:
         reservation = await self._reservation_repo.get_by_order_id(command.order_id)
         if reservation is None:
-            return
+            return False
+        if reservation.status is ReservationStatus.ALLOCATED:
+            return True
 
         result = reservation.allocate(now=self._clock())
         if result.is_err:
-            return
+            return False
 
         await self._reservation_repo.save(reservation)
+        return True

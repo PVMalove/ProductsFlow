@@ -2,8 +2,10 @@ import asyncio
 from collections.abc import AsyncIterator
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 from dependency_injector import providers
+from prometheus_client import CollectorRegistry, start_http_server
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from core.container import build_container
@@ -17,6 +19,7 @@ async def test_inventory_hosts_open_and_close_only_their_resources(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     graph = build_container(settings)
+    graph.config.inventory_saga_metrics_port.override(0)
     events: list[str] = []
     engine = create_async_engine("postgresql+asyncpg://localhost/unused")
 
@@ -81,6 +84,15 @@ async def test_disabling_ttl_sweep_keeps_saga_consumers_running(
 ) -> None:
     graph = build_container(settings)
     graph.config.inventory_reservation_sweep_enabled.override(False)
+    allocated_ports: list[int] = []
+
+    def bind_metrics(_port: int, *, registry: CollectorRegistry):
+        server, thread = start_http_server(0, registry=registry)
+        allocated_ports.append(server.server_port)
+        return server, thread
+
+    monkeypatch.setattr(saga_worker, "start_http_server", bind_metrics)
+
     broker = AsyncMock()
     ready = asyncio.Event()
     commands_started = 0
@@ -109,6 +121,12 @@ async def test_disabling_ttl_sweep_keeps_saga_consumers_running(
             await asyncio.wait_for(ready.wait(), timeout=2)
             assert not task.done()
             sweep.assert_not_awaited()
+            async with httpx.AsyncClient() as client:
+                response = await client.get(
+                    f"http://127.0.0.1:{allocated_ports[0]}/metrics"
+                )
+            assert response.status_code == 200
+            assert "inventory_ttl_sweep_expired_reservations_total 0.0" in response.text
         finally:
             task.cancel()
             with pytest.raises(asyncio.CancelledError):
