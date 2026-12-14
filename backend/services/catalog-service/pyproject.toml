@@ -9,6 +9,7 @@ dependencies = [
     "messaging-kafka",
     "messaging-rabbitmq",
     "persistence-postgres",
+    "persistence-sqlserver",
     "observability-core",
     "aioboto3>=15.5.0",
     "alembic>=1.19.1",
@@ -28,12 +29,16 @@ dependencies = [
     "uvicorn>=0.35.0",
 ]
 
+[project.optional-dependencies]
+sqlserver = ["persistence-sqlserver[odbc]"]
+
 [tool.uv.sources]
 contracts-grpc = { workspace = true }
 security-identity = { workspace = true }
 messaging-kafka = { workspace = true }
 messaging-rabbitmq = { workspace = true }
 persistence-postgres = { workspace = true }
+persistence-sqlserver = { workspace = true }
 observability-core = { workspace = true }
 kernel-domain = { workspace = true }
 kernel-platform = { workspace = true }

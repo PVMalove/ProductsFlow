@@ -59,3 +59,8 @@ Checkout Quote проверяет членство по UUID пользоват�
 При включённом `CATALOG_READ_MODEL_CACHE` gRPC открывает Redis для карточек
 и первой страницы витрины. Поиск и пакетное чтение проверяют видимость в
 выделенной PostgreSQL-проекции.
+
+[`sqlserver_outbox_worker.py`](sqlserver_outbox_worker.py) читает
+`dbo.outbox_messages` из базы записи Catalog. Короткую аренду и
+подтверждение защищает токен SQL Server. RabbitMQ, повтор отправки и очистка
+старых подтверждённых записей используют те же компоненты, что и PostgreSQL.
