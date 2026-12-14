@@ -52,10 +52,10 @@ class ReserveInventoryLinesCommandHandler:
 
     async def execute(
         self, command: ReserveInventoryLinesCommand, *, now: datetime
-    ) -> None:
+    ) -> Reservation | None:
         existing = await self._reservation_repo.get_by_order_id(command.order_id)
         if existing is not None:
-            return
+            return existing
 
         # D4: сортировка по product_id — предотвращает deadlock между двумя
         # одновременными командами, задевающими пересекающиеся множества
@@ -84,7 +84,7 @@ class ReserveInventoryLinesCommandHandler:
         )
         created = await self._reservation_repo.try_create(reservation)
         if created:
-            return
+            return reservation
 
         # Risk 6 архитектурного брифа: настоящая гонка двух разных
         # command_id для одного order_id (несколько реплик воркера) —
@@ -94,3 +94,5 @@ class ReserveInventoryLinesCommandHandler:
         for line in lines:
             if line.status is ReservationLineStatus.CONFIRMED:
                 await self._inventory_repo.release(line.product_id, line.quantity)
+
+        return None

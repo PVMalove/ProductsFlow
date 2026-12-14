@@ -17,6 +17,7 @@ from core.application.commands.release_inventory_reservation import (
     ReleaseInventoryReservationCommand,
 )
 from core.container import Container
+from infrastructure.metrics.saga import InventorySagaMetrics
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +27,7 @@ async def run_once(
     graph: Container,
     *,
     now: datetime,
+    metrics: InventorySagaMetrics | None = None,
 ) -> int:
     """Освободить до batch_limit резервов, фиксируя каждый отдельно."""
     released = 0
@@ -40,12 +42,14 @@ async def run_once(
                 handler = graph.release(
                     inventory_repo__session=session, reservation_repo=reservation_repo
                 )
-                await handler.execute(
+                released_lines = await handler.execute(
                     ReleaseInventoryReservationCommand(
                         order_id=expired[0].id, reason="expired"
                     )
                 )
         released += 1
+        if metrics is not None:
+            metrics.observe_expiry(released_lines)
     return released
 
 
@@ -54,10 +58,13 @@ async def run(
     graph: Container,
     *,
     interval_seconds: float,
+    metrics: InventorySagaMetrics | None = None,
 ) -> None:
     while True:
         try:
-            released = await run_once(session_factory, graph, now=datetime.now(UTC))
+            released = await run_once(
+                session_factory, graph, now=datetime.now(UTC), metrics=metrics
+            )
             if released:
                 logger.info(
                     "inventory-worker: TTL sweep released %d expired reservation(s)",

@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 import pytest_asyncio
 from persistence_postgres.outbox.models import OutboxMessage
+from prometheus_client import generate_latest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
@@ -27,6 +28,7 @@ from infrastructure.db.entity_configurations.models import (
     ReservationModel,
 )
 from infrastructure.db.reservation_repository import ReservationRepository
+from infrastructure.metrics.saga import InventorySagaMetrics
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -89,7 +91,13 @@ async def test_run_once_releases_only_expired_active_reservations(
         await reservation_repo.try_create(not_expired)
         await session.commit()
 
-    released_count = await run_once(sweep_session_factory, inventory_graph, now=now)
+    metrics = InventorySagaMetrics()
+    released_count = await run_once(
+        sweep_session_factory, inventory_graph, now=now, metrics=metrics
+    )
+    scrape = generate_latest(metrics.registry).decode()
+    assert "inventory_ttl_sweep_expired_reservations_total 1.0" in scrape
+    assert "inventory_ttl_sweep_released_lines_total 1.0" in scrape
 
     assert released_count == 1
 

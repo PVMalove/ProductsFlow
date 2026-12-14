@@ -40,16 +40,16 @@ class ReleaseInventoryReservationCommandHandler:
         self._inventory_repo = inventory_repo
         self._reservation_repo = reservation_repo
 
-    async def execute(self, command: ReleaseInventoryReservationCommand) -> None:
+    async def execute(self, command: ReleaseInventoryReservationCommand) -> int:
         reservation = await self._reservation_repo.get_by_order_id(command.order_id)
         if reservation is None:
-            return
+            return 0
 
         result = reservation.release(
             reason=command.reason, compensation_version=command.compensation_version
         )
         if result.is_err:
-            return
+            return 0
 
         confirmed_lines = sorted(
             (
@@ -59,7 +59,13 @@ class ReleaseInventoryReservationCommandHandler:
             ),
             key=lambda line: line.product_id,
         )
+        released_lines = 0
         for line in confirmed_lines:
-            await self._inventory_repo.release(line.product_id, line.quantity)
+            stock_result = await self._inventory_repo.release(
+                line.product_id, line.quantity
+            )
+            if stock_result is not None and stock_result.is_ok:
+                released_lines += 1
 
         await self._reservation_repo.save(reservation)
+        return released_lines

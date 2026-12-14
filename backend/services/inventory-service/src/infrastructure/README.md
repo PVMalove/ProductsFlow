@@ -9,6 +9,7 @@
 - [`db/audit.py`](db/audit.py). Журнал корректировок.
 - [`db/alembic`](db/alembic). История схемы.
 
+- [Реестр метрик саги](metrics/README.md)
 - [Описание пакета db](db/README.md)
 
 ## Границы

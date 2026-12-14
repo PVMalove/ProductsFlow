@@ -48,6 +48,7 @@ class Settings(BaseSettings):
     inventory_reservation_sweep_interval_seconds: float = Field(
         default=30.0, gt=0, le=3600
     )
+    inventory_saga_metrics_port: int = Field(default=9101, ge=0, le=65535)
     inventory_reservation_sweep_batch_limit: int = Field(default=50, ge=1, le=500)
 
     db_pool_size: int = 20

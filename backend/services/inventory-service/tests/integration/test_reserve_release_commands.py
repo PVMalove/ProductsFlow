@@ -17,6 +17,7 @@ from aio_pika.abc import AbstractChannel
 from messaging_rabbitmq.commands import Command, consume_command, publish_command
 from messaging_rabbitmq.topology import COMMANDS_EXCHANGE_NAME, declare_command_topology
 from persistence_postgres.outbox.models import InboxMessage, OutboxMessage
+from prometheus_client import generate_latest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
@@ -26,6 +27,7 @@ from infrastructure.db.entity_configurations.models import (
     InventoryModel,
     ReservationModel,
 )
+from infrastructure.metrics.saga import InventorySagaMetrics
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -160,10 +162,11 @@ async def test_duplicate_command_id_redelivery_does_not_double_reserve(
     product_id = uuid.uuid4()
     order_id = uuid.uuid4()
     await _seed_inventory(command_session_factory, product_id, 10)
-    command = _reserve_command(order_id, [(product_id, 4)])
+    command = _reserve_command(order_id, [(product_id, 4), (uuid.uuid4(), 1)])
     handled = asyncio.Event()
 
-    handlers = build_command_handlers(inventory_graph)
+    metrics = InventorySagaMetrics()
+    handlers = build_command_handlers(inventory_graph, metrics)
 
     async def handler(session: AsyncSession, received: Command) -> None:
         await handlers["inventory.reserve.v1"](session, received)
@@ -192,6 +195,15 @@ async def test_duplicate_command_id_redelivery_does_not_double_reserve(
             )
         assert reserved == 4
         assert inbox_count == 1
+        scrape = generate_latest(metrics.registry).decode()
+        assert (
+            'inventory_saga_commands_total{kind="reserve",outcome="partial"} 1.0'
+            in scrape
+        )
+        assert (
+            'inventory_saga_command_lines_sum{kind="reserve",outcome="partial"} 2.0'
+            in scrape
+        )
     finally:
         await queue.cancel(consumer_tag)
 
@@ -469,7 +481,8 @@ async def test_expired_reservation_acknowledges_allocation_without_event(
     queue = await declare_command_topology(channel, command.command_type)
     await queue.purge()
     exchange = await channel.get_exchange(COMMANDS_EXCHANGE_NAME)
-    handlers = build_command_handlers(inventory_graph)
+    metrics = InventorySagaMetrics()
+    handlers = build_command_handlers(inventory_graph, metrics)
     consumer_tag = await consume_command(
         queue, command_session_factory, handlers[command.command_type]
     )
@@ -499,6 +512,10 @@ async def test_expired_reservation_acknowledges_allocation_without_event(
                         )
                         break
                 await asyncio.sleep(0.05)
+        assert (
+            'inventory_saga_commands_total{kind="allocate",outcome="skipped"} 1.0'
+            in (generate_latest(metrics.registry).decode())
+        )
     finally:
         await queue.cancel(consumer_tag)
         async with command_session_factory.begin() as session:
