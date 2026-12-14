@@ -1,5 +1,5 @@
 import uuid
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 import grpc
@@ -14,6 +14,8 @@ from core.application.catalog import (
     Page,
     SearchSort,
 )
+from infrastructure.grpc_resilience import GrpcCallExecutor, GrpcCircuitOpen
+from infrastructure.settings import Settings
 
 _FAILURES = {
     grpc.StatusCode.INVALID_ARGUMENT: ("invalid_request", 400),
@@ -25,10 +27,13 @@ _FAILURES = {
 
 
 def open_channel(target: str, ca_file: str, *, production: bool) -> grpc.aio.Channel:
+    options = (("grpc.enable_retries", 0),)
     if production or ca_file:
         roots = Path(ca_file).read_bytes() if ca_file else None
-        return grpc.aio.secure_channel(target, grpc.ssl_channel_credentials(roots))
-    return grpc.aio.insecure_channel(target)
+        return grpc.aio.secure_channel(
+            target, grpc.ssl_channel_credentials(roots), options=options
+        )
+    return grpc.aio.insecure_channel(target, options=options)
 
 
 def _summary(product: wire.ProductSummary) -> ProductSummary:
@@ -50,15 +55,30 @@ def _summary(product: wire.ProductSummary) -> ProductSummary:
 
 
 class GrpcCatalogGateway:
-    def __init__(self, channel: grpc.aio.Channel, token: str, timeout: float) -> None:
+    def __init__(
+        self,
+        channel: grpc.aio.Channel,
+        token: str,
+        timeout: float,
+        *,
+        search_timeout: float | None = None,
+        executor: GrpcCallExecutor | None = None,
+    ) -> None:
         self._stub = services.CatalogReadServiceStub(channel)
         self._metadata = (("authorization", f"Bearer {token}"),)
         self._timeout = timeout
+        self._search_timeout = search_timeout if search_timeout is not None else timeout
+        self._executor = executor or GrpcCallExecutor.configured("catalog", Settings())
 
-    @staticmethod
-    async def _call[T](call: Awaitable[T]) -> T:
+    async def _call[T](
+        self, call: Callable[..., Awaitable[T]], request: object, *, timeout: float
+    ) -> T:
         try:
-            return await call
+            return await self._executor.execute(
+                call, request, metadata=self._metadata, timeout=timeout, retry_read=True
+            )
+        except GrpcCircuitOpen:
+            raise CatalogFailure("catalog_unavailable", 503) from None
         except grpc.aio.AioRpcError as exc:
             code, status = _FAILURES.get(exc.code(), ("catalog_bad_gateway", 502))
             raise CatalogFailure(code, status) from exc
@@ -76,9 +96,7 @@ class GrpcCatalogGateway:
             only_in_stock=only_in_stock,
         )
         response: wire.ListProductCardsResponse = await self._call(
-            self._stub.ListProductCards(
-                request, timeout=self._timeout, metadata=self._metadata
-            )
+            self._stub.ListProductCards, request, timeout=self._timeout
         )
         return Page(
             [
@@ -92,11 +110,9 @@ class GrpcCatalogGateway:
 
     async def get_product(self, product_id: uuid.UUID) -> ProductDetails:
         response: wire.ProductCard = await self._call(
-            self._stub.GetProductCard(
-                wire.GetProductCardRequest(product_id=str(product_id)),
-                timeout=self._timeout,
-                metadata=self._metadata,
-            )
+            self._stub.GetProductCard,
+            wire.GetProductCardRequest(product_id=str(product_id)),
+            timeout=self._timeout,
         )
         product = _summary(response.item.product)
         if product.product_id != product_id:
@@ -120,9 +136,7 @@ class GrpcCatalogGateway:
             sort=wire.SearchSort.Value(f"SEARCH_SORT_{sort.upper()}"),
         )
         response: wire.SearchProductsResponse = await self._call(
-            self._stub.SearchProducts(
-                request, timeout=self._timeout, metadata=self._metadata
-            )
+            self._stub.SearchProducts, request, timeout=self._search_timeout
         )
         return Page(
             [_summary(item) for item in response.items],

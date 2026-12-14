@@ -13,6 +13,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from kernel_platform.http.envelope import ApiResponse
 from observability.middleware import RequestContextMiddleware
+from observability.tracing import instrument_fastapi
+from observability_core.metrics import configure_metrics
 from pydantic import BaseModel, Field
 from redis.asyncio import Redis
 from security_identity.keycloak_access import (
@@ -39,6 +41,7 @@ from hosts.order_routes import router as order_router
 from hosts.web_auth import browser_session, clear_session_cookie
 from hosts.web_auth import router as web_auth_router
 from infrastructure.catalog_rpc import GrpcCatalogGateway, open_channel
+from infrastructure.grpc_resilience import GrpcCallExecutor
 from infrastructure.order_rpc import GrpcOrderGateway
 from infrastructure.profile_rpc import KeycloakProfileGateway
 from infrastructure.settings import Settings
@@ -48,6 +51,7 @@ from infrastructure.web_sessions import EncryptedSessions, WebAuthFailure, WebSe
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = Settings()
+    configure_metrics("storefront-service")
     token = Path(settings.storefront_catalog_token_file).read_text().strip()
     if not token:
         raise RuntimeError("Storefront Catalog service token is empty")
@@ -64,6 +68,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             channel,
             token,
             settings.storefront_catalog_timeout_seconds,
+            search_timeout=settings.storefront_search_timeout_seconds,
+            executor=GrpcCallExecutor.configured("catalog", settings),
         )
         customer = await _customer_gateways(stack, settings, production)
         app.state.profile = customer.ios_profile
@@ -174,7 +180,7 @@ async def _customer_gateways(
     if not secret:
         raise RuntimeError("Storefront Keycloak client secret is empty")
     http = await stack.enter_async_context(
-        httpx.AsyncClient(timeout=settings.storefront_profile_timeout_seconds)
+        httpx.AsyncClient(timeout=settings.storefront_keycloak_timeout_seconds)
     )
     channel = await stack.enter_async_context(
         open_channel(
@@ -183,6 +189,8 @@ async def _customer_gateways(
             production=production,
         )
     )
+
+    profile_executor = GrpcCallExecutor.configured("identity-profile", settings)
 
     def profile_for(client: str) -> ProfileGateway:
         return KeycloakProfileGateway(
@@ -193,6 +201,7 @@ async def _customer_gateways(
             client_secret=secret,
             timeout=settings.storefront_profile_timeout_seconds,
             authorized_party=client,
+            executor=profile_executor,
         )
 
     ios_profile = profile_for("productsflow-ios")
@@ -219,6 +228,8 @@ async def _customer_gateways(
         scope="order-access",
     )
 
+    order_executor = GrpcCallExecutor.configured("order", settings)
+
     def orders_for(client: str, profile: ProfileGateway) -> GrpcOrderGateway:
         source = KeycloakAccessVerifier(
             http,
@@ -234,6 +245,9 @@ async def _customer_gateways(
             order_exchange,
             profile,
             settings.storefront_order_timeout_seconds,
+            mutation_timeout=settings.storefront_order_mutation_timeout_seconds,
+            checkout_timeout=settings.storefront_checkout_timeout_seconds,
+            executor=order_executor,
         )
 
     return CustomerGateways(
@@ -330,6 +344,7 @@ _ERRORS = {
 
 app = FastAPI(title="ProductsFlow Storefront", lifespan=lifespan)
 app.add_middleware(RequestContextMiddleware)
+instrument_fastapi(app, "storefront-service")
 
 
 @app.exception_handler(CatalogFailure)

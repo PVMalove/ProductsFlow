@@ -19,6 +19,8 @@ from contracts.catalog import Money
 from contracts.order import Cart, CartLine, CheckoutQuote, Order, OrderLine
 from core.application.order import CheckoutConfirmation, OrderFailure
 from core.application.profile import ProfileGateway
+from infrastructure.grpc_resilience import GrpcCallExecutor, GrpcCircuitOpen
+from infrastructure.settings import Settings
 
 _CONFLICTS = {
     "cart_version_conflict",
@@ -125,15 +127,32 @@ class GrpcOrderGateway:
         exchange: KeycloakExchange,
         profiles: ProfileGateway,
         timeout: float,
+        *,
+        mutation_timeout: float | None = None,
+        checkout_timeout: float | None = None,
+        executor: GrpcCallExecutor | None = None,
     ) -> None:
         self._stub = services.OrderCustomerServiceStub(channel)
         self._verify = verifier
         self._exchange = exchange
         self._profiles = profiles
         self._timeout = timeout
+        self._mutation_timeout = (
+            mutation_timeout if mutation_timeout is not None else timeout
+        )
+        self._checkout_timeout = (
+            checkout_timeout if checkout_timeout is not None else timeout
+        )
+        self._executor = executor or GrpcCallExecutor.configured("order", Settings())
 
     async def _call[T](
-        self, token: str, call: Callable[..., Awaitable[T]], request: object
+        self,
+        token: str,
+        call: Callable[..., Awaitable[T]],
+        request: object,
+        *,
+        retry_read: bool = False,
+        timeout: float | None = None,
     ) -> T:
         try:
             buyer = await self._verify.verify(token)
@@ -141,20 +160,27 @@ class GrpcOrderGateway:
             if not profile.is_active or profile.user_id != buyer.user_id:
                 raise OrderFailure("account_disabled", 403)
             delegated = await self._exchange.exchange(token, buyer)
-            return await call(
+            deadline = self._timeout if retry_read else self._mutation_timeout
+            return await self._executor.execute(
+                call,
                 request,
                 metadata=(("authorization", "Bearer " + delegated),),
-                timeout=self._timeout,
+                timeout=deadline if timeout is None else timeout,
+                retry_read=retry_read,
             )
         except InvalidAccessToken:
             raise OrderFailure("invalid_token", 401) from None
-        except KeycloakUnavailable:
+        except KeycloakUnavailable, GrpcCircuitOpen:
             raise OrderFailure("order_unavailable", 503) from None
         except grpc.aio.AioRpcError as error:
             raise _order_error(error) from None
 
     async def get_cart(self, token: str) -> Cart:
-        return _cart(await self._call(token, self._stub.GetCart, wire.GetCartRequest()))
+        return _cart(
+            await self._call(
+                token, self._stub.GetCart, wire.GetCartRequest(), retry_read=True
+            )
+        )
 
     async def add_line(self, token: str, product_id: UUID, quantity: int) -> Cart:
         return _cart(
@@ -208,6 +234,7 @@ class GrpcOrderGateway:
                 ),
                 payment_method_token=confirmation.payment_method_token,
             ),
+            timeout=self._checkout_timeout,
         )
         return _order(result.order), result.replayed
 
@@ -217,13 +244,17 @@ class GrpcOrderGateway:
                 token,
                 self._stub.GetCheckoutResult,
                 wire.GetCheckoutResultRequest(idempotency_key=str(key)),
+                retry_read=True,
             )
         )
 
     async def get_order(self, token: str, order_id: UUID) -> Order:
         return _order(
             await self._call(
-                token, self._stub.GetOrder, wire.GetOrderRequest(order_id=str(order_id))
+                token,
+                self._stub.GetOrder,
+                wire.GetOrderRequest(order_id=str(order_id)),
+                retry_read=True,
             )
         )
 

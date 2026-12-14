@@ -39,3 +39,11 @@ iOS выполняет `GET /cart`, операции со строками ко�
 - [Контракты](src/contracts/README.md)
 - [Хосты](src/hosts/README.md)
 - [Инфраструктура](src/infrastructure/README.md)
+
+## Дедлайны gRPC
+
+Быстрые чтения имеют дедлайн 220 мс, поиск и профиль 300 мс,
+котировка и мутации корзины 450 мс, checkout 750 мс. Значения можно
+переопределить переменными `STOREFRONT_*_TIMEOUT_SECONDS` из Compose.
+Keycloak использует отдельную настройку
+`STOREFRONT_KEYCLOAK_TIMEOUT_SECONDS`.
