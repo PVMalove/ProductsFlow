@@ -8,12 +8,15 @@ from aio_pika.abc import AbstractIncomingMessage
 from contracts_grpc import catalog_read_pb2 as messages
 from contracts_grpc import catalog_read_pb2_grpc as services
 from pydantic import SecretStr
+from redis.asyncio import Redis
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from hosts.card_projector_migrator import main as migrate_cards
 from hosts.card_projector_worker import build_card_projector_handler
 from hosts.grpc_read import CatalogReadService
+from infrastructure.read_model.cache import CardCache
+from infrastructure.read_model.cache_options import CardCacheOptions
 from infrastructure.read_model.models import CatalogCardOwnerRow, CatalogCardRow
 from infrastructure.read_model.routing import (
     CatalogFallbackCapacityExceeded,
@@ -53,6 +56,7 @@ def _event(
 
 async def test_migrator_projects_and_reads_independent_tenant_shards(
     db_engine: AsyncEngine,
+    redis_client: Redis,
 ) -> None:
     await _make_databases(db_engine, "catalog_shard_legacy", "catalog_shard_tenant")
     tenant, unknown, owner, legacy_product, assigned_product = (
@@ -115,6 +119,7 @@ async def test_migrator_projects_and_reads_independent_tenant_shards(
             assert await session.get(CatalogCardRow, legacy_product) is None
             assert await session.get(CatalogCardOwnerRow, owner) is not None
 
+        cache = CardCache(redis_client, CardCacheOptions(), registry.registry_version)
         server = grpc.aio.server()
         services.add_CatalogReadServiceServicer_to_server(
             CatalogReadService(
@@ -124,6 +129,7 @@ async def test_migrator_projects_and_reads_independent_tenant_shards(
                 FakeProductSearch(),
                 "service-test-token",
                 card_router=router,
+                card_cache=cache,
             ),
             server,
         )
@@ -155,12 +161,28 @@ async def test_migrator_projects_and_reads_independent_tenant_shards(
                 assert unassigned.value.details() == "catalog_tenant_shard_unassigned"
 
                 await handle(_event("user.deactivated.v1", 11, user_id=str(owner)))
+                latest = await read.BatchGetCartProducts(
+                    messages.BatchGetCartProductsRequest(
+                        product_ids=[str(assigned_product)]
+                    ),
+                    metadata=assigned_metadata,
+                )
+                assert not latest.items
+                cached = await read.ListProductCards(
+                    request, metadata=assigned_metadata
+                )
+                assert [card.product.product_id for card in cached.items] == [
+                    str(assigned_product)
+                ]
+                for key in await redis_client.keys("catalog:readmodel:python:list:*"):
+                    await redis_client.pexpire(key, 0)
                 closed = await read.ListProductCards(
                     request, metadata=assigned_metadata
                 )
                 assert not closed.items
         finally:
             await server.stop(0)
+            await cache.close()
 
 
 async def test_fresh_replica_uses_read_only_pool_and_failed_replica_bounds_fallback(
