@@ -9,6 +9,8 @@ from contracts_grpc import identity_profile_pb2_grpc as services
 from security_identity.identity_client import IdentityClient
 
 from core.application.profile import Profile, ProfileFailure
+from infrastructure.grpc_resilience import GrpcCallExecutor, GrpcCircuitOpen
+from infrastructure.settings import Settings
 
 _BFF_CLIENT = "productsflow-bff"
 _IOS_CLIENT = "productsflow-ios"
@@ -32,12 +34,16 @@ class KeycloakProfileGateway:
         client_secret: str,
         timeout: float,
         authorized_party: str = _IOS_CLIENT,
+        executor: GrpcCallExecutor | None = None,
     ) -> None:
         self._http = http
         self._token_url = issuer.rstrip("/") + "/protocol/openid-connect/token"
         self._secret = client_secret
         self._stub = services.IdentityProfileServiceStub(channel)
         self._timeout = timeout
+        self._executor = executor or GrpcCallExecutor.configured(
+            "identity-profile", Settings()
+        )
         self._authorized_party = authorized_party
         self._source = IdentityClient(
             http,
@@ -67,11 +73,15 @@ class KeycloakProfileGateway:
 
         token = await self._exchange(subject_token, source, user_id)
         try:
-            result = await self._stub.GetCurrentUserProfile(
+            result = await self._executor.execute(
+                self._stub.GetCurrentUserProfile,
                 messages.GetCurrentUserProfileRequest(),
                 metadata=(("authorization", "Bearer " + token),),
                 timeout=self._timeout,
+                retry_read=True,
             )
+        except GrpcCircuitOpen:
+            raise ProfileFailure("profile_unavailable", 503) from None
         except grpc.aio.AioRpcError as exc:
             match exc.code():
                 case grpc.StatusCode.UNAUTHENTICATED:

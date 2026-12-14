@@ -57,6 +57,10 @@ services:
     environment:
       OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://tempo:4317
 
+  storefront-api:
+    environment:
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://tempo:4317
+
   # Одноразовый идемпотентный инициализатор — заводит buckets Loki/Tempo в
   # уже существующем MinIO до старта самих Loki/Tempo (AC #328). Осознанно
   # не часть catalog-bootstrap: их жизненный цикл принадлежит monitoring
