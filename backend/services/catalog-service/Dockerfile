@@ -76,6 +76,9 @@ RUN set -eu; \
     apt-get update; \
     ACCEPT_EULA=Y apt-get install -y --no-install-recommends msodbcsql18; \
     rm -rf /var/lib/apt/lists/* /tmp/microsoft-prod.deb
+FROM sqlserver_runtime AS sqlserver_migrator
+CMD ["python", "-m", "hosts.sqlserver_migrator"]
+
 FROM sqlserver_runtime AS sqlserver_outbox_worker
 STOPSIGNAL SIGINT
 CMD ["python", "-m", "hosts.sqlserver_outbox_worker"]

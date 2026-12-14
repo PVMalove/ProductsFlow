@@ -316,6 +316,18 @@ services:
     networks:
       - backend-network
 
+  catalog-sqlserver-migrator:
+    profiles: ["catalog-sqlserver-migrate"]
+    build:
+      context: .
+      dockerfile: services/catalog-service/Dockerfile
+      target: sqlserver_migrator
+    environment:
+      APP_ENV: ${APP_ENV}
+      CATALOG_SQLSERVER_DATABASE_URL: ${CATALOG_SQLSERVER_MIGRATION_DATABASE_URL:-${CATALOG_SQLSERVER_DATABASE_URL:-}}
+    networks:
+      - backend-network
+
   catalog-sqlserver-outbox-worker:
     profiles: ["catalog-sqlserver"]
     restart: unless-stopped
