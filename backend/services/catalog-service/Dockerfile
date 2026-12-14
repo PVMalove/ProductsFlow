@@ -32,10 +32,14 @@ COPY libs/security-identity/src libs/security-identity/src
 COPY libs/messaging-kafka/src libs/messaging-kafka/src
 COPY libs/messaging-rabbitmq/src libs/messaging-rabbitmq/src
 COPY libs/persistence-postgres/src libs/persistence-postgres/src
+COPY libs/persistence-sqlserver/src libs/persistence-sqlserver/src
 COPY libs/observability-core/src libs/observability-core/src
 COPY services/catalog-service/src services/catalog-service/src
 COPY services/catalog-service/assets services/catalog-service/assets
 RUN uv sync --package catalog-service  --no-dev
+
+FROM builder AS sqlserver_builder
+RUN uv sync --package catalog-service --no-dev --extra sqlserver
 
 FROM python:3.14-slim AS runtime
 WORKDIR /srv
@@ -60,6 +64,19 @@ CMD ["python", "-m", "hosts.owner_worker"]
 FROM runtime AS outbox_worker
 STOPSIGNAL SIGINT
 CMD ["python", "-m", "hosts.outbox_worker"]
+
+FROM outbox_worker AS sqlserver_outbox_worker
+COPY --from=sqlserver_builder /srv/.venv /srv/.venv
+RUN set -eu; \
+    . /etc/os-release; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends ca-certificates curl libgssapi-krb5-2; \
+    curl -fsSL "https://packages.microsoft.com/config/debian/${VERSION_ID}/packages-microsoft-prod.deb" -o /tmp/microsoft-prod.deb; \
+    dpkg -i /tmp/microsoft-prod.deb; \
+    apt-get update; \
+    ACCEPT_EULA=Y apt-get install -y --no-install-recommends msodbcsql18; \
+    rm -rf /var/lib/apt/lists/* /tmp/microsoft-prod.deb
+CMD ["python", "-m", "hosts.sqlserver_outbox_worker"]
 
 FROM runtime AS search_worker
 STOPSIGNAL SIGINT

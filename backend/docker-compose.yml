@@ -316,6 +316,25 @@ services:
     networks:
       - backend-network
 
+  catalog-sqlserver-outbox-worker:
+    profiles: ["catalog-sqlserver"]
+    restart: unless-stopped
+    stop_signal: SIGINT
+    build:
+      context: .
+      dockerfile: services/catalog-service/Dockerfile
+      target: sqlserver_outbox_worker
+    environment:
+      APP_ENV: ${APP_ENV}
+      CATALOG_AMQP_URL: ${CATALOG_AMQP_URL}
+      CATALOG_SQLSERVER_DATABASE_URL: ${CATALOG_SQLSERVER_DATABASE_URL:-}
+      CATALOG_OUTBOX_POLL_INTERVAL_SECONDS: ${CATALOG_OUTBOX_POLL_INTERVAL_SECONDS:-5}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - backend-network
+
   catalog-search-worker:
     restart: unless-stopped
     build:

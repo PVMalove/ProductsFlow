@@ -25,6 +25,7 @@ _DEFAULT_SEED_PLACEHOLDER_IMAGE_PATH = str(
 class Settings(BaseSettings):
     app_env: str = "dev"
     catalog_database_url: str = ""
+    catalog_sqlserver_database_url: SecretStr = SecretStr("")
     catalog_read_model_cache: CardCacheOptions | None = None
     catalog_read_model_database_url: str = ""
     catalog_read_model_replica_url: SecretStr = SecretStr("")

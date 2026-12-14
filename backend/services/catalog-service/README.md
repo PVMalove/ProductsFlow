@@ -108,3 +108,19 @@ docker compose --profile catalog-read-model up -d --build catalog-card-projector
 
 Для отдельной PostgreSQL-проекции доступен Redis-кэш публичных карточек
 и первой страницы. Настройки описаны в [README PostgreSQL Read Model](src/infrastructure/read_model/README.md#кэш-карточек).
+
+### Outbox SQL Server
+
+Примените миграции Catalog к выделенной базе SQL Server и задайте
+`CATALOG_SQLSERVER_DATABASE_URL` в формате SQLAlchemy `mssql+aioodbc`.
+Образ включает Microsoft ODBC Driver 18. В сети с частным центром
+сертификации используйте доверенный сертификат сервера.
+
+```bash
+docker compose --profile catalog-sqlserver up -d --build catalog-sqlserver-outbox-worker
+```
+
+Выделенный процесс доставляет сохранённые события из `dbo.outbox_messages`
+в RabbitMQ через короткие аренды и Publisher Confirms. При переключении
+источника завершите публикацию старого outbox и сохраните уникальность
+идентификаторов сообщений для существующих inbox потребителей.
