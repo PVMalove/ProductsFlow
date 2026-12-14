@@ -105,3 +105,6 @@ docker compose --profile catalog-read-model up -d --build catalog-card-projector
 `CATALOG_READ_MODEL_SHARDING` позволяет разнести данные tenant по нескольким
 базам. Квота переключения на основной сервер защищает шарды при сбое
 реплики. Настройки приведены в [README PostgreSQL Read Model](src/infrastructure/read_model/README.md#шарды-и-реплики).
+
+Для отдельной PostgreSQL-проекции доступен Redis-кэш публичных карточек
+и первой страницы. Настройки описаны в [README PostgreSQL Read Model](src/infrastructure/read_model/README.md#кэш-карточек).

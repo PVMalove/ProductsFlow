@@ -42,6 +42,7 @@ from core.container import Container, build_container, resolve, resources
 from hosts.grpc_read import CatalogReadService
 from infrastructure.db.product_repository import ProductRepository
 from infrastructure.db.tenancy import is_tenant_member
+from infrastructure.read_model.cache import CardCache
 from infrastructure.read_model.routing import card_shard_router
 from infrastructure.settings import Settings, settings
 
@@ -266,6 +267,18 @@ async def main(container: Container | None = None) -> None:
                     router = await contexts.enter_async_context(
                         card_shard_router(options, read_replicas=True)
                     )
+                card_cache = None
+                cache_options = options.catalog_read_model_cache
+                if router is not None and cache_options is not None:
+                    await contexts.enter_async_context(resources(graph.redis))
+                    redis = await resolve(graph.redis)
+                    registry = options.catalog_read_model_sharding
+                    card_cache = CardCache(
+                        redis,
+                        cache_options,
+                        registry.registry_version if registry else 1,
+                    )
+                    contexts.push_async_callback(card_cache.close)
                 signer = await contexts.enter_async_context(
                     (await resolve(graph.storage)).image_url_signer()
                 )
@@ -278,6 +291,7 @@ async def main(container: Container | None = None) -> None:
                         token,
                         tenant_required=options.catalog_tenant_required,
                         card_router=router,
+                        card_cache=card_cache,
                     ),
                     server,
                 )

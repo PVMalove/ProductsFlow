@@ -18,8 +18,9 @@ from core.application.public_cards import (
     PublicCard,
     encode_cursor,
 )
-from core.application.tenant_scope import get_catalog_tenant
+from core.application.tenant_scope import bind_catalog_tenant, get_catalog_tenant
 from infrastructure.read_model.models import CatalogCardOwnerRow, CatalogCardRow
+from infrastructure.read_model.routing import CardShardRouter
 
 
 def _public_cards() -> Select[tuple[CatalogCardRow]]:
@@ -127,3 +128,19 @@ class PostgresCardReader:
                 CardCursor(last.product_id, value_for_cursor), query.sort
             )
         return CardPage([_card(row) for row, _ in page], cursor)
+
+
+class RoutedCardReader:
+    def __init__(self, router: CardShardRouter, tenant: UUID | None) -> None:
+        self._router = router
+        self._tenant = tenant
+
+    async def get_by_ids(self, product_ids: Sequence[UUID]) -> dict[UUID, PublicCard]:
+        with bind_catalog_tenant(self._tenant):
+            async with self._router.read(self._tenant) as session:
+                return await PostgresCardReader(session).get_by_ids(product_ids)
+
+    async def list(self, query: CardQuery) -> CardPage:
+        with bind_catalog_tenant(self._tenant):
+            async with self._router.read(self._tenant) as session:
+                return await PostgresCardReader(session).list(query)

@@ -8,6 +8,7 @@ from kernel_platform.outbox.settings import (
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from infrastructure.read_model.cache_options import CardCacheOptions
 from infrastructure.read_model.routing_options import CardSharding
 
 # Дефолт резолвится относительно расположения этого файла на диске
@@ -24,6 +25,7 @@ _DEFAULT_SEED_PLACEHOLDER_IMAGE_PATH = str(
 class Settings(BaseSettings):
     app_env: str = "dev"
     catalog_database_url: str = ""
+    catalog_read_model_cache: CardCacheOptions | None = None
     catalog_read_model_database_url: str = ""
     catalog_read_model_replica_url: SecretStr = SecretStr("")
     catalog_read_model_sharding: CardSharding | None = None

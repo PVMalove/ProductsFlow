@@ -77,6 +77,9 @@ class CardShardRouter:
             )
         return assigned
 
+    def ensure_assignment(self, tenant_id: UUID | None) -> None:
+        self._shard_id(tenant_id)
+
     def primary_for(self, tenant_id: UUID | None) -> async_sessionmaker[AsyncSession]:
         return async_sessionmaker(self._shards[self._shard_id(tenant_id)].primary)
 

@@ -29,7 +29,8 @@ from core.application.tenant_scope import (
     parse_catalog_tenant,
 )
 from infrastructure.db.public_cards import PublicCardRepository
-from infrastructure.read_model.reader import PostgresCardReader
+from infrastructure.read_model.cache import CardCache, CardSourceCapacityExceeded
+from infrastructure.read_model.reader import PostgresCardReader, RoutedCardReader
 from infrastructure.read_model.routing import (
     CardShardRouter,
     CatalogFallbackCapacityExceeded,
@@ -115,10 +116,12 @@ class CatalogReadService:
         tenant_required: bool = False,
         card_sessions: async_sessionmaker[AsyncSession] | None = None,
         card_router: CardShardRouter | None = None,
+        card_cache: CardCache | None = None,
     ) -> None:
         self._sessions = sessions
         self._card_sessions = card_sessions
         self._card_router = card_router
+        self._card_cache = card_cache
         self._tenant_required = tenant_required
         self._storage = storage
         self._bucket_name = bucket_name
@@ -162,20 +165,27 @@ class CatalogReadService:
 
     @asynccontextmanager
     async def _cards(
-        self, tenant: uuid.UUID | None, context: grpc.aio.ServicerContext
+        self,
+        tenant: uuid.UUID | None,
+        context: grpc.aio.ServicerContext,
+        *,
+        cacheable: bool = False,
     ) -> AsyncIterator[CardReader]:
         with bind_catalog_tenant(tenant):
             if self._card_router is not None:
                 try:
-                    async with self._card_router.read(tenant) as session:
-                        yield PostgresCardReader(session)
+                    self._card_router.ensure_assignment(tenant)
+                    reader: CardReader = RoutedCardReader(self._card_router, tenant)
+                    if cacheable and self._card_cache is not None:
+                        reader = self._card_cache.reader(reader, tenant)
+                    yield reader
                 except CatalogShardUnassigned:
                     await _abort(
                         context,
                         grpc.StatusCode.INVALID_ARGUMENT,
                         "catalog_tenant_shard_unassigned",
                     )
-                except CatalogFallbackCapacityExceeded:
+                except CatalogFallbackCapacityExceeded, CardSourceCapacityExceeded:
                     await _abort(
                         context,
                         grpc.StatusCode.UNAVAILABLE,
@@ -220,7 +230,7 @@ class CatalogReadService:
         except ValueError as exc:
             await _abort(context, grpc.StatusCode.INVALID_ARGUMENT, str(exc))
 
-        async with self._cards(tenant, context) as reader:
+        async with self._cards(tenant, context, cacheable=True) as reader:
             page = await reader.list(
                 CardQuery(
                     limit, sort, category, low, high, request.only_in_stock, after
@@ -247,7 +257,7 @@ class CatalogReadService:
             await _abort(
                 context, grpc.StatusCode.INVALID_ARGUMENT, "invalid_product_id"
             )
-        async with self._cards(tenant, context) as reader:
+        async with self._cards(tenant, context, cacheable=True) as reader:
             card = (await reader.get_by_ids([product_id])).get(product_id)
             if card is None:
                 await _abort(context, grpc.StatusCode.NOT_FOUND, "product_not_found")
