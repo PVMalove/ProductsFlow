@@ -1,6 +1,16 @@
 """Prometheus metrics for Inventory reservation commands and expiry."""
 
+from opentelemetry.metrics import get_meter
 from prometheus_client import CollectorRegistry, Counter, Histogram
+
+_meter = get_meter("ProductsFlow.Inventory.Sagas", "1.0.0")
+_commands = _meter.create_counter("inventory.saga.commands", unit="{command}")
+_duration = _meter.create_histogram("inventory.saga.command_duration_ms", unit="ms")
+_lines = _meter.create_histogram("inventory.saga.command_lines", unit="{line}")
+_expired = _meter.create_counter(
+    "inventory.ttl_sweep.expired_reservations", unit="{reservation}"
+)
+_released = _meter.create_counter("inventory.ttl_sweep.released_lines", unit="{line}")
 
 
 class InventorySagaMetrics:
@@ -43,9 +53,16 @@ class InventorySagaMetrics:
     ) -> None:
         self._commands.labels(kind, outcome).inc()
         self._duration.labels(kind, outcome).observe(elapsed_ms)
+        tags = {"kind": kind, "outcome": outcome}
+        _commands.add(1, tags)
+        _duration.record(elapsed_ms, tags)
         if lines is not None:
+            _lines.record(lines, tags)
             self._lines.labels(kind, outcome).observe(lines)
 
     def observe_expiry(self, released_lines: int) -> None:
         self._expired.inc()
         self._released.inc(released_lines)
+        _expired.add(1)
+        if released_lines:
+            _released.add(released_lines)

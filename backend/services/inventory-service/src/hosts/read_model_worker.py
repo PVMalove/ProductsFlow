@@ -10,6 +10,7 @@ from aiokafka.errors import KafkaError
 from messaging_kafka.codec import dead_letter_topic, encode_dead_letter, try_decode
 from messaging_kafka.consumer import KafkaRecord, consume_cooperatively
 from messaging_kafka.outbox import kafka_broker, open_producer
+from observability_core.metrics import configure_metrics
 from observability_core.tracing import configure_tracing
 from pymongo.errors import PyMongoError
 
@@ -18,6 +19,7 @@ from core.application.inventory_projection import (
     InventoryProjectionStore,
     project_inventory,
 )
+from infrastructure.metrics.kafka import record_consumed, record_dead_letter
 from infrastructure.mongo.read_model import open_read_model
 from settings import Settings, settings
 
@@ -45,13 +47,19 @@ async def _process(
         except InvalidProjection as exc:
             invalid = f"invalid_payload:{exc}"
         else:
-            if projection is not None:
+            if projection is None:
+                record_consumed(message.topic, envelope.event_type, "skipped")
+                return
+            try:
                 await store.upsert(projection)
+            except Exception:
+                record_consumed(message.topic, envelope.event_type, "failure")
+                raise
+            record_consumed(message.topic, envelope.event_type, "success")
             return
 
-    dlq = encode_dead_letter(
-        message.topic, message.key, message.value or b"", invalid or "invalid_envelope"
-    )
+    reason = invalid or "invalid_envelope"
+    dlq = encode_dead_letter(message.topic, message.key, message.value or b"", reason)
     async with asyncio.timeout(10):
         await producer.send_and_wait(
             dead_letter_topic(message.topic),
@@ -59,6 +67,7 @@ async def _process(
             key=dlq.key,
             headers=list(dlq.headers),
         )
+    record_dead_letter(message.topic, reason.split(":", 1)[0])
 
 
 async def main(options: Settings = settings) -> None:
@@ -75,6 +84,7 @@ async def main(options: Settings = settings) -> None:
         allow_plaintext=options.inventory_kafka_allow_plaintext,
     )
     configure_tracing("inventory-read-model-worker")
+    configure_metrics("inventory-read-model-worker")
     async with asynccontextmanager(open_read_model)(
         options.inventory_mongo_url,
         options.inventory_mongo_database,

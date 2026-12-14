@@ -5,6 +5,7 @@ import logging
 
 from kernel_platform.outbox.publisher import LeasedOutboxPublisher
 from messaging_kafka.outbox import KafkaOutboxTransport, kafka_broker, open_producer
+from observability_core.metrics import configure_metrics
 from observability_core.outbox_retention import OutboxRetentionCleanup
 from observability_core.tracing import configure_tracing
 from persistence_postgres.outbox.leased import (
@@ -14,6 +15,7 @@ from persistence_postgres.outbox.leased import (
 
 from core.container import Container, build_container, resolve, resources
 from infrastructure.db.kafka_outbox import kafka_outbox
+from infrastructure.metrics.kafka import ObservedKafkaTransport
 from settings import Settings, settings
 
 logger = logging.getLogger(__name__)
@@ -35,6 +37,7 @@ async def main(container: Container | None = None) -> None:
         allow_plaintext=options.inventory_kafka_allow_plaintext,
     )
     configure_tracing("inventory-kafka-outbox-worker")
+    configure_metrics("inventory-kafka-outbox-worker")
     async with (
         resources(graph.engine, graph.outbox_listener),
         asyncio.TaskGroup() as tasks,
@@ -55,8 +58,11 @@ async def main(container: Container | None = None) -> None:
                 async with open_producer(broker) as producer:
                     publisher = LeasedOutboxPublisher(
                         outbox,
-                        KafkaOutboxTransport(
-                            producer, options.inventory_kafka_events_topic
+                        ObservedKafkaTransport(
+                            KafkaOutboxTransport(
+                                producer, options.inventory_kafka_events_topic
+                            ),
+                            options.inventory_kafka_events_topic,
                         ),
                         batch_size=options.inventory_outbox_batch_size,
                     )

@@ -15,6 +15,7 @@ from observability.tracing import (
     instrument_httpx,
     instrument_sqlalchemy,
 )
+from observability_core.metrics import configure_metrics
 from prometheus_client import (
     CollectorRegistry,
     GCCollector,
@@ -53,6 +54,7 @@ def create_app(container: Container | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        configure_metrics("inventory-service")
         async with resources(
             graph.engine,
             graph.sessionmaker,
