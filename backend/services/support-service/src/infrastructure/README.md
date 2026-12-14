@@ -31,3 +31,7 @@ Ticket. HTTP-хост публикует счётчик `support_cqrs_requests_t
 TicketWorker, VoiceWorker и TelegramWorker. `cqrs_metrics.py` также
 экспортирует `support.cqrs.requests` и `support.cqrs.duration_ms` с тегами
 `handler`, `kind`, `outcome` и `error_type`.
+
+Миграция `0012_outbox_leases` добавляет к существующему outbox токен
+аренды, индексы попыток и очистки, а также триггер `NOTIFY`.
+Репозиторий продолжает складывать события в одной транзакции с тикетом.

@@ -1,7 +1,7 @@
 # ruff: noqa: E501
 import json
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
@@ -114,7 +114,6 @@ class OutboxPublisher:
         batch_size: int = DEFAULT_BATCH_SIZE,
         publish_timeout_seconds: float = DEFAULT_PUBLISH_TIMEOUT_SECONDS,
         message_builder: MessageBuilder = build_message,
-        record_batch: Callable[[int, int], None] | None = None,
     ) -> None:
         """Инициализирует паблишер аутбокса.
 
@@ -129,7 +128,6 @@ class OutboxPublisher:
         self._batch_size = batch_size
         self._publish_timeout_seconds = publish_timeout_seconds
         self._message_builder = message_builder
-        self._record_batch = record_batch
 
     async def run_once(self) -> None:
         """Прокручивает один цикл транзакционного аутбокса.
@@ -138,14 +136,9 @@ class OutboxPublisher:
         Если брокер подтверждает доставку (Ack), строки помечаются опубликованными.
         Весь батч коммитится в одной транзакции."""
         async with self._session_factory() as session:
-            rows = await self._select_unpublished(session)
-            published = 0
-            for row in rows:
+            for row in await self._select_unpublished(session):
                 await self._publish_row(row)
-                published += int(row.published_at is not None)
             await session.commit()
-        if self._record_batch is not None and rows:
-            self._record_batch(published, len(rows) - published)
 
     async def _select_unpublished(
         self, session: AsyncSession

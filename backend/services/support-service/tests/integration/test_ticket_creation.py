@@ -9,7 +9,7 @@ import pytest_asyncio
 from aio_pika.abc import AbstractChannel, AbstractRobustConnection
 from kernel_platform.outbox.settings import EVENTS_EXCHANGE_NAME
 from persistence_postgres.outbox.models import Base, OutboxMessage
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, select, text, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from contracts.ticket_status import TicketStatus
@@ -79,7 +79,11 @@ async def test_ticket_outbox_waits_for_a_durable_subscriber(
 
     monkeypatch.setattr(ticket_worker, "record_outbox", record_batch)
     sessions = async_sessionmaker(db_engine, expire_on_commit=False)
-    publisher = await build_ticket_event_publisher(amqp_connection, sessions)
+    async with db_engine.begin() as connection:
+        await connection.execute(
+            text("ALTER TABLE outbox_messages ADD COLUMN IF NOT EXISTS lease_id uuid")
+        )
+    publisher = await build_ticket_event_publisher(amqp_connection, db_engine)
     ticket = Ticket.create(
         author_id=uuid.uuid4(), subject="Subject", first_message="Message"
     ).value

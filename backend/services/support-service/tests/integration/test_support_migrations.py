@@ -9,7 +9,7 @@ from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from persistence_postgres.outbox.models import OutboxMessage
-from sqlalchemy import Connection, insert, select, text
+from sqlalchemy import Connection, insert, inspect, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from infrastructure.db import user_projection as _user_projection  # noqa: F401
@@ -30,6 +30,7 @@ _REVISION_FILES = [
     "0009_voice_intakes.py",
     "0010_telegram_voice.py",
     "0011_telegram_receipts.py",
+    "0012_outbox_leases.py",
 ]
 _REVISIONS = [run_path(str(_VERSIONS_DIR / name)) for name in _REVISION_FILES]
 
@@ -57,7 +58,7 @@ def _run_revision(
 
 
 def _upgrade_all(connection: Connection) -> None:
-    for revision in _REVISIONS[:-5]:
+    for revision in _REVISIONS[:6]:
         _run_revision(connection, revision, "upgrade")
 
     ticket_id = uuid.uuid4()
@@ -70,12 +71,12 @@ def _upgrade_all(connection: Connection) -> None:
             occurred_at=datetime.now(UTC),
         )
     )
-    _run_revision(connection, _REVISIONS[-5], "upgrade")
+    _run_revision(connection, _REVISIONS[6], "upgrade")
     assert connection.scalar(select(OutboxMessage.payload)) == {
         "ticket_id": str(ticket_id)
     }
 
-    for revision in _REVISIONS[-4:]:
+    for revision in _REVISIONS[7:]:
         _run_revision(connection, revision, "upgrade")
 
 
@@ -85,7 +86,31 @@ def _downgrade_all(connection: Connection) -> None:
 
 
 def _diff_against_orm_metadata(connection: Connection) -> list[Any]:
-    migration_context = MigrationContext.configure(connection)
+    operational_fields = {
+        ("column", "lease_id"),
+        ("index", "ix_outbox_messages_due"),
+        ("index", "ix_outbox_messages_retention"),
+    }
+
+    def include_object(
+        item: Any, name: str, kind: str, reflected: bool, compare_to: Any
+    ) -> bool:
+        return not (
+            reflected
+            and (kind, name) in operational_fields
+            and item.table.name == "outbox_messages"
+        )
+
+    schema = inspect(connection)
+    assert "lease_id" in {
+        column["name"] for column in schema.get_columns("outbox_messages")
+    }
+    assert {"ix_outbox_messages_due", "ix_outbox_messages_retention"} <= {
+        index["name"] for index in schema.get_indexes("outbox_messages")
+    }
+    migration_context = MigrationContext.configure(
+        connection, opts={"include_object": include_object}
+    )
     return compare_metadata(migration_context, _models.Base.metadata)
 
 
