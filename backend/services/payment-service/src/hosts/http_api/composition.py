@@ -3,28 +3,16 @@
 from collections.abc import Callable
 from types import ModuleType
 
-from dependency_injector.wiring import Closing, Provide, inject
 from fastapi import APIRouter
 from fastapi.routing import APIRoute
-from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from core.container import Container
+from core.container import Container, resources
 
 
 def wire_http(
     container: Container, routers: tuple[APIRouter, ...], *dependencies: object
 ) -> Callable[[ASGIApp], ASGIApp]:
-    @inject
-    async def serve(
-        app: ASGIApp,
-        scope: Scope,
-        receive: Receive,
-        send: Send,
-        _session: AsyncSession = Closing[Provide[Container.request_session]],
-    ) -> None:
-        await app(scope, receive, send)
-
     class RequestScope:
         def __init__(self, app: ASGIApp) -> None:
             self.app = app
@@ -36,7 +24,9 @@ def wire_http(
                 "/redoc",
                 "/openapi.json",
             }:
-                await serve(self.app, scope, receive, send)
+                # The engine and the session factory are owned by the lifespan.
+                async with resources(container.request_session):
+                    await self.app(scope, receive, send)
             else:
                 await self.app(scope, receive, send)
 
@@ -45,7 +35,6 @@ def wire_http(
     bindings = ModuleType("payment_http_wiring")
     for number, dependency in enumerate(
         (
-            serve,
             *dependencies,
             *(
                 route.endpoint
