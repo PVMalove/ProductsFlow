@@ -1,4 +1,5 @@
 import asyncio
+import json
 import uuid
 from datetime import UTC, datetime
 
@@ -35,7 +36,10 @@ if (ctx.op != 'create' && ctx._source.tenant_id != params.tenant_id) {
     return;
 }
 def revision = ctx._source.search_revision;
-if (revision == null && ctx.op != 'create') { revision = ctx._version; }
+if (revision == null && ctx.op != 'create') {
+    revision = ctx._version;
+    ctx._source.search_revision = revision;
+}
 boolean changed = false;
 if (revision == null || revision < params.revision) {
     if (params.deleted) { ctx._source.clear(); }
@@ -54,9 +58,6 @@ if (!changed) { ctx.op = 'none'; }
 
 _APPLY_OWNER = """
 if (ctx._source.owner_version == null || ctx._source.owner_version < params.version) {
-    if (ctx._source.search_revision == null) {
-        ctx._source.search_revision = ctx._version;
-    }
     ctx._source.owner_version = params.version;
     ctx._source.owner_is_active = params.active;
 } else {
@@ -265,7 +266,7 @@ class OpenSearchProductSearch:
     async def set_owner_active(
         self, user_id: uuid.UUID, *, is_active: bool, owner_version: int = 0
     ) -> None:
-        query = {
+        query: dict[str, object] = {
             "bool": {
                 "should": [
                     {"term": {"user_id": str(user_id)}},
@@ -279,6 +280,7 @@ class OpenSearchProductSearch:
             if refreshed.status_code == 404:
                 continue
             refreshed.raise_for_status()
+            await self._initialize_search_revisions(index_name, query)
             response = await self._client.post(
                 f"/{index_name}/_update_by_query",
                 params={"conflicts": "proceed", "refresh": "true"},
@@ -303,6 +305,60 @@ class OpenSearchProductSearch:
                 raise RuntimeError(
                     "OpenSearch owner projection left unapplied documents"
                 )
+
+    async def _initialize_search_revisions(
+        self, index: str, query: dict[str, object]
+    ) -> None:
+        # Use the search hit version before an internal owner update increments it.
+        # Bulk updates are fenced by the same hit's sequence and primary term.
+        selection = {
+            "bool": {
+                "filter": [query],
+                "must_not": [{"exists": {"field": "search_revision"}}],
+            }
+        }
+        while True:
+            response = await self._client.post(
+                f"/{index}/_search",
+                json={
+                    "size": 250,
+                    "_source": False,
+                    "version": True,
+                    "seq_no_primary_term": True,
+                    "query": selection,
+                },
+            )
+            if response.status_code == 404:
+                return
+            response.raise_for_status()
+            hits = response.json()["hits"]["hits"]
+            if not hits:
+                return
+            operations: list[dict[str, object]] = []
+            for hit in hits:
+                operations.extend(
+                    (
+                        {
+                            "update": {
+                                "_id": hit["_id"],
+                                "if_seq_no": hit["_seq_no"],
+                                "if_primary_term": hit["_primary_term"],
+                            }
+                        },
+                        {"doc": {"search_revision": hit["_version"]}},
+                    )
+                )
+            updated = await self._client.post(
+                f"/{index}/_bulk",
+                params={"refresh": "true"},
+                headers={"Content-Type": "application/x-ndjson"},
+                content="".join(
+                    json.dumps(operation) + "\n" for operation in operations
+                ),
+            )
+            updated.raise_for_status()
+            if updated.json()["errors"]:
+                raise RuntimeError("OpenSearch legacy revision initialization failed")
 
     async def _write_snapshot(
         self,
@@ -425,19 +481,12 @@ class OpenSearchProductSearch:
                 )
                 update_mapping_response.raise_for_status()
             if rebuild_fields:
+                query: dict[str, object] = {"match_all": {}}
+                await self._initialize_search_revisions(self._index_name, query)
                 reindex_response = await self._client.post(
                     f"/{self._index_name}/_update_by_query",
                     params={"conflicts": "proceed", "refresh": "true"},
-                    json={
-                        "query": {"match_all": {}},
-                        "script": {
-                            "source": (
-                                "if (ctx._source.search_revision == null) { "
-                                "ctx._source.search_revision = ctx._version; }"
-                            ),
-                            "lang": "painless",
-                        },
-                    },
+                    json={"query": query},
                 )
                 reindex_response.raise_for_status()
             self._index_ready = True
@@ -471,7 +520,7 @@ class OpenSearchProductSearch:
             **OpenSearchProductSearch._multilingual_properties(),
             "id": {"type": "keyword"},
             "user_id": {"type": "keyword"},
-            "search_revision": {"type": "integer"},
+            "search_revision": {"type": "long"},
             "owner_version": {"type": "long"},
             "tenant_id": {"type": "keyword"},
             "category": {"type": "keyword", "normalizer": "lowercase"},

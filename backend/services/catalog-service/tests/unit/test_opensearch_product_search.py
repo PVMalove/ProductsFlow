@@ -141,6 +141,8 @@ async def test_reindex_mirrors_live_writes_then_switches_the_alias_atomically() 
 
     async def _handler(request: httpx.Request) -> httpx.Response:
         request_log.append(request)
+        if request.url.path.endswith("/_search"):
+            return httpx.Response(200, json={"hits": {"hits": []}})
         return httpx.Response(200, json={"acknowledged": True})
 
     client = httpx.AsyncClient(
@@ -179,8 +181,8 @@ async def test_reindex_mirrors_live_writes_then_switches_the_alias_atomically() 
     assert mirrored_write.url.path.endswith(
         "/_update/00000000-0000-0000-0000-000000000001"
     )
-    live_refresh, live_owner_update, mirrored_refresh, mirrored_owner_update = (
-        request_log[5:9]
+    live_refresh, _, live_owner_update, mirrored_refresh, _, mirrored_owner_update = (
+        request_log[5:11]
     )
     assert live_refresh.url.path == "/catalog-products/_refresh"
     assert mirrored_refresh.url.path == "/catalog-products-rebuild-v2/_refresh"
@@ -254,7 +256,7 @@ async def test_search_configures_multilingual_fields_and_weighted_fuzzy_matching
             },
             "id": {"type": "keyword"},
             "user_id": {"type": "keyword"},
-            "search_revision": {"type": "integer"},
+            "search_revision": {"type": "long"},
             "owner_version": {"type": "long"},
             "tenant_id": {"type": "keyword"},
             "category": {"type": "keyword", "normalizer": "lowercase"},
@@ -285,6 +287,8 @@ async def test_index_migrates_existing_index_and_reindexes_its_documents() -> No
 
     async def _handler(request: httpx.Request) -> httpx.Response:
         request_log.append(request)
+        if request.url.path.endswith("/_search"):
+            return httpx.Response(200, json={"hits": {"hits": []}})
         if request.url.path == "/catalog-products-v1":
             return httpx.Response(
                 400,
@@ -331,6 +335,7 @@ async def test_index_migrates_existing_index_and_reindexes_its_documents() -> No
         ("PUT", "/catalog-products-v1"),
         ("GET", "/catalog-products/_mapping"),
         ("PUT", "/catalog-products/_mapping"),
+        ("POST", "/catalog-products/_search"),
         ("POST", "/catalog-products/_update_by_query"),
         ("POST", "/catalog-products/_update/00000000-0000-0000-0000-000000000001"),
         (
@@ -338,9 +343,8 @@ async def test_index_migrates_existing_index_and_reindexes_its_documents() -> No
             "/catalog-products-rebuild-v2/_update/00000000-0000-0000-0000-000000000001",
         ),
     ]
-    migration = json.loads(request_log[3].content)
+    migration = json.loads(request_log[4].content)
     assert migration["query"] == {"match_all": {}}
-    assert "ctx._source.search_revision = ctx._version" in migration["script"]["source"]
     await client.aclose()
 
 
@@ -521,6 +525,15 @@ async def test_set_owner_active_updates_every_indexed_product_of_the_owner() -> 
 
     async def _handler(request: httpx.Request) -> httpx.Response:
         request_log.append(request)
+        if request.url.path.endswith("/_search"):
+            hits = []
+            if len(request_log) == 2:
+                hits = [
+                    {"_id": "legacy", "_version": 6, "_seq_no": 3, "_primary_term": 1}
+                ]
+            return httpx.Response(200, json={"hits": {"hits": hits}})
+        if request.url.path.endswith("/_bulk"):
+            return httpx.Response(200, json={"errors": False})
         return httpx.Response(200, json={"updated": 3})
 
     client = httpx.AsyncClient(
@@ -532,7 +545,13 @@ async def test_set_owner_active_updates_every_indexed_product_of_the_owner() -> 
 
     await search.set_owner_active(user_id, is_active=False, owner_version=24)
 
-    refresh, request, rebuild_refresh, rebuild_request = request_log
+    (refresh, initialize, bulk, _, request, rebuild_refresh, _, rebuild_request) = (
+        request_log
+    )
+    assert [json.loads(line) for line in bulk.content.splitlines()] == [
+        {"update": {"_id": "legacy", "if_seq_no": 3, "if_primary_term": 1}},
+        {"doc": {"search_revision": 6}},
+    ]
     assert refresh.url.path == "/catalog-products/_refresh"
     assert rebuild_refresh.url.path == "/catalog-products-rebuild-v2/_refresh"
     assert request.method == "POST"
@@ -549,6 +568,7 @@ async def test_set_owner_active_updates_every_indexed_product_of_the_owner() -> 
     }
     assert body["script"]["params"] == {"active": False, "version": 24}
     assert request.url.params["refresh"] == "true"
+    assert json.loads(initialize.content)["version"] is True
     assert rebuild_request.url.path == "/catalog-products-rebuild-v2/_update_by_query"
     await client.aclose()
 
