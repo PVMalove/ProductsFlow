@@ -31,6 +31,7 @@ from infrastructure.db.engine import build_engine
 from infrastructure.db.inventory_repository import InventoryRepository
 from infrastructure.db.reservation_repository import ReservationRepository
 from infrastructure.db.unit_of_work import SqlInventoryUnitOfWork
+from infrastructure.metrics.cqrs import ObservedHandler
 from infrastructure.mongo.read_model import open_read_model
 from settings import Settings
 
@@ -43,19 +44,19 @@ async def resolve(provider: providers.Provider[T]) -> T:
 
 
 @asynccontextmanager
-async def resources(*group: providers.Resource) -> AsyncIterator[None]:
+async def resources(*group: providers.BaseResource) -> AsyncIterator[None]:
     async with AsyncExitStack() as stack:
         for resource in group:
             active: providers.Provider = resource
             while active.last_overriding is not None:
                 active = active.last_overriding
-            if isinstance(active, providers.Resource):
+            if isinstance(active, providers.BaseResource):
                 stack.push_async_callback(_shutdown, active)
             await resolve(resource)
         yield
 
 
-async def _shutdown(resource: providers.Resource) -> None:
+async def _shutdown(resource: providers.BaseResource) -> None:
     result = resource.shutdown()
     if isawaitable(result):
         await result
@@ -149,9 +150,24 @@ class Container(containers.DeclarativeContainer):
     stock_reader = providers.Factory(
         InventoryRepository, request_session, read_engine=read_engine
     )
-    initialize_stock = providers.Factory(InitializeInventoryCommandHandler, uow)
-    adjust_stock = providers.Factory(AdjustInventoryStockCommandHandler, uow)
-    get_stock = providers.Factory(GetStockQueryHandler, stock_reader)
+    initialize_stock = providers.Factory(
+        ObservedHandler,
+        providers.Factory(InitializeInventoryCommandHandler, uow),
+        "CreateZeroInventoryCommand",
+        "command",
+    )
+    adjust_stock = providers.Factory(
+        ObservedHandler,
+        providers.Factory(AdjustInventoryStockCommandHandler, uow),
+        "AdjustInventoryStockCommand",
+        "command",
+    )
+    get_stock = providers.Factory(
+        ObservedHandler,
+        providers.Factory(GetStockQueryHandler, stock_reader),
+        "GetStockQuery",
+        "query",
+    )
 
     message_inventory = providers.Factory(InventoryRepository)
     message_reservations = providers.Factory(ReservationRepository)

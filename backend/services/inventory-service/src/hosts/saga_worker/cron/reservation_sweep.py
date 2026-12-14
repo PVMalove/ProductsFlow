@@ -17,6 +17,7 @@ from core.application.commands.release_inventory_reservation import (
     ReleaseInventoryReservationCommand,
 )
 from core.container import Container
+from infrastructure.metrics.cqrs import observe
 from infrastructure.metrics.saga import InventorySagaMetrics
 
 logger = logging.getLogger(__name__)
@@ -62,8 +63,12 @@ async def run(
 ) -> None:
     while True:
         try:
-            released = await run_once(
-                session_factory, graph, now=datetime.now(UTC), metrics=metrics
+            released = await observe(
+                "ExpireReservationsCommand",
+                "command",
+                run_once(
+                    session_factory, graph, now=datetime.now(UTC), metrics=metrics
+                ),
             )
             if released:
                 logger.info(

@@ -19,6 +19,7 @@ from core.application.inventory_projection import (
     InventoryProjectionStore,
     project_inventory,
 )
+from infrastructure.metrics.cqrs import observe
 from infrastructure.metrics.kafka import record_consumed, record_dead_letter
 from infrastructure.mongo.read_model import open_read_model
 from settings import Settings, settings
@@ -51,7 +52,12 @@ async def _process(
                 record_consumed(message.topic, envelope.event_type, "skipped")
                 return
             try:
-                await store.upsert(projection)
+                name = (
+                    "ProjectInventoryStockCommand"
+                    if projection.kind == "stock"
+                    else "ProjectInventoryReservationCommand"
+                )
+                await observe(name, "command", store.upsert(projection))
             except Exception:
                 record_consumed(message.topic, envelope.event_type, "failure")
                 raise
