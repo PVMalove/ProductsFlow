@@ -6,9 +6,9 @@
 
 - [`http_api/main.py`](http_api/main.py). Композиция REST v1/v2, webhook и WebSocket.
 - [`http_api/endpoints/intakes.py`](http_api/endpoints/intakes.py). Текстовый и голосовой приём с ключом повторов.
-- [`ticket_worker.py`](ticket_worker.py). Проекция пользователей и обработка удаления аккаунта.
+- [`ticket_worker.py`](ticket_worker.py). Проекция пользователей, удаление аккаунтов и создание тикетов из готовых заявок.
 - [`telegram_worker.py`](telegram_worker.py). Входящий inbox и доставка подтверждений.
-- [`intake_worker.py`](intake_worker.py). Получение аудио, вызов Whisper и создание обращения.
+- [`intake_worker.py`](intake_worker.py). Получение аудио, вызов Whisper и фиксация транскрипта.
 - [`migrator.py`](migrator.py). Миграции Support.
 
 - [Описание пакета http_api](http_api/README.md)
@@ -26,3 +26,9 @@ HTTP подтверждает приём до фонового создания 
 ## Композиция и ресурсы
 
 HTTP использует PostgreSQL, Redis и настроенное хранилище аудио. RabbitMQ открывает обработчик проекций и outbox. Воркеры обращений и Telegram открывают свои HTTP-клиенты, а bootstrap проверяет PostgreSQL. Подробнее в [ADR 0017](../../../../../docs/adr/0017-dependency-injector-composition-roots.md).
+
+Воркер тикетов создаёт обращения из текста и готовых транскриптов.
+Голосовой воркер берёт только заявки, которым нужно распознавание, и
+сохраняет транскрипт по токену аренды. Обработка текста доступна при
+отключённом Whisper. Тикет, отметка о завершении и уведомление Telegram
+фиксируются одной транзакцией.

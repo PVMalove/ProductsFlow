@@ -91,7 +91,6 @@ async def test_support_workers_close_their_client_groups_on_cancellation(
     intake_resources = [
         "audio_storage",
         "intake_redis",
-        "intake_board_signals",
         "whisper_http",
         "intake_telegram_http",
     ]

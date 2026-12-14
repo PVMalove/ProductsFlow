@@ -12,6 +12,7 @@ from messaging_rabbitmq.consumer import consume
 from messaging_rabbitmq.outbox import OutboxPublisher
 from messaging_rabbitmq.topology import declare_topology
 from observability_core.tracing import configure_tracing
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from core.application.commands import (
@@ -20,6 +21,7 @@ from core.application.commands import (
 )
 from core.container import Container, build_container, resolve, resources
 from infrastructure.board_signals import BoardSignals
+from infrastructure.db.intakes import create_ready_ticket
 from infrastructure.db.unit_of_work import SqlSupportUnitOfWork
 from infrastructure.db.user_projection import upsert_user_projection
 from infrastructure.settings import settings
@@ -217,6 +219,23 @@ async def _relay_ticket_events(publisher: OutboxPublisher, interval: float) -> N
         await asyncio.sleep(interval)
 
 
+async def _run_ready_intakes(
+    sessions: async_sessionmaker[AsyncSession], board: BoardSignals | None
+) -> None:
+    while True:
+        try:
+            created = await create_ready_ticket(sessions)
+            if created is None:
+                await asyncio.sleep(0.5)
+            elif created and board is not None:
+                await board.changed()
+        except SQLAlchemyError as error:
+            logger.warning(
+                "Support ready-intake worker retry (%s)", type(error).__name__
+            )
+            await asyncio.sleep(1)
+
+
 async def main(container: Container | None = None) -> None:
     """Запускает консьюмер проекции user-событий и удаления Support."""
     graph = container if container is not None else build_container(settings)
@@ -241,13 +260,17 @@ async def main(container: Container | None = None) -> None:
             prefetch_count=1,
         )
         logger.info("support-worker: user-event consumer started")
-        if graph.config.support_outbox_enabled():
-            publisher = await build_ticket_event_publisher(connection, session_factory)
-            await _relay_ticket_events(
-                publisher, graph.config.support_outbox_poll_interval_seconds()
-            )
-        else:
-            await asyncio.Future()
+        async with asyncio.TaskGroup() as tasks:
+            tasks.create_task(_run_ready_intakes(session_factory, board_signals))
+            if graph.config.support_outbox_enabled():
+                publisher = await build_ticket_event_publisher(
+                    connection, session_factory
+                )
+                tasks.create_task(
+                    _relay_ticket_events(
+                        publisher, graph.config.support_outbox_poll_interval_seconds()
+                    )
+                )
 
 
 if __name__ == "__main__":

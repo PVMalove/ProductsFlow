@@ -202,9 +202,6 @@ class Container(containers.DeclarativeContainer):
     redis = providers.Resource(_redis, config.support_redis_url)
     board_signals = providers.Resource(_signals, redis, config.support_board_channel)
     intake_redis = providers.Resource(_redis, config.support_redis_url, 2, 3)
-    intake_board_signals = providers.Resource(
-        _signals, intake_redis, config.support_board_channel
-    )
     board_listener = providers.Resource(_listen, board_signals)
     telegram_secret = providers.Resource(
         _telegram_secret, config.support_telegram_webhook_secret_file

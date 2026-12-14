@@ -42,7 +42,12 @@ from infrastructure.db.entity_configurations.models import (
     TicketMessageModel,
     TicketModel,
 )
-from infrastructure.db.intakes import claim, clean_audio, finish
+from infrastructure.db.intakes import (
+    claim_voice,
+    clean_audio,
+    create_ready_ticket,
+    finish_voice,
+)
 from infrastructure.db.telegram import process_update
 from infrastructure.db.user_projection import UserProjectionRow
 from infrastructure.settings import settings
@@ -613,13 +618,14 @@ async def test_telegram_webhook_persists_authenticated_private_text_once(
             assert confirmation_calls[0]["chat_id"] == chat
             assert str(messages[0].ticket_id) in confirmation_calls[0]["text"]
 
-            job = await claim(sessions)
+            job = await claim_voice(sessions)
             assert job and job.telegram_file_id == "voice_ref_1"
             async with sessions.begin() as session:
                 await session.execute(
                     delete(TelegramLinkRow).where(TelegramLinkRow.chat_id == chat)
                 )
-            assert await finish(sessions, job, "Verified transcript", retry=False)
+            await finish_voice(sessions, job, "Verified transcript", retry=False)
+            assert await create_ready_ticket(sessions) is True
             assert await dispatch_receipt(sessions, bot)
             assert len(confirmation_calls) == 1
     finally:
@@ -732,9 +738,9 @@ async def test_voice_intake_is_idempotent_and_cleans_audio_after_ticket_commit(
                 'kind="query",outcome="failure"} 1.0'
             ) in metrics.text
 
-            work = await claim(sessions)
-            assert work is not None and work.intake_id == intake_id and work.is_voice
-            assert await claim(sessions) is None
+            work = await claim_voice(sessions)
+            assert work is not None and work.intake_id == intake_id
+            assert await claim_voice(sessions) is None
 
             def transcriber(request: httpx.Request) -> httpx.Response:
                 assert request.url.path == "/transcribe"
@@ -747,8 +753,14 @@ async def test_voice_intake_is_idempotent_and_cleans_audio_after_ticket_commit(
                 transcript = await Whisper(http).transcribe(
                     await storage.get(work.intake_id)
                 )
-            assert await finish(sessions, work, transcript, retry=False)
-            assert not await finish(sessions, work, transcript, retry=False)
+            assert await create_ready_ticket(sessions) is None
+            await finish_voice(sessions, work, transcript, retry=False)
+            await finish_voice(sessions, work, "late transcript", retry=False)
+            assert await claim_voice(sessions) is None
+            outcomes = await asyncio.gather(
+                create_ready_ticket(sessions), create_ready_ticket(sessions)
+            )
+            assert sorted(outcome is True for outcome in outcomes) == [False, True]
             await clean_audio(sessions, storage)
             assert stored == {}
             complete = await client.get(status_url, headers=headers)
