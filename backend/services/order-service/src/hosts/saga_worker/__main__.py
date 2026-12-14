@@ -5,6 +5,7 @@ import logging
 
 from messaging_rabbitmq.consumer import consume
 from observability.formatters import configure_logging
+from observability_core.metrics import configure_metrics
 from observability_core.tracing import configure_tracing
 
 from core.container import Container, build_container, resolve, resources
@@ -30,6 +31,7 @@ async def main(container: Container | None = None) -> None:
     graph = container if container is not None else build_container(settings)
     configure_logging(graph.config.app_env(), "order-worker")
     configure_tracing("order-worker")
+    configure_metrics("order-worker")
     async with resources(graph.engine, graph.sessionmaker, graph.rabbitmq):
         session_factory = await resolve(graph.sessionmaker)
         connection = await resolve(graph.rabbitmq)

@@ -1,0 +1,1 @@
+"""Order Kafka transport infrastructure."""
