@@ -35,6 +35,7 @@ from hosts.saga_worker.commands.inbox import (
 )
 from hosts.saga_worker.commands.inventory_event_handler import parse_inventory_reply
 from hosts.saga_worker.commands.payment_event_handler import parse_payment_reply
+from infrastructure.kafka.telemetry import record_dead_letter, record_reply
 from settings import Settings
 
 logger = logging.getLogger(__name__)
@@ -134,12 +135,18 @@ async def process_reply(
         else:
             if reply is not None:
                 source, event, message_id = reply
-                await apply_reply(sessions, event, source=source, message_id=message_id)
+                try:
+                    await apply_reply(
+                        sessions, event, source=source, message_id=message_id
+                    )
+                except Exception:
+                    record_reply(record.topic, envelope.event_type, "failure")
+                    raise
+                record_reply(record.topic, envelope.event_type, "success")
             return
 
-    wire = encode_dead_letter(
-        record.topic, record.key, record.value or b"", invalid or "invalid_envelope"
-    )
+    reason = invalid or "invalid_envelope"
+    wire = encode_dead_letter(record.topic, record.key, record.value or b"", reason)
     async with asyncio.timeout(10):
         await producer.send_and_wait(
             dead_letter_topic(record.topic),
@@ -147,6 +154,7 @@ async def process_reply(
             key=wire.key,
             headers=list(wire.headers),
         )
+    record_dead_letter(record.topic, reason)
 
 
 async def consume_kafka_replies(
