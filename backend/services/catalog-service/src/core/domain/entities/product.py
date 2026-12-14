@@ -1,7 +1,7 @@
 import uuid
 from collections.abc import Sequence
 from datetime import UTC, datetime
-from math import isfinite
+from decimal import Decimal
 from typing import TypedDict
 
 from kernel_domain.entity import Entity
@@ -33,13 +33,13 @@ class _SnapshotEventFields(TypedDict):
     name: str
     description: str
     category: str
-    price: float
+    price: Decimal
     is_active: bool
     search_revision: int
     created_at: datetime
 
 
-def _validate(*, name: str, category: str, price: float) -> Error | None:
+def _validate(*, name: str, category: str, price: Decimal) -> Error | None:
     errors: list[Error] = []
     if not (NAME_MIN_LENGTH <= len(name) <= NAME_MAX_LENGTH):
         errors.append(CatalogErrors.invalid_name(NAME_MIN_LENGTH, NAME_MAX_LENGTH))
@@ -47,7 +47,7 @@ def _validate(*, name: str, category: str, price: float) -> Error | None:
         errors.append(
             CatalogErrors.invalid_category(CATEGORY_MIN_LENGTH, CATEGORY_MAX_LENGTH)
         )
-    if not isfinite(price) or price < 0:
+    if not price.is_finite() or price < 0:
         errors.append(CatalogErrors.invalid_price())
     if not errors:
         return None
@@ -65,7 +65,7 @@ class Product(Entity[ProductId]):
         *,
         name: str,
         description: str,
-        price: float,
+        price: Decimal | float,
         category: str,
         user_id: uuid.UUID,
         is_active: bool,
@@ -73,11 +73,12 @@ class Product(Entity[ProductId]):
         created_at: datetime | None = None,
     ) -> None:
         super().__init__(id)
-        if not isfinite(price) or price < 0:
+        exact_price = Decimal(str(price))
+        if not exact_price.is_finite() or exact_price < 0:
             raise ValueError("product price must be non-negative")
         self.name = name
         self.description = description
-        self.price = price
+        self.price = exact_price
         self.category = category
         self.user_id = user_id
         self.is_active = is_active
@@ -96,11 +97,12 @@ class Product(Entity[ProductId]):
         *,
         name: str,
         description: str,
-        price: float,
+        price: Decimal | float,
         category: str,
         user_id: uuid.UUID,
     ) -> Result["Product"]:
-        error = _validate(name=name, category=category, price=price)
+        exact_price = Decimal(str(price))
+        error = _validate(name=name, category=category, price=exact_price)
         if error is not None:
             return Result[Product].fail(error)
 
@@ -108,7 +110,7 @@ class Product(Entity[ProductId]):
             id,
             name=name,
             description=description,
-            price=price,
+            price=exact_price,
             category=category,
             user_id=user_id,
             is_active=True,
@@ -127,7 +129,7 @@ class Product(Entity[ProductId]):
         *,
         name: str,
         description: str,
-        price: float,
+        price: Decimal | float,
         category: str,
         user_id: uuid.UUID,
         is_active: bool,
@@ -243,16 +245,17 @@ class Product(Entity[ProductId]):
         *,
         name: str | None = None,
         description: str | None = None,
-        price: float | None = None,
+        price: Decimal | float | None = None,
         category: str | None = None,
     ) -> Result[None]:
         """Частичное обновление (см. CONTEXT.md «Обновление товара»): `None`
         значит «поле не прислано» — то же самое `exclude_unset`, что применяет
         репозиторий монолита, только на уровне домена, а не `setattr`."""
+        exact_price = Decimal(str(price)) if price is not None else self.price
         error = _validate(
             name=name if name is not None else self.name,
             category=category if category is not None else self.category,
-            price=price if price is not None else self.price,
+            price=exact_price,
         )
         if error is not None:
             return Result[None].fail(error)
@@ -261,8 +264,7 @@ class Product(Entity[ProductId]):
             self.name = name
         if description is not None:
             self.description = description
-        if price is not None:
-            self.price = price
+        self.price = exact_price
         if category is not None:
             self.category = category
 

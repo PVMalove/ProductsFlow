@@ -1,6 +1,7 @@
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 
 from kernel_domain.domain_event import DomainEvent
@@ -37,7 +38,7 @@ class ProductSnapshotEvent(ProductEvent):
     name: str
     description: str
     category: str
-    price: float
+    price: Decimal
     is_active: bool
     search_revision: int
     created_at: datetime
@@ -49,7 +50,7 @@ class ProductSnapshotEvent(ProductEvent):
             "name": self.name,
             "description": self.description,
             "category": self.category,
-            "price": self.price,
+            "price": float(self.price),
             "is_active": self.is_active,
             "search_revision": self.search_revision,
             "created_at": self.created_at.isoformat(),
