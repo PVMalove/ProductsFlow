@@ -2,6 +2,7 @@ import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 from dependency_injector import providers
 
@@ -35,8 +36,16 @@ async def test_support_api_bootstrap_and_worker_open_only_owned_resources(
     graph.whisper_http.override(providers.Resource(tracked, "whisper", None))
 
     app = create_app(graph)
-    async with app.router.lifespan_context(app):
-        assert events == ["open:audio", "open:engine"]
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://support"
+        ) as client,
+    ):
+        for _ in range(2):
+            response = await client.get("/api/v1/tickets")
+            assert response.status_code == 401
+            assert events == ["open:audio", "open:engine"]
     assert events == ["open:audio", "open:engine", "close:engine", "close:audio"]
 
     def check_configuration_only(engine: object) -> None:

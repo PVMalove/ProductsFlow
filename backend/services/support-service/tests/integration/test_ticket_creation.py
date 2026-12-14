@@ -18,6 +18,7 @@ from core.domain.entities.ticket import (
     Ticket,
     TicketMessageImmutableError,
 )
+from hosts import ticket_worker
 from hosts.ticket_worker import build_ticket_event_publisher
 from infrastructure.db.entity_configurations.models import (
     TicketMessageModel,
@@ -69,7 +70,14 @@ async def test_ticket_outbox_waits_for_a_durable_subscriber(
     db_engine: AsyncEngine,
     amqp_connection: AbstractRobustConnection,
     channel: AbstractChannel,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    batches: list[tuple[int, int]] = []
+
+    def record_batch(published: int, rescheduled: int) -> None:
+        batches.append((published, rescheduled))
+
+    monkeypatch.setattr(ticket_worker, "record_outbox", record_batch)
     sessions = async_sessionmaker(db_engine, expire_on_commit=False)
     publisher = await build_ticket_event_publisher(amqp_connection, sessions)
     ticket = Ticket.create(
@@ -109,6 +117,7 @@ async def test_ticket_outbox_waits_for_a_durable_subscriber(
             outbox = await session.scalar(select(OutboxMessage).where(own_event))
             assert outbox is not None
             assert outbox.published_at is not None
+        assert batches == [(0, 1), (1, 0)]
     finally:
         async with sessions.begin() as session:
             await session.execute(delete(OutboxMessage).where(own_event))

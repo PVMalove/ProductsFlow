@@ -6,10 +6,14 @@ from time import perf_counter
 from typing import Literal, Protocol
 
 from kernel_domain.result import Result
+from opentelemetry import metrics
 from prometheus_client import Counter, Histogram
 from prometheus_client.core import Metric
 
 _LABELS = ("handler", "kind", "outcome", "error_type")
+_meter = metrics.get_meter("ProductsFlow.Support.Application", "1.0.0")
+_requests = _meter.create_counter("support.cqrs.requests", unit="{request}")
+_duration = _meter.create_histogram("support.cqrs.duration_ms", unit="ms")
 
 
 class Handler[Request, Response](Protocol):
@@ -47,6 +51,9 @@ class SupportApplicationMetrics:
         labels = (handler, kind, outcome, error_type)
         self._requests.labels(*labels).inc()
         self._duration.labels(*labels).observe(elapsed_ms)
+        attributes = dict(zip(_LABELS, labels, strict=True))
+        _requests.add(1, attributes)
+        _duration.record(elapsed_ms, attributes)
 
 
 class ObservedHandler[Request, Response]:

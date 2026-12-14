@@ -92,3 +92,10 @@ Redis Pub/Sub распределяет сигнал между репликам�
 - [Контракты](src/contracts/README.md)
 - [Хосты](src/hosts/README.md)
 - [Инфраструктура](src/infrastructure/README.md)
+
+## Метрики OpenTelemetry
+
+Укажите `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` с адресом gRPC-коллектора
+для экспорта метрик HTTP и трёх воркеров Support. HTTP продолжает отдавать
+Prometheus-метрики через `/metrics`. В overlay мониторинга Tempo получает
+трейсы через `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`.

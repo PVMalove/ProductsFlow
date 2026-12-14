@@ -131,11 +131,11 @@ async def finish_voice(
     transcript: str | None,
     *,
     retry: bool,
-) -> None:
+) -> bool:
     async with sessions.begin() as session:
         row = await session.get(IntakeRow, work.intake_id, with_for_update=True)
         if row is None or row.lease != work.lease or row.status != "processing":
-            return
+            return False
         row.lease = None
         if retry and work.attempts < _MAX_ATTEMPTS:
             row.status = "queued"
@@ -148,6 +148,7 @@ async def finish_voice(
             row.body = transcript
             row.status = "queued"
             row.next_attempt_at = _now()
+    return True
 
 
 async def create_ready_ticket(

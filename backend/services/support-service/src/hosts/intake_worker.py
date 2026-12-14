@@ -1,8 +1,10 @@
 import asyncio
 import logging
-from time import monotonic
+from time import monotonic, perf_counter
 
 from dependency_injector import providers
+from observability_core.metrics import configure_metrics
+from observability_core.tracing import configure_tracing
 from redis.exceptions import RedisError
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -17,6 +19,7 @@ from infrastructure.db.intakes import (
 )
 from infrastructure.settings import settings
 from infrastructure.telegram_bot import TelegramBot, TelegramBotError
+from infrastructure.worker_metrics import record_voice
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +28,8 @@ async def main(container: Container | None = None) -> None:
     graph = container if container is not None else build_container(settings)
     if not graph.config.support_database_url().strip():
         raise RuntimeError("SUPPORT_DATABASE_URL must be configured")
+    configure_tracing("support-intake-worker")
+    configure_metrics("support-intake-worker")
     token_file = graph.config.support_telegram_bot_token_file()
     group: list[providers.Resource] = [
         graph.engine,
@@ -64,6 +69,7 @@ async def main(container: Container | None = None) -> None:
                             count=8,
                         )
                     continue
+                started = perf_counter()
                 retry = False
                 transcript = None
                 if work.attempts > 3:
@@ -89,7 +95,12 @@ async def main(container: Container | None = None) -> None:
                         TimeoutError,
                     ):
                         retry = True
-                await finish_voice(sessions, work, transcript, retry=retry)
+                applied = await finish_voice(sessions, work, transcript, retry=retry)
+                if applied:
+                    record_voice(
+                        success=transcript is not None and not retry,
+                        elapsed_ms=(perf_counter() - started) * 1000,
+                    )
             except (SQLAlchemyError, RedisError) as error:
                 logger.warning("Support intake worker retry (%s)", type(error).__name__)
                 await asyncio.sleep(1)
