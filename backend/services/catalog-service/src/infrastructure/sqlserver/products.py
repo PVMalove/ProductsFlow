@@ -1,7 +1,6 @@
 """Persist Catalog events, snapshots and outbox rows in one transaction."""
 
 from datetime import UTC, datetime
-from decimal import Decimal
 from uuid import UUID
 
 from kernel_domain.result import Result
@@ -44,7 +43,7 @@ def _product_values(product: Product) -> dict[str, object]:
     return {
         "name": product.name,
         "description": product.description,
-        "price": Decimal(str(product.price)),
+        "price": product.price,
         "category": product.category,
         "is_active": product.is_active,
         "search_revision": product.search_revision,
@@ -162,7 +161,7 @@ def product_snapshot(row: RowMapping) -> Product:
         ProductId.create(row["id"]),
         name=row["name"],
         description=row["description"],
-        price=float(row["price"]),
+        price=row["price"],
         category=row["category"],
         user_id=row["user_id"],
         is_active=bool(row["is_active"]),

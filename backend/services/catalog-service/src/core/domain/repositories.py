@@ -3,6 +3,7 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal
 from typing import Protocol, runtime_checkable
 
 from kernel_domain.result import Result
@@ -22,7 +23,7 @@ class ProductListSortOption(enum.StrEnum):
 @dataclass(frozen=True)
 class CatalogListCursor:
     sort: ProductListSortOption
-    sort_value: datetime | float
+    sort_value: datetime | Decimal | float
     product_id: uuid.UUID
 
 

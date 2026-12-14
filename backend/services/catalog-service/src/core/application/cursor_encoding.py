@@ -1,28 +1,34 @@
 """Wire encoding shared by the .NET and Python Catalog cursor formats."""
 
 import base64
-import json
 from datetime import UTC, datetime
+from decimal import Decimal
 from uuid import UUID
+
+import simplejson
 
 _MAX_TOKEN_LENGTH = 512
 
 
-def encode_cursor_fields(sort: str, value: str | float | int, product_id: UUID) -> str:
-    raw = json.dumps(
+def encode_cursor_fields(
+    sort: str, value: str | float | int | Decimal, product_id: UUID
+) -> str:
+    raw = simplejson.dumps(
         [sort, value, str(product_id)], allow_nan=False, separators=(",", ":")
     )
     return base64.urlsafe_b64encode(raw.encode("utf-8")).decode("ascii")
 
 
-def decode_cursor_fields(token: str, expected_sort: str) -> tuple[object, UUID]:
+def decode_cursor_fields(
+    token: str, expected_sort: str, *, use_decimal: bool = False
+) -> tuple[object, UUID]:
     if not 1 <= len(token) <= _MAX_TOKEN_LENGTH:
         raise ValueError("Invalid cursor length")
     encoded = token.encode("ascii")
     raw = base64.b64decode(
         encoded + b"=" * (-len(encoded) % 4), altchars=b"-_", validate=True
     )
-    fields = json.loads(raw.decode("utf-8"))
+    fields = simplejson.loads(raw.decode("utf-8"), use_decimal=use_decimal)
     if not isinstance(fields, list) or len(fields) != 3 or fields[0] != expected_sort:
         raise ValueError("Invalid cursor fields or sort")
 

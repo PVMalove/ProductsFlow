@@ -1,6 +1,7 @@
 import json
 from dataclasses import replace
 from datetime import UTC, datetime
+from decimal import Decimal
 from uuid import UUID, uuid4
 
 import pytest
@@ -54,7 +55,7 @@ def test_product_codec_matches_sqlserver_event_shape() -> None:
     product = restore_product(EventStream(_STREAM_ID, 1, (RecordedEvent(1, record),)))
     assert (product.name, product.price, product.search_revision) == (
         "Example",
-        19.95,
+        Decimal("19.95"),
         1,
     )
     assert not product.pull_events()
@@ -94,3 +95,26 @@ def test_product_replay_validates_event_identity_and_transition() -> None:
 def test_product_from_history_requires_an_initial_event() -> None:
     with pytest.raises(ValueError, match="creation or import"):
         Product.from_history(())
+
+
+def test_product_codec_preserves_decimal_price_during_unrelated_changes() -> None:
+    price = Decimal("9012345678901234.57")
+    record = _created_record()
+    record = replace(record, data=record.data.replace("19.95", str(price)))
+    created = RecordedEvent(1, record)
+    product = restore_product(EventStream(_STREAM_ID, 1, (created,)))
+    assert product.price == price
+    assert product.update(name="Renamed product").is_ok
+    assert product.deactivate().is_ok
+    changes = tuple(
+        RecordedEvent(version, encode_product_event(event))
+        for version, event in enumerate(product.pull_events(), start=2)
+    )
+
+    for change in changes:
+        snapshot = json.loads(change.event.data, parse_float=Decimal)["state"]
+        assert snapshot["price"] == price
+    restored = restore_product(EventStream(_STREAM_ID, 3, (created, *changes)))
+    assert restored.price == price
+    assert restored.name == "Renamed product"
+    assert not restored.is_active
