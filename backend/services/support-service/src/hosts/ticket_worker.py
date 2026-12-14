@@ -11,6 +11,7 @@ from kernel_platform.outbox.settings import EVENTS_EXCHANGE_NAME
 from messaging_rabbitmq.consumer import consume
 from messaging_rabbitmq.outbox import OutboxPublisher
 from messaging_rabbitmq.topology import declare_topology
+from observability_core.metrics import configure_metrics
 from observability_core.tracing import configure_tracing
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -25,6 +26,7 @@ from infrastructure.db.intakes import create_ready_ticket
 from infrastructure.db.unit_of_work import SqlSupportUnitOfWork
 from infrastructure.db.user_projection import upsert_user_projection
 from infrastructure.settings import settings
+from infrastructure.worker_metrics import record_outbox
 
 logger = logging.getLogger(__name__)
 
@@ -207,7 +209,7 @@ async def build_ticket_event_publisher(
     exchange = await channel.declare_exchange(
         EVENTS_EXCHANGE_NAME, ExchangeType.TOPIC, durable=True
     )
-    return OutboxPublisher(sessions, exchange)
+    return OutboxPublisher(sessions, exchange, record_batch=record_outbox)
 
 
 async def _relay_ticket_events(publisher: OutboxPublisher, interval: float) -> None:
@@ -240,6 +242,7 @@ async def main(container: Container | None = None) -> None:
     """Запускает консьюмер проекции user-событий и удаления Support."""
     graph = container if container is not None else build_container(settings)
     configure_tracing("support-worker")
+    configure_metrics("support-worker")
     if not graph.config.support_database_url():
         raise RuntimeError("SUPPORT_DATABASE_URL must be configured")
     async with resources(

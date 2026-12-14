@@ -26,3 +26,8 @@ Ticket. HTTP-хост публикует счётчик `support_cqrs_requests_t
 гистограмму `support_cqrs_duration_ms` через существующий `/metrics`.
 Метки содержат тип операции и категорию исхода. Идентификаторы, тексты
 обращений и данные авторизации в метрики не попадают.
+
+`worker_metrics.py` содержит OTLP-инструменты с именами C# Support для
+TicketWorker, VoiceWorker и TelegramWorker. `cqrs_metrics.py` также
+экспортирует `support.cqrs.requests` и `support.cqrs.duration_ms` с тегами
+`handler`, `kind`, `outcome` и `error_type`.

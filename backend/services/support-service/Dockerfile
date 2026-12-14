@@ -54,9 +54,11 @@ STOPSIGNAL SIGINT
 CMD ["python", "-m", "hosts.ticket_worker"]
 
 FROM runtime AS telegram_worker
+STOPSIGNAL SIGINT
 CMD ["python", "-m", "hosts.telegram_worker"]
 
 FROM runtime AS intake_worker
+STOPSIGNAL SIGINT
 CMD ["python", "-m", "hosts.intake_worker"]
 
 FROM runtime AS http_api
