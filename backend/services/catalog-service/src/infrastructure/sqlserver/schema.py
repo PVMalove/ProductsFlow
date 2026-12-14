@@ -48,7 +48,7 @@ images = Table(
     Column("tenant_id", Uuid),
     Column("s3_key", Unicode(512), nullable=False),
     Column("content_type", Unicode(64), nullable=False),
-    Column("size_bytes", BigInteger, nullable=False),
+    Column("size_bytes", Integer, nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("updated_at", DateTime(timezone=True), nullable=False),
 )

@@ -111,8 +111,18 @@ docker compose --profile catalog-read-model up -d --build catalog-card-projector
 
 ### Outbox SQL Server
 
-Примените миграции Catalog к выделенной базе SQL Server и задайте
+Создайте выделенную базу SQL Server и задайте
 `CATALOG_SQLSERVER_DATABASE_URL` в формате SQLAlchemy `mssql+aioodbc`.
+Перед первым запуском примените миграции из `backend/`.
+
+```bash
+docker compose --profile catalog-sqlserver-migrate run --rm --build catalog-sqlserver-migrator
+```
+
+Для отдельного пользователя с правами DDL задайте
+`CATALOG_SQLSERVER_MIGRATION_DATABASE_URL`. Мигратор использует историю
+`dbo.__EFMigrationsHistory` и применяет только отсутствующие миграции
+Catalog.
 Образ включает Microsoft ODBC Driver 18. В сети с частным центром
 сертификации используйте доверенный сертификат сервера.
 
@@ -156,4 +166,4 @@ docker compose -f docker-compose.yml \
 в базе SQL Server. При переключении остановите прежние процессы записи
 и потребления тех же очередей, перенесите состояние и синхронизируйте
 поисковый индекс. Проекция карточек и агрегаты продаж используют
-отдельные PostgreSQL-хранилища. Схему SQL Server применяет мигратор C#.
+отдельные PostgreSQL-хранилища. Образ мигратора SQL Server входит в Compose.
