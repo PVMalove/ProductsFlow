@@ -85,6 +85,21 @@ STOPSIGNAL SIGINT
 EXPOSE 8081
 CMD ["python", "-m", "hosts.grpc_api"]
 
+FROM sqlserver_runtime AS sqlserver_http_api
+EXPOSE 8000
+CMD ["uvicorn", "hosts.http_api.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+
+FROM sqlserver_runtime AS sqlserver_owner_worker
+STOPSIGNAL SIGINT
+CMD ["python", "-m", "hosts.owner_worker"]
+
+FROM sqlserver_runtime AS sqlserver_search_worker
+STOPSIGNAL SIGINT
+CMD ["python", "-m", "hosts.search_worker"]
+
+FROM sqlserver_runtime AS sqlserver_search_reconciler
+CMD ["sh", "-c", "while true; do python -m hosts.search_reindex --reconcile-only; sleep 86400; done"]
+
 FROM runtime AS search_worker
 STOPSIGNAL SIGINT
 CMD ["python", "-m", "hosts.search_worker"]

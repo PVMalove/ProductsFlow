@@ -11,9 +11,11 @@ from infrastructure.db.product_repository import (
 
 
 class SqlCatalogUnitOfWork(SqlAlchemyUnitOfWork):
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(
+        self, session: AsyncSession, *, products: ProductRepository | None = None
+    ) -> None:
         super().__init__(session)
-        self.products: ProductRepository = SqlProductRepository(session)
+        self.products = SqlProductRepository(session) if products is None else products
 
 
 _catalog_unit_of_work_implementation: type[CatalogUnitOfWork] = SqlCatalogUnitOfWork

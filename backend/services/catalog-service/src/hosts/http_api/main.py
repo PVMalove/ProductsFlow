@@ -21,7 +21,13 @@ from prometheus_client import (
 )
 
 from core.application.errors import ApplicationError
-from core.container import Container, build_container, resolve, resources
+from core.container import (
+    Container,
+    build_container,
+    build_sqlserver_http_container,
+    resolve,
+    resources,
+)
 from hosts.http_api.auth import build_auth
 from hosts.http_api.composition import wire_http
 from hosts.http_api.endpoints import product_images, products, products_v2
@@ -39,7 +45,12 @@ class IdentityVerifier:
 
 
 def create_app(container: Container | None = None) -> FastAPI:
-    graph = container if container is not None else build_container(settings)
+    if container is not None:
+        graph = container
+    elif settings.catalog_sqlserver_database_url:
+        graph = build_sqlserver_http_container(settings)
+    else:
+        graph = build_container(settings)
     configure_logging(graph.config.app_env(), "catalog-service")
 
     registry = CollectorRegistry(auto_describe=True)
