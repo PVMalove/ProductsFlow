@@ -42,6 +42,7 @@ class LeasedOutboxPublisher:
         batch_size: int = DEFAULT_BATCH_SIZE,
         publish_timeout: float = DEFAULT_PUBLISH_TIMEOUT_SECONDS,
         lease_duration: timedelta | None = None,
+        record_batch: Callable[[int, int], None] | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         if batch_size < 1 or publish_timeout <= 0:
@@ -56,6 +57,7 @@ class LeasedOutboxPublisher:
             else lease_duration
         )
         self._clock = clock
+        self._record_batch = record_batch
 
     async def run_once(self) -> int:
         lease_id = uuid4()
@@ -83,6 +85,11 @@ class LeasedOutboxPublisher:
                         (perf_counter() - started) * 1_000,
                         {"partial": str(partial).lower()},
                     )
+                    if self._record_batch is not None:
+                        published = sum(
+                            row.published_at is not None for row in completed
+                        )
+                        self._record_batch(published, len(completed) - published)
                     if partial:
                         _messages.add(1, {"outcome": "partial_flush"})
                 except Exception:

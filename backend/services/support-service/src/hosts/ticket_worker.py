@@ -7,14 +7,27 @@ from dataclasses import dataclass
 
 from aio_pika import ExchangeType
 from aio_pika.abc import AbstractConnection, AbstractIncomingMessage
-from kernel_platform.outbox.settings import EVENTS_EXCHANGE_NAME
+from dependency_injector import providers
+from kernel_platform.outbox.publisher import LeasedOutboxPublisher
+from kernel_platform.outbox.settings import (
+    DEFAULT_BATCH_SIZE,
+    DEFAULT_PUBLISH_TIMEOUT_SECONDS,
+    EVENTS_EXCHANGE_NAME,
+    OutboxRetentionOptions,
+)
 from messaging_rabbitmq.consumer import consume
-from messaging_rabbitmq.outbox import OutboxPublisher
+from messaging_rabbitmq.outbox import RabbitMqOutboxTransport
 from messaging_rabbitmq.topology import declare_topology
 from observability_core.metrics import configure_metrics
+from observability_core.outbox_retention import OutboxRetentionCleanup
 from observability_core.tracing import configure_tracing
+from persistence_postgres.outbox.leased import (
+    PostgresLeasedOutbox,
+    PostgresOutboxRetentionPruner,
+)
+from persistence_postgres.outbox.listener import OutboxListener
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from core.application.commands import (
     ProcessUserDeletionCommand,
@@ -203,22 +216,36 @@ def build_user_event_handler(
 
 async def build_ticket_event_publisher(
     connection: AbstractConnection,
-    sessions: async_sessionmaker[AsyncSession],
-) -> OutboxPublisher:
-    channel = await connection.channel(on_return_raises=True)
+    engine: AsyncEngine,
+    *,
+    batch_size: int = DEFAULT_BATCH_SIZE,
+    timeout: float = DEFAULT_PUBLISH_TIMEOUT_SECONDS,
+) -> LeasedOutboxPublisher:
+    channel = await connection.channel(publisher_confirms=True, on_return_raises=True)
     exchange = await channel.declare_exchange(
         EVENTS_EXCHANGE_NAME, ExchangeType.TOPIC, durable=True
     )
-    return OutboxPublisher(sessions, exchange, record_batch=record_outbox)
+    return LeasedOutboxPublisher(
+        PostgresLeasedOutbox(engine),
+        RabbitMqOutboxTransport(exchange, timeout_seconds=timeout),
+        publish_timeout=timeout,
+        batch_size=batch_size,
+        record_batch=record_outbox,
+    )
 
 
-async def _relay_ticket_events(publisher: OutboxPublisher, interval: float) -> None:
+async def _relay_ticket_events(
+    publisher: LeasedOutboxPublisher,
+    listener: OutboxListener,
+    interval: float,
+) -> None:
     while True:
         try:
-            await publisher.run_once()
+            if not await publisher.run_once():
+                await listener.wait_for_wakeup(interval)
         except Exception:
             logger.exception("Support outbox cycle failed")
-        await asyncio.sleep(interval)
+            await asyncio.sleep(interval)
 
 
 async def _run_ready_intakes(
@@ -245,13 +272,17 @@ async def main(container: Container | None = None) -> None:
     configure_metrics("support-worker")
     if not graph.config.support_database_url():
         raise RuntimeError("SUPPORT_DATABASE_URL must be configured")
-    async with resources(
+    group: list[providers.BaseResource] = [
         graph.engine,
         graph.sessionmaker,
         graph.rabbitmq,
         graph.redis,
         graph.board_signals,
-    ):
+    ]
+    outbox_enabled = graph.config.support_outbox_enabled()
+    if outbox_enabled:
+        group.append(graph.outbox_listener)
+    async with resources(*group):
         connection = await resolve(graph.rabbitmq)
         session_factory = await resolve(graph.sessionmaker)
         board_signals = await resolve(graph.board_signals)
@@ -265,15 +296,34 @@ async def main(container: Container | None = None) -> None:
         logger.info("support-worker: user-event consumer started")
         async with asyncio.TaskGroup() as tasks:
             tasks.create_task(_run_ready_intakes(session_factory, board_signals))
-            if graph.config.support_outbox_enabled():
-                publisher = await build_ticket_event_publisher(
-                    connection, session_factory
+            if outbox_enabled:
+                engine = await resolve(graph.engine)
+                if engine is None:
+                    raise RuntimeError("Support outbox requires a configured database")
+                listener = await resolve(graph.outbox_listener)
+                retention = OutboxRetentionOptions(
+                    **graph.config.support_outbox_retention()
                 )
-                tasks.create_task(
-                    _relay_ticket_events(
-                        publisher, graph.config.support_outbox_poll_interval_seconds()
+                if retention.enabled:
+                    pruner = PostgresOutboxRetentionPruner(
+                        engine, target_name="support.outbox_messages"
                     )
-                )
+                    cleanup = OutboxRetentionCleanup([pruner], retention)
+                    tasks.create_task(cleanup.run())
+                for _ in range(graph.config.support_outbox_workers()):
+                    publisher = await build_ticket_event_publisher(
+                        connection,
+                        engine,
+                        batch_size=graph.config.support_outbox_batch_size(),
+                        timeout=graph.config.support_outbox_publish_timeout_seconds(),
+                    )
+                    tasks.create_task(
+                        _relay_ticket_events(
+                            publisher,
+                            listener,
+                            graph.config.support_outbox_poll_interval_seconds(),
+                        )
+                    )
 
 
 if __name__ == "__main__":

@@ -12,6 +12,7 @@ import aio_pika
 import httpx
 from aio_pika.abc import AbstractRobustConnection
 from dependency_injector import containers, providers
+from persistence_postgres.outbox.listener import OutboxListener, to_asyncpg_dsn
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
@@ -108,6 +109,11 @@ async def _rabbitmq(url: str) -> AsyncIterator[AbstractRobustConnection]:
         yield connection
 
 
+async def _outbox_listener(url: str) -> AsyncIterator[OutboxListener]:
+    async with OutboxListener(to_asyncpg_dsn(url)) as listener:
+        yield listener
+
+
 async def _redis(
     url: str, connect_timeout: int = 3, socket_timeout: int | None = None
 ) -> AsyncIterator[Redis | None]:
@@ -199,6 +205,7 @@ class Container(containers.DeclarativeContainer):
     request_session = providers.ContextLocalResource(_session, sessionmaker)
 
     rabbitmq = providers.Resource(_rabbitmq, config.support_amqp_url)
+    outbox_listener = providers.Resource(_outbox_listener, config.support_database_url)
     redis = providers.Resource(_redis, config.support_redis_url)
     board_signals = providers.Resource(_signals, redis, config.support_board_channel)
     intake_redis = providers.Resource(_redis, config.support_redis_url, 2, 3)

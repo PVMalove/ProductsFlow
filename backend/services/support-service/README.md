@@ -99,3 +99,11 @@ Redis Pub/Sub распределяет сигнал между репликам�
 для экспорта метрик HTTP и трёх воркеров Support. HTTP продолжает отдавать
 Prometheus-метрики через `/metrics`. В overlay мониторинга Tempo получает
 трейсы через `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`.
+
+## Публикация событий
+
+`SUPPORT_OUTBOX_ENABLED=true` запускает публикацию через RabbitMQ.
+TicketWorker использует короткие аренды PostgreSQL, а число параллельных
+издателей задаёт `SUPPORT_OUTBOX_WORKERS`. Очистку уже доставленных
+сообщений включают через `SUPPORT_OUTBOX_RETENTION__ENABLED`, срок
+задаёт `SUPPORT_OUTBOX_RETENTION__RETENTION_DAYS`.
