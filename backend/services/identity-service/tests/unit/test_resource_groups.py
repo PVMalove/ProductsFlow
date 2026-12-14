@@ -4,6 +4,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
+import httpx
 import pytest
 from dependency_injector import providers
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -50,8 +51,16 @@ async def test_http_and_outbox_open_distinct_resource_groups(
         providers.Resource(tracked, "sessions", async_sessionmaker(engine))
     )
     app = create_app(graph)
-    async with app.router.lifespan_context(app):
-        assert events == ["open:engine", "open:sessions"]
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://identity"
+        ) as client,
+    ):
+        for _ in range(2):
+            response = await client.get("/health/live")
+            assert response.status_code == 200
+            assert events == ["open:engine", "open:sessions"]
     assert events == ["open:engine", "open:sessions", "close:sessions", "close:engine"]
 
     await engine.dispose()

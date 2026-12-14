@@ -50,19 +50,19 @@ async def resolve(provider: providers.Provider[T]) -> T:
 
 
 @asynccontextmanager
-async def resources(*group: providers.Resource) -> AsyncIterator[None]:
+async def resources(*group: providers.BaseResource) -> AsyncIterator[None]:
     async with AsyncExitStack() as stack:
         for resource in group:
             active: providers.Provider = resource
             while active.last_overriding is not None:
                 active = active.last_overriding
-            if isinstance(active, providers.Resource):
+            if isinstance(active, providers.BaseResource):
                 stack.push_async_callback(_shutdown, active)
             await resolve(resource)
         yield
 
 
-async def _shutdown(resource: providers.Resource) -> None:
+async def _shutdown(resource: providers.BaseResource) -> None:
     result = resource.shutdown()
     if isawaitable(result):
         await result
