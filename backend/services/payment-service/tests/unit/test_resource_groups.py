@@ -1,6 +1,7 @@
 from collections.abc import AsyncIterator
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 from dependency_injector import providers
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -60,8 +61,16 @@ async def test_payment_hosts_open_and_close_only_their_resources(
 
     app = create_app(graph)
     http_resources = ["psp", "engine", "sessionmaker", "identity_http", "identity"]
-    async with app.router.lifespan_context(app):
-        assert events == [f"open:{name}" for name in http_resources]
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://payment"
+        ) as client,
+    ):
+        for _ in range(2):
+            response = await client.get("/api/v1/payments/lookup/request-key")
+            assert response.status_code == 401
+            assert events == [f"open:{name}" for name in http_resources]
     assert events[len(http_resources) :] == [
         f"close:{name}" for name in reversed(http_resources)
     ]
