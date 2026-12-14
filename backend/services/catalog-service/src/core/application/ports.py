@@ -215,7 +215,7 @@ class ProductSearchIndexer(Protocol):
     async def delete(self, tombstone: ProductSearchTombstone) -> None: ...
 
     async def set_owner_active(
-        self, user_id: uuid.UUID, *, is_active: bool
+        self, user_id: uuid.UUID, *, is_active: bool, owner_version: int = 0
     ) -> None: ...
 
 

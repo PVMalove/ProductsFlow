@@ -95,5 +95,9 @@ async def project_owner_search_state(
     state = OwnerSearchState(event.user_id, event.is_active, event.version)
     async with owner_states.apply(state) as applied:
         if applied:
-            await indexer.set_owner_active(state.user_id, is_active=state.is_active)
+            await indexer.set_owner_active(
+                state.user_id,
+                is_active=state.is_active,
+                owner_version=state.last_applied_outbox_id,
+            )
     return applied

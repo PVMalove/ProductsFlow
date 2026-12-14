@@ -85,7 +85,9 @@ class SqlServerOwnerSearchStateStore:
 
 
 _snapshot_query = select(
-    products, search_owners.c.is_active.label("owner_is_active")
+    products,
+    search_owners.c.is_active.label("owner_is_active"),
+    search_owners.c.last_applied_outbox_id.label("owner_version"),
 ).outerjoin(search_owners, search_owners.c.user_id == products.c.user_id)
 
 
@@ -102,6 +104,7 @@ def _snapshot(row: RowMapping) -> SearchSnapshotWithOwner:
             search_revision=row["search_revision"],
             created_at=row["created_at"],
             tenant_id=row["tenant_id"],
+            owner_version=row["owner_version"] or 0,
         ),
         owner_is_active=bool(row["owner_is_active"]),
     )

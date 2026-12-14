@@ -47,7 +47,9 @@ class RecordingReindexer:
     async def delete(self, _tombstone: object) -> None:
         raise AssertionError("not used")
 
-    async def set_owner_active(self, _user_id: uuid.UUID, *, is_active: bool) -> None:
+    async def set_owner_active(
+        self, _user_id: uuid.UUID, *, is_active: bool, owner_version: int = 0
+    ) -> None:
         raise AssertionError("not used")
 
 

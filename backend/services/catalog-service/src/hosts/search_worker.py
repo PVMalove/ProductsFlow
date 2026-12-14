@@ -4,6 +4,7 @@ import logging
 import uuid
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
+from dataclasses import replace
 from datetime import UTC, datetime
 
 from aio_pika.abc import AbstractIncomingMessage
@@ -143,10 +144,13 @@ def _parse_product_tombstone(body: bytes) -> ProductSearchTombstone:
         or search_revision < 1
     ):
         raise ValueError("Product tombstone payload has invalid search_revision")
+    tenant_raw = payload.get("tenant_id")
+    tenant_id = None if tenant_raw is None else parse_catalog_tenant([tenant_raw])
     return ProductSearchTombstone(
         product_id=product_id,
         user_id=user_id,
         search_revision=search_revision,
+        tenant_id=tenant_id,
     )
 
 
@@ -163,6 +167,10 @@ async def handle_product_event(
     snapshot = _parse_product_snapshot(message.body)
     async with owner_states.for_indexing(snapshot.user_id) as owner_state:
         owner_is_active = owner_state.is_active if owner_state is not None else False
+        if owner_state is not None:
+            snapshot = replace(
+                snapshot, owner_version=owner_state.last_applied_outbox_id
+            )
         await indexer.index(snapshot, owner_is_active=owner_is_active)
     logger.info(
         "catalog-search-worker: indexed %s for product %s at revision %s "

@@ -60,7 +60,9 @@ class RecordingIndexer:
     async def delete(self, tombstone: ProductSearchTombstone) -> None:
         self.tombstones.append(tombstone)
 
-    async def set_owner_active(self, user_id: uuid.UUID, *, is_active: bool) -> None:
+    async def set_owner_active(
+        self, user_id: uuid.UUID, *, is_active: bool, owner_version: int = 0
+    ) -> None:
         self.owner_updates.append((user_id, is_active))
 
 
@@ -184,6 +186,7 @@ async def test_worker_indexes_a_complete_v2_product_snapshot() -> None:
         is_active=True,
         search_revision=4,
         created_at=_CREATED_AT,
+        owner_version=1,
     )
     assert owner_is_active is True
 

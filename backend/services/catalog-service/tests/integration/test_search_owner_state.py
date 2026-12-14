@@ -134,4 +134,6 @@ async def test_owner_update_waits_for_already_indexing_product(
     assert await asyncio.wait_for(activation, 5)
     async with store.for_indexing(owner) as state:
         assert state == OwnerSearchState(owner, True, 1)
-    indexer.set_owner_active.assert_awaited_once_with(owner, is_active=True)
+    indexer.set_owner_active.assert_awaited_once_with(
+        owner, is_active=True, owner_version=1
+    )

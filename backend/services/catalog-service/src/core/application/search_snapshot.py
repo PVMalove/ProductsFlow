@@ -17,6 +17,7 @@ class ProductSearchSnapshot:
     search_revision: int
     created_at: datetime
     tenant_id: uuid.UUID | None = None
+    owner_version: int = 0
 
 
 @dataclass(frozen=True)
@@ -26,3 +27,4 @@ class ProductSearchTombstone:
     product_id: uuid.UUID
     user_id: uuid.UUID
     search_revision: int
+    tenant_id: uuid.UUID | None = None

@@ -141,7 +141,7 @@ async def test_search_routes_identity_lifecycle_and_applies_only_accepted_versio
     state = await store.get(user_id)
     assert state == OwnerSearchState(user_id, False, 13)
     assert indexer.set_owner_active.await_args_list == [
-        call(user_id, is_active=False),
-        call(user_id, is_active=True),
-        call(user_id, is_active=False),
+        call(user_id, is_active=False, owner_version=10),
+        call(user_id, is_active=True, owner_version=12),
+        call(user_id, is_active=False, owner_version=13),
     ]
