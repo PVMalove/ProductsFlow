@@ -93,7 +93,7 @@ def _diff_against_orm_metadata(connection: Connection) -> list[Any]:
     }
 
     def include_object(
-        item: Any, name: str, kind: str, reflected: bool, compare_to: Any
+        item: Any, name: str, kind: str, reflected: bool, _compare_to: Any
     ) -> bool:
         return not (
             reflected

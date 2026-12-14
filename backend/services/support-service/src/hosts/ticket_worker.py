@@ -298,6 +298,8 @@ async def main(container: Container | None = None) -> None:
             tasks.create_task(_run_ready_intakes(session_factory, board_signals))
             if outbox_enabled:
                 engine = await resolve(graph.engine)
+                if engine is None:
+                    raise RuntimeError("Support outbox requires a configured database")
                 listener = await resolve(graph.outbox_listener)
                 retention = OutboxRetentionOptions(
                     **graph.config.support_outbox_retention()
