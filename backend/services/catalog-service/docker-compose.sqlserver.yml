@@ -1,0 +1,10 @@
+# Merge with backend/docker-compose.yml and enable the grpc profile.
+services:
+  catalog-grpc:
+    build:
+      target: sqlserver_grpc_api
+    environment:
+      CATALOG_SQLSERVER_DATABASE_URL: ${CATALOG_SQLSERVER_DATABASE_URL:?Set the Catalog SQL Server connection URL}
+    depends_on: !override
+      identity-api:
+        condition: service_started

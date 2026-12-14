@@ -31,6 +31,7 @@ from core.application.queries.batch_checkout_quotes import (
     MAX_BATCH_ITEMS,
     BatchCheckoutQuoteHandler,
     CheckoutQuoteItem,
+    CheckoutQuoteSnapshotPort,
     InvalidCheckoutQuoteBatch,
 )
 from core.application.tenant_scope import (
@@ -45,6 +46,8 @@ from infrastructure.db.tenancy import is_tenant_member
 from infrastructure.read_model.cache import CardCache
 from infrastructure.read_model.routing import card_shard_router
 from infrastructure.settings import Settings, settings
+from infrastructure.sqlserver.checkout import SqlServerCheckoutRepository
+from infrastructure.sqlserver.engine import build_sqlserver_engine
 
 
 class TokenVerifier(Protocol):
@@ -68,11 +71,13 @@ class CatalogQuoteService:
         verifier: TokenVerifier,
         *,
         tenant_required: bool = False,
+        sqlserver: bool = False,
         delegated_issuer: str = "",
         delegated_verifier: KeycloakAccessVerifier | None = None,
     ) -> None:
         self._sessions = sessions
         self._tenant_required = tenant_required
+        self._sqlserver = sqlserver
         self._verifier = verifier
         self._delegated_issuer = delegated_issuer
         self._delegated_verifier = delegated_verifier
@@ -124,18 +129,24 @@ class CatalogQuoteService:
                 items.append(CheckoutQuoteItem(product_id, request.quantity))
 
             async with self._sessions() as session:
-                if tenant is not None and not await is_tenant_member(
-                    session, tenant, actor
-                ):
-                    await self._abort(
-                        context,
-                        grpc.StatusCode.PERMISSION_DENIED,
-                        "tenant_access_denied",
-                    )
                 with bind_catalog_tenant(tenant):
-                    quotes = await BatchCheckoutQuoteHandler(
-                        ProductRepository(session)
-                    ).execute(items)
+                    repository: CheckoutQuoteSnapshotPort
+                    if self._sqlserver:
+                        sqlserver = SqlServerCheckoutRepository(session, tenant)
+                        allowed = await sqlserver.allows(actor)
+                        repository = sqlserver
+                    else:
+                        allowed = tenant is None or await is_tenant_member(
+                            session, tenant, actor
+                        )
+                        repository = ProductRepository(session)
+                    if not allowed:
+                        await self._abort(
+                            context,
+                            grpc.StatusCode.PERMISSION_DENIED,
+                            "tenant_access_denied",
+                        )
+                    quotes = await BatchCheckoutQuoteHandler(repository).execute(items)
         except InvalidCheckoutQuoteBatch as error:
             await self._abort(context, grpc.StatusCode.INVALID_ARGUMENT, str(error))
         except (
@@ -230,15 +241,18 @@ def _delegated_verifier(
 async def main(container: Container | None = None) -> None:
     graph = container if container is not None else build_container(settings)
     options = Settings(**graph.config())
-    async with resources(
-        graph.engine,
-        graph.sessionmaker,
-        graph.identity_http,
-        graph.identity,
-        graph.open_search,
-    ):
-        async with AsyncExitStack() as contexts:
+    async with AsyncExitStack() as contexts:
+        sqlserver = bool(options.catalog_sqlserver_database_url)
+        if sqlserver:
+            engine = build_sqlserver_engine(options)
+            contexts.push_async_callback(engine.dispose)
+            sessions = async_sessionmaker(engine)
+        else:
+            await contexts.enter_async_context(
+                resources(graph.engine, graph.sessionmaker)
+            )
             sessions = await resolve(graph.sessionmaker)
+        async with resources(graph.identity_http, graph.identity, graph.open_search):
             http = await resolve(graph.identity_http)
             identity = await resolve(graph.identity)
             await identity.preload()
@@ -250,6 +264,7 @@ async def main(container: Container | None = None) -> None:
                     sessions,
                     identity,
                     tenant_required=options.catalog_tenant_required,
+                    sqlserver=sqlserver,
                     delegated_issuer=options.catalog_checkout_keycloak_issuer,
                     delegated_verifier=_delegated_verifier(http, options),
                 ),
@@ -266,6 +281,10 @@ async def main(container: Container | None = None) -> None:
                 ):
                     router = await contexts.enter_async_context(
                         card_shard_router(options, read_replicas=True)
+                    )
+                if sqlserver and router is None:
+                    raise ValueError(
+                        "SQL Server mode requires PostgreSQL read model for gRPC cards"
                     )
                 card_cache = None
                 cache_options = options.catalog_read_model_cache

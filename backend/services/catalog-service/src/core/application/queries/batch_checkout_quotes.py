@@ -31,6 +31,7 @@ class CheckoutQuoteItem:
 class CheckoutQuoteSnapshot:
     product: Product
     owner_active: bool
+    unit_price_kopecks: int | None = None
 
 
 class CheckoutQuoteSnapshotPort(Protocol):
@@ -69,5 +70,11 @@ class BatchCheckoutQuoteHandler:
                 if error.code == CatalogErrors.checkout_quote_hidden().code:
                     raise CheckoutQuoteProductHiddenError
                 raise CheckoutQuoteProductInactiveError
-            quotes.append(checkout_quote_view(snapshot.product, item.quantity))
+            quotes.append(
+                checkout_quote_view(
+                    snapshot.product,
+                    item.quantity,
+                    unit_price_kopecks=snapshot.unit_price_kopecks,
+                )
+            )
         return quotes

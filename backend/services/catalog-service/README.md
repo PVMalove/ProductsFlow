@@ -124,3 +124,15 @@ docker compose --profile catalog-sqlserver up -d --build catalog-sqlserver-outbo
 в RabbitMQ через короткие аренды и Publisher Confirms. При переключении
 источника завершите публикацию старого outbox и сохраните уникальность
 идентификаторов сообщений для существующих inbox потребителей.
+
+Для подключения gRPC-котировок к этой базе добавьте
+`services/catalog-service/docker-compose.sqlserver.yml` к Compose из
+`backend/`.
+
+```bash
+docker compose -f docker-compose.yml -f services/catalog-service/docker-compose.sqlserver.yml \
+  --profile grpc up -d --build catalog-grpc
+```
+
+Если gRPC также обслуживает карточки, укажите отдельную PostgreSQL-проекцию
+в `CATALOG_READ_MODEL_DATABASE_URL` или настройте реестр шардов.

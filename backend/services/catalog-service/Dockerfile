@@ -65,7 +65,7 @@ FROM runtime AS outbox_worker
 STOPSIGNAL SIGINT
 CMD ["python", "-m", "hosts.outbox_worker"]
 
-FROM outbox_worker AS sqlserver_outbox_worker
+FROM runtime AS sqlserver_runtime
 COPY --from=sqlserver_builder /srv/.venv /srv/.venv
 RUN set -eu; \
     . /etc/os-release; \
@@ -76,7 +76,14 @@ RUN set -eu; \
     apt-get update; \
     ACCEPT_EULA=Y apt-get install -y --no-install-recommends msodbcsql18; \
     rm -rf /var/lib/apt/lists/* /tmp/microsoft-prod.deb
+FROM sqlserver_runtime AS sqlserver_outbox_worker
+STOPSIGNAL SIGINT
 CMD ["python", "-m", "hosts.sqlserver_outbox_worker"]
+
+FROM sqlserver_runtime AS sqlserver_grpc_api
+STOPSIGNAL SIGINT
+EXPOSE 8081
+CMD ["python", "-m", "hosts.grpc_api"]
 
 FROM runtime AS search_worker
 STOPSIGNAL SIGINT

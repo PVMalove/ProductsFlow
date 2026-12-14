@@ -16,10 +16,16 @@ def product_view(product: Product) -> ProductView:
     )
 
 
-def checkout_quote_view(product: Product, quantity: int) -> CheckoutQuoteView:
+def checkout_quote_view(
+    product: Product, quantity: int, *, unit_price_kopecks: int | None = None
+) -> CheckoutQuoteView:
     return CheckoutQuoteView(
         product_id=product.id.value,
         description=product.description,
-        unit_price_kopecks=rubles_to_kopecks(product.price),
+        unit_price_kopecks=(
+            rubles_to_kopecks(product.price)
+            if unit_price_kopecks is None
+            else unit_price_kopecks
+        ),
         quantity=quantity,
     )
