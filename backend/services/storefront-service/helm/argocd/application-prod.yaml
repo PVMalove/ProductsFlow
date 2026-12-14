@@ -1,0 +1,21 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: storefront-python-prod
+  namespace: argocd
+spec:
+  project: productsflow
+  source:
+    repoURL: https://github.com/PVMalove/ProductsFlow.git
+    targetRevision: master
+    path: backend/services/storefront-service/helm/storefront
+    helm:
+      valueFiles:
+        - values.yaml
+        - values-prod.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: productsflow-python-prod
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true

@@ -1,0 +1,156 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "storefront.fullname" . }}-api
+  labels:
+    {{- include "storefront.labels" . | nindent 4 }}
+    app.kubernetes.io/component: api
+spec:
+  {{- if not .Values.api.hpa.enabled }}
+  replicas: {{ .Values.api.replicaCount }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "storefront.selectorLabels" . | nindent 6 }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        {{- include "storefront.selectorLabels" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      {{- with .Values.image.pullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if .Values.api.spreadAcrossZones }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "storefront.selectorLabels" . | nindent 14 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: storefront-api
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["uvicorn"]
+          args: ["hosts.http_api:app", "--host", "0.0.0.0", "--port", {{ .Values.api.port | quote }}, "--no-access-log"]
+          ports:
+            - name: http
+              containerPort: {{ .Values.api.port }}
+          env:
+            - name: APP_ENV
+              value: {{ .Values.config.environment | quote }}
+            - name: STOREFRONT_CATALOG_GRPC_TARGET
+              value: {{ .Values.config.catalogGrpcTarget | quote }}
+            - name: STOREFRONT_PROFILE_GRPC_TARGET
+              value: {{ .Values.config.profileGrpcTarget | quote }}
+            - name: STOREFRONT_ORDER_GRPC_TARGET
+              value: {{ .Values.config.orderGrpcTarget | quote }}
+            - name: STOREFRONT_KEYCLOAK_ISSUER
+              value: {{ .Values.config.keycloakIssuer | quote }}
+            - name: STOREFRONT_KEYCLOAK_JWKS_URL
+              value: {{ .Values.config.keycloakJwksUrl | quote }}
+            - name: STOREFRONT_WEB_PUBLIC_ORIGIN
+              value: {{ .Values.config.publicOrigin | quote }}
+            - name: STOREFRONT_CATALOG_TOKEN_FILE
+              value: /run/storefront/token
+            - name: STOREFRONT_KEYCLOAK_SECRET_FILE
+              value: /run/storefront/bff-client-secret
+            - name: STOREFRONT_WEB_SECRET_FILE
+              value: /run/storefront/web-client-secret
+            - name: STOREFRONT_WEB_CIPHER_FILE
+              value: /run/storefront/encryption-key
+            - name: STOREFRONT_WEB_REDIS_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.redis }}
+                  key: url
+            {{- if .Values.secrets.grpcCA }}
+            - name: STOREFRONT_CATALOG_CA_FILE
+              value: /run/storefront/catalog-ca.pem
+            - name: STOREFRONT_PROFILE_CA_FILE
+              value: /run/storefront/identity-ca.pem
+            - name: STOREFRONT_ORDER_CA_FILE
+              value: /run/storefront/order-ca.pem
+            {{- end }}
+            {{- with .Values.observability.otlpEndpoint }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ . | quote }}
+            - name: OTEL_SEMCONV_STABILITY_OPT_IN
+              value: http
+            {{- end }}
+          volumeMounts:
+            - name: credentials
+              mountPath: /run/storefront
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            timeoutSeconds: 4
+            periodSeconds: 5
+          resources:
+            {{- toYaml .Values.api.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+      volumes:
+        - name: credentials
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: {{ .Values.secrets.catalogToken }}
+                  items:
+                    - key: token
+                      path: token
+              - secret:
+                  name: {{ .Values.secrets.keycloak }}
+                  items:
+                    - key: bff-client-secret
+                      path: bff-client-secret
+                    - key: web-client-secret
+                      path: web-client-secret
+              - secret:
+                  name: {{ .Values.secrets.web }}
+                  items:
+                    - key: encryption-key
+                      path: encryption-key
+              {{- with .Values.secrets.grpcCA }}
+              - secret:
+                  name: {{ . }}
+                  items:
+                    - key: catalog-ca.pem
+                      path: catalog-ca.pem
+                    - key: identity-ca.pem
+                      path: identity-ca.pem
+                    - key: order-ca.pem
+                      path: order-ca.pem
+              {{- end }}
+        - name: tmp
+          emptyDir: {}
