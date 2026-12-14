@@ -9,7 +9,12 @@ from sqlalchemy.exc import SQLAlchemyError
 from core.container import Container, build_container, resolve, resources
 from infrastructure.audio.storage import AudioStorageError
 from infrastructure.audio.transcription import TranscriptionUnavailable, Whisper
-from infrastructure.db.intakes import claim, clean_audio, expire_uploads, finish
+from infrastructure.db.intakes import (
+    claim_voice,
+    clean_audio,
+    expire_uploads,
+    finish_voice,
+)
 from infrastructure.settings import settings
 from infrastructure.telegram_bot import TelegramBot, TelegramBotError
 
@@ -26,7 +31,6 @@ async def main(container: Container | None = None) -> None:
         graph.sessionmaker,
         graph.audio_storage,
         graph.intake_redis,
-        graph.intake_board_signals,
         graph.whisper_http,
     ]
     if token_file:
@@ -37,7 +41,6 @@ async def main(container: Container | None = None) -> None:
         sessions = await resolve(graph.sessionmaker)
         storage = await resolve(graph.audio_storage)
         redis = await resolve(graph.intake_redis)
-        board = await resolve(graph.intake_board_signals)
         whisper = Whisper(await resolve(graph.whisper_http))
         telegram: TelegramBot | None = None
         if token_file:
@@ -50,7 +53,7 @@ async def main(container: Container | None = None) -> None:
                     next_expiry = monotonic() + 60
                 if storage is not None:
                     await clean_audio(sessions, storage)
-                work = await claim(sessions)
+                work = await claim_voice(sessions)
                 if work is None:
                     if redis is None:
                         await asyncio.sleep(0.5)
@@ -62,10 +65,10 @@ async def main(container: Container | None = None) -> None:
                         )
                     continue
                 retry = False
-                transcript = work.body
-                if work.is_voice and work.attempts > 3:
+                transcript = None
+                if work.attempts > 3:
                     retry = True
-                elif work.is_voice:
+                else:
                     try:
                         if not graph.config.support_whisper_url():
                             raise TranscriptionUnavailable
@@ -86,11 +89,7 @@ async def main(container: Container | None = None) -> None:
                         TimeoutError,
                     ):
                         retry = True
-                if (
-                    await finish(sessions, work, transcript, retry=retry)
-                    and board is not None
-                ):
-                    await board.changed()
+                await finish_voice(sessions, work, transcript, retry=retry)
             except (SQLAlchemyError, RedisError) as error:
                 logger.warning("Support intake worker retry (%s)", type(error).__name__)
                 await asyncio.sleep(1)
