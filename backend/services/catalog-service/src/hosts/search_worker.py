@@ -4,6 +4,7 @@ import logging
 import uuid
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
+from dataclasses import replace
 from datetime import UTC, datetime
 
 from aio_pika.abc import AbstractIncomingMessage
@@ -25,7 +26,7 @@ from core.application.search_snapshot import (
     ProductSearchTombstone,
 )
 from core.application.tenant_scope import parse_catalog_tenant
-from core.container import Container, build_container, resolve, resources
+from core.container import Container, build_worker_container, resolve, resources
 from infrastructure.db.search_owner_state import SqlOwnerSearchStateStore
 from infrastructure.metrics.search_metrics import (
     SEARCH_INDEXING_LAG,
@@ -37,6 +38,7 @@ from infrastructure.search.topology import (
     declare_search_events_queue,
 )
 from infrastructure.settings import settings
+from infrastructure.sqlserver.search import SqlServerOwnerSearchStateStore
 
 logger = logging.getLogger(__name__)
 
@@ -142,10 +144,13 @@ def _parse_product_tombstone(body: bytes) -> ProductSearchTombstone:
         or search_revision < 1
     ):
         raise ValueError("Product tombstone payload has invalid search_revision")
+    tenant_raw = payload.get("tenant_id")
+    tenant_id = None if tenant_raw is None else parse_catalog_tenant([tenant_raw])
     return ProductSearchTombstone(
         product_id=product_id,
         user_id=user_id,
         search_revision=search_revision,
+        tenant_id=tenant_id,
     )
 
 
@@ -162,6 +167,10 @@ async def handle_product_event(
     snapshot = _parse_product_snapshot(message.body)
     async with owner_states.for_indexing(snapshot.user_id) as owner_state:
         owner_is_active = owner_state.is_active if owner_state is not None else False
+        if owner_state is not None:
+            snapshot = replace(
+                snapshot, owner_version=owner_state.last_applied_outbox_id
+            )
         await indexer.index(snapshot, owner_is_active=owner_is_active)
     logger.info(
         "catalog-search-worker: indexed %s for product %s at revision %s "
@@ -260,12 +269,16 @@ def build_search_event_handler(
 async def main(container: Container | None = None) -> None:
     """Runs the dedicated Catalog Product-to-OpenSearch projection worker."""
     configure_tracing("catalog-search-worker")
-    graph = container if container is not None else build_container(settings)
+    graph = container if container is not None else build_worker_container(settings)
     async with resources(
         graph.engine, graph.sessionmaker, graph.open_search, graph.rabbitmq
     ):
         session_factory = await resolve(graph.sessionmaker)
-        owner_states = SqlOwnerSearchStateStore(session_factory)
+        owner_states: OwnerSearchStateStore = (
+            SqlServerOwnerSearchStateStore(session_factory)
+            if bool(graph.config.catalog_sqlserver_database_url())
+            else SqlOwnerSearchStateStore(session_factory)
+        )
         indexer = await resolve(graph.open_search)
         connection = await resolve(graph.rabbitmq)
         tracker = PendingEventTracker()

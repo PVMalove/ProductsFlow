@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from contracts.product_image import ProductImageMutation, ProductImageView
 from core.application.commands.upsert_product_image import UpsertProductImageCommand
 from core.application.queries.get_product_image import GetProductImageQuery
-from core.container import build_container
+from core.container import build_container, resources
 from hosts.http_api.main import create_app
 from infrastructure.settings import settings
 from tests.integration.fake_identity_gateway import FakeIdentityGateway
@@ -109,3 +109,29 @@ async def test_image_request_shares_session_and_app_overrides_are_isolated(
     assert len(writes) == 3
     assert writes == reads
     assert len(closed) == 3 and set(closed) == writes.keys()
+
+
+async def test_http_closes_request_sessions_without_restarting_the_engine(
+    db_engine: AsyncEngine,
+) -> None:
+    lifecycle: list[str] = []
+    graph = build_container(settings)
+
+    async def engine_resource() -> AsyncIterator[AsyncEngine]:
+        lifecycle.append("start")
+        try:
+            yield db_engine
+        finally:
+            lifecycle.append("stop")
+
+    graph.engine.override(providers.Resource(engine_resource))
+    transport = httpx.ASGITransport(app=create_app(graph))
+    async with (
+        resources(graph.engine, graph.sessionmaker),
+        httpx.AsyncClient(transport=transport, base_url="http://catalog") as client,
+    ):
+        for _ in range(2):
+            response = await client.get("/api/v1/products")
+            assert response.status_code == 200
+            assert lifecycle == ["start"]
+    assert lifecycle == ["start", "stop"]

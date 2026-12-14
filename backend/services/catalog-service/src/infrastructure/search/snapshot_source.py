@@ -23,7 +23,11 @@ class PostgresProductSearchSnapshotSource:
         async with self._session_factory() as session:
             row = (
                 await session.execute(
-                    select(ProductModel, SearchOwnerStateRow.is_active)
+                    select(
+                        ProductModel,
+                        SearchOwnerStateRow.is_active,
+                        SearchOwnerStateRow.last_applied_outbox_id,
+                    )
                     .outerjoin(
                         SearchOwnerStateRow,
                         SearchOwnerStateRow.user_id == ProductModel.user_id,
@@ -40,7 +44,11 @@ class PostgresProductSearchSnapshotSource:
         while True:
             async with self._session_factory() as session:
                 statement = (
-                    select(ProductModel, SearchOwnerStateRow.is_active)
+                    select(
+                        ProductModel,
+                        SearchOwnerStateRow.is_active,
+                        SearchOwnerStateRow.last_applied_outbox_id,
+                    )
                     .outerjoin(
                         SearchOwnerStateRow,
                         SearchOwnerStateRow.user_id == ProductModel.user_id,
@@ -58,9 +66,9 @@ class PostgresProductSearchSnapshotSource:
 
     @staticmethod
     def _to_snapshot(
-        row: Row[tuple[ProductModel, bool]],
+        row: Row[tuple[ProductModel, bool, int]],
     ) -> SearchSnapshotWithOwner:
-        product, owner_is_active = row
+        product, owner_is_active, owner_version = row
         return SearchSnapshotWithOwner(
             snapshot=ProductSearchSnapshot(
                 product_id=product.id,
@@ -73,6 +81,7 @@ class PostgresProductSearchSnapshotSource:
                 search_revision=product.search_revision,
                 created_at=product.created_at,
                 tenant_id=product.tenant_id,
+                owner_version=owner_version or 0,
             ),
             owner_is_active=owner_is_active is True,
         )

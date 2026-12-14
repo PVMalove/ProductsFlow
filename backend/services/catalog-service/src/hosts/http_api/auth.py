@@ -8,12 +8,10 @@ from dependency_injector.wiring import Provide, inject
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from kernel_platform.security import ActorRole
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.application.errors import ProductAccessDeniedError
-from core.application.ports import Actor
+from core.application.ports import Actor, OwnerReadModel
 from core.container import Container
-from infrastructure.db.owner_read_model import get_owner_read_model
 from infrastructure.identity_gateway import IdentityGateway
 
 # `auto_error=False`: без заголовка — `None`, а не 401 — ADR 0008 требует
@@ -107,9 +105,9 @@ def build_auth() -> AuthDependencies:
     @inject
     async def require_writable_actor(
         auth: Annotated[AuthContext, Depends(get_required_auth)],
-        session: Annotated[AsyncSession, Depends(Provide[Container.request_session])],
+        owners: Annotated[OwnerReadModel, Depends(Provide[Container.writable_owners])],
     ) -> AuthContext:
-        owner = await get_owner_read_model(session, auth.user_id, for_write=True)
+        owner = await owners.get(auth.user_id)
         if owner is not None and not owner.is_active:
             raise ProductAccessDeniedError
         return auth

@@ -1,0 +1,50 @@
+# Combine with docker-compose.yml and docker-compose.sqlserver.yml.
+# Bring an already migrated SQL Server Catalog database.
+services:
+  catalog-api:
+    build:
+      target: sqlserver_http_api
+    environment:
+      CATALOG_SQLSERVER_DATABASE_URL: ${CATALOG_SQLSERVER_DATABASE_URL:?Set the Catalog SQL Server connection URL}
+    depends_on: !override
+      identity-api:
+        condition: service_started
+      opensearch:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  catalog-worker:
+    build:
+      target: sqlserver_owner_worker
+    environment:
+      CATALOG_SQLSERVER_DATABASE_URL: ${CATALOG_SQLSERVER_DATABASE_URL:?Set the Catalog SQL Server connection URL}
+    depends_on: !override
+      rabbitmq:
+        condition: service_healthy
+
+  catalog-search-worker:
+    build:
+      target: sqlserver_search_worker
+    environment:
+      CATALOG_SQLSERVER_DATABASE_URL: ${CATALOG_SQLSERVER_DATABASE_URL:?Set the Catalog SQL Server connection URL}
+    depends_on: !override
+      rabbitmq:
+        condition: service_healthy
+      opensearch:
+        condition: service_healthy
+
+  catalog-search-reconciler:
+    build:
+      target: sqlserver_search_reconciler
+    environment:
+      CATALOG_SQLSERVER_DATABASE_URL: ${CATALOG_SQLSERVER_DATABASE_URL:?Set the Catalog SQL Server connection URL}
+    depends_on: !override
+      opensearch:
+        condition: service_healthy
+
+  catalog-outbox-worker:
+    profiles: [catalog-postgres-write]
+
+  catalog-bootstrap:
+    profiles: [catalog-postgres-write]

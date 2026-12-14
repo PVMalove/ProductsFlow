@@ -12,6 +12,7 @@ from core.application.tenant_scope import (
 from core.container import Container, resolve
 from hosts.http_api.auth import authenticate_request
 from infrastructure.db.tenancy import is_tenant_member
+from infrastructure.sqlserver.checkout import SqlServerCheckoutRepository
 
 _READ_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
@@ -31,12 +32,18 @@ def build_tenant_dependency(graph: Container) -> Callable[..., AsyncIterator[Non
                 identity = await resolve(graph.identity)
                 actor = await authenticate_request(request, identity)
                 session = await resolve(graph.request_session)
-                if not await is_tenant_member(
-                    session,
-                    tenant,
-                    actor.user_id,
-                    for_write=request.method not in _READ_METHODS,
-                ):
+                if session.bind is not None and session.bind.dialect.name == "mssql":
+                    allowed = await SqlServerCheckoutRepository(session, tenant).allows(
+                        actor.user_id
+                    )
+                else:
+                    allowed = await is_tenant_member(
+                        session,
+                        tenant,
+                        actor.user_id,
+                        for_write=request.method not in _READ_METHODS,
+                    )
+                if not allowed:
                     raise HTTPException(403, "tenant_access_denied")
 
         with bind_catalog_tenant(tenant):

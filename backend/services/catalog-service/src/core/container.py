@@ -41,6 +41,10 @@ from infrastructure.identity_gateway import IdentityGatewayAdapter
 from infrastructure.search.cache import CachedProductSearch
 from infrastructure.search.opensearch import OpenSearchProductSearch
 from infrastructure.settings import Settings
+from infrastructure.sqlserver.audit import SqlServerProductAuditReader
+from infrastructure.sqlserver.engine import build_sqlserver_engine
+from infrastructure.sqlserver.owners import SqlServerOwnerReadModel
+from infrastructure.sqlserver.product_repository import SqlServerProductRepository
 from infrastructure.storage import S3Storage
 
 T = TypeVar("T")
@@ -52,19 +56,19 @@ async def resolve(provider: providers.Provider[T]) -> T:
 
 
 @asynccontextmanager
-async def resources(*group: providers.Resource) -> AsyncIterator[None]:
+async def resources(*group: providers.BaseResource) -> AsyncIterator[None]:
     async with AsyncExitStack() as stack:
         for resource in group:
             active: providers.Provider = resource
             while active.last_overriding is not None:
                 active = active.last_overriding
-            if isinstance(active, providers.Resource):
+            if isinstance(active, providers.BaseResource):
                 stack.push_async_callback(_shutdown, active)
             await resolve(resource)
         yield
 
 
-async def _shutdown(resource: providers.Resource) -> None:
+async def _shutdown(resource: providers.BaseResource) -> None:
     result = resource.shutdown()
     if isawaitable(result):
         await result
@@ -216,6 +220,50 @@ class Container(containers.DeclarativeContainer):
         storage,
         config.minio_bucket_name_product,
     )
+
+
+async def _sqlserver_engine(options: Settings) -> AsyncIterator[AsyncEngine]:
+    engine = build_sqlserver_engine(options)
+    try:
+        yield engine
+    finally:
+        await engine.dispose()
+
+
+def build_worker_container(settings: Settings) -> Container:
+    if settings.catalog_sqlserver_database_url:
+        return _build_sqlserver_container(settings)
+    return build_container(settings)
+
+
+def _build_sqlserver_container(settings: Settings) -> Container:
+    graph = build_container(settings)
+    graph.engine.override(providers.Resource(_sqlserver_engine, settings))
+    return graph
+
+
+def build_sqlserver_http_container(settings: Settings) -> Container:
+    graph = _build_sqlserver_container(settings)
+    graph.products.override(
+        providers.Factory(SqlServerProductRepository, graph.request_session)
+    )
+    graph.uow.override(
+        providers.Factory(
+            SqlCatalogUnitOfWork, graph.request_session, products=graph.products
+        )
+    )
+    graph.owners.override(
+        providers.Factory(SqlServerOwnerReadModel, graph.request_session)
+    )
+    graph.writable_owners.override(
+        providers.Factory(
+            SqlServerOwnerReadModel, graph.request_session, lock_for_write=True
+        )
+    )
+    graph.audit.override(
+        providers.Factory(SqlServerProductAuditReader, graph.request_session)
+    )
+    return graph
 
 
 def build_container(settings: Settings) -> Container:

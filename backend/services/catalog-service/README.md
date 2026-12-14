@@ -136,3 +136,24 @@ docker compose -f docker-compose.yml -f services/catalog-service/docker-compose.
 
 Если gRPC также обслуживает карточки, укажите отдельную PostgreSQL-проекцию
 в `CATALOG_READ_MODEL_DATABASE_URL` или настройте реестр шардов.
+
+### HTTP и воркеры с базой записи SQL Server
+
+Добавьте второй overlay, чтобы HTTP, проекция владельцев, поиск и ночная
+сверка использовали ту же мигрированную базу SQL Server. События оттуда
+публикует `catalog-sqlserver-outbox-worker`.
+
+```bash
+docker compose -f docker-compose.yml \
+  -f services/catalog-service/docker-compose.sqlserver.yml \
+  -f services/catalog-service/docker-compose.sqlserver-write.yml \
+  --profile grpc --profile catalog-sqlserver up -d --build \
+  catalog-api catalog-grpc catalog-worker catalog-sqlserver-outbox-worker \
+  catalog-search-worker catalog-search-reconciler
+```
+
+Перед запуском подготовьте членство в tenant и состояние владельцев
+в базе SQL Server. При переключении остановите прежние процессы записи
+и потребления тех же очередей, перенесите состояние и синхронизируйте
+поисковый индекс. Проекция карточек и агрегаты продаж используют
+отдельные PostgreSQL-хранилища. Схему SQL Server применяет мигратор C#.

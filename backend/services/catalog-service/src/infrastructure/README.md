@@ -24,3 +24,9 @@ S3-адаптер читает прежний объект порциями с �
 Из `backend/` выполните `make check pkg=catalog-service` и `make test pkg=catalog-service`.
 
 [README сервиса](../../README.md)
+
+OpenSearch хранит версии товара и активности владельца раздельно. Скрипт
+товара применяет снимки и минимальные записи удаления по
+`search_revision`, а обработка Identity сравнивает `owner_version`.
+Для старых индексов с анализируемым `user_id` запрос также проверяет
+`user_id.keyword`.
