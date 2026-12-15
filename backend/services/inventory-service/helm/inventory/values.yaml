@@ -1,0 +1,105 @@
+nameOverride: ''
+fullnameOverride: ''
+image:
+  repository: registry.example/productsflow/inventory-python
+  tag: 0.1.0
+  pullPolicy: IfNotPresent
+  pullSecrets: []
+config:
+  environment: production
+  identityBaseUrl: http://identity-api:8000
+secrets:
+  database: inventory-db
+  migrationDatabase: inventory-db-migrator
+  rabbitmq: inventory-rabbitmq
+  mongo: inventory-mongo
+  kafkaCA: ''
+  readDatabase: ''
+api:
+  enabled: true
+  port: 8000
+  replicaCount: 2
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+  resources:
+    requests: &apiRequests
+      cpu: 100m
+      memory: 192Mi
+    limits: &apiLimits
+      cpu: 500m
+      memory: 384Mi
+migrator:
+  enabled: true
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 400m
+      memory: 256Mi
+ingress:
+  enabled: true
+  className: nginx
+  annotations: {}
+  hosts:
+  - host: inventory.productsflow.example
+    paths:
+    - path: /api/v1/inventory
+      pathType: Prefix
+    - path: /api/v2/inventory
+      pathType: Prefix
+  tls:
+  - hosts:
+    - inventory.productsflow.example
+    secretName: inventory-tls
+observability:
+  otlpEndpoint: ''
+  prometheusEnabled: true
+  prometheusRule:
+    enabled: false
+    labels: {}
+pdb:
+  enabled: true
+  maxUnavailable: 1
+networkPolicy:
+  enabled: true
+  egressPorts:
+  - 5432
+  - 5671
+  - 5672
+  - 9092
+  - 9093
+  - 27017
+  - 8000
+  - 443
+  - 4317
+  ingressNamespaces:
+  - ingress-nginx
+  - monitoring
+kafka:
+  enabled: true
+  bootstrapServers: kafka:9093
+  topic: productsflow.inventory.events.v1
+  group: inventory-read-model-projector
+  allowPlaintext: false
+mongo:
+  database: productsflow_inventory_read
+  writeConcern: majority
+  readPreference: primary
+  strictFreshness: false
+  freshnessSeconds: 10
+workers:
+  saga:
+    replicas: 2
+  outbox:
+    replicas: 2
+  kafka-outbox:
+    replicas: 2
+  read-model:
+    replicas: 2
+workerResources:
+  requests: *apiRequests
+  limits: *apiLimits

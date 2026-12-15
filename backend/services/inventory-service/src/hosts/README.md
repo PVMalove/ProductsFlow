@@ -49,3 +49,6 @@ Prometheus-метрики на `INVENTORY_SAGA_METRICS_PORT`.
 
 HTTP-сессия SQLAlchemy закрывается в конце запроса. Пулы PostgreSQL
 и MongoDB и клиент Identity завершают работу вместе с HTTP-хостом.
+
+В Kubernetes API и четыре воркера запускаются отдельными Deployment.
+Мигратор выполняется до запуска хостов. [Helm и Argo CD](../../helm/README.md)

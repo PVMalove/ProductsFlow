@@ -1,0 +1,40 @@
+{{- if .Values.migrator.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "inventory.fullname" . }}-migrator
+  labels:
+    {{- include "inventory.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 2
+  template:
+    metadata:
+      labels:
+        {{- include "inventory.labels" . | nindent 8 }}
+    spec:
+      {{- include "inventory.podSecurity" . | nindent 6 }}
+      restartPolicy: Never
+      containers:
+        - name: migrator
+          {{- include "inventory.container" . | nindent 10 }}
+          command: ["python", "-m", "hosts.migrator"]
+          env:
+            - name: INVENTORY_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.migrationDatabase }}
+                  key: url
+          resources:
+            {{- toYaml .Values.migrator.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+{{- end }}

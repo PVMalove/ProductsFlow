@@ -1,0 +1,67 @@
+{{- if .Values.api.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "inventory.fullname" . }}-api
+  labels:
+    {{- include "inventory.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  {{- if not .Values.api.autoscaling.enabled }}
+  replicas: {{ .Values.api.replicaCount }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "inventory.selector" (dict "root" . "component" "api") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "inventory.labels" . | nindent 8 }}
+        app.kubernetes.io/name: {{ include "inventory.fullname" . }}-api
+      {{- if .Values.observability.prometheusEnabled }}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: {{ .Values.api.port | quote }}
+        prometheus.io/path: /metrics
+      {{- end }}
+    spec:
+      {{- include "inventory.podSecurity" . | nindent 6 }}
+      containers:
+        - name: api
+          {{- include "inventory.container" . | nindent 10 }}
+          command: ["uvicorn"]
+          args: ["hosts.http_api.main:app", "--host", "0.0.0.0", "--port", {{ .Values.api.port | quote }}, "--no-access-log"]
+          ports:
+            - name: http
+              containerPort: {{ .Values.api.port }}
+          env:
+            {{- include "inventory.runtimeEnv" . | nindent 12 }}
+            - name: INVENTORY_IDENTITY_BASE_URL
+              value: {{ .Values.config.identityBaseUrl | quote }}
+            {{- with .Values.secrets.readDatabase }}
+            - name: INVENTORY_READ_DATABASE_URL
+              valueFrom:
+                secretKeyRef: {name: {{ . }}, key: url}
+            {{- end }}
+            {{- if .Values.kafka.enabled }}
+            {{- include "inventory.mongoEnv" . | nindent 12 }}
+            - name: INVENTORY_PROJECTION_STRICT_FRESHNESS
+              value: {{ .Values.mongo.strictFreshness | quote }}
+            - name: INVENTORY_PROJECTION_FRESHNESS_SECONDS
+              value: {{ .Values.mongo.freshnessSeconds | quote }}
+            {{- end }}
+          livenessProbe:
+            httpGet: {path: /health/live, port: http}
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: {path: /health/ready, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 6
+          resources:
+            {{- toYaml .Values.api.resources | nindent 12 }}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: tmp, emptyDir: {}}
+{{- end }}

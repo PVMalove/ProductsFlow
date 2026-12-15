@@ -1,0 +1,101 @@
+{{- $hosts := dict "saga" "saga_worker" "outbox" "outbox_worker" "kafka-outbox" "kafka_outbox_worker" "read-model" "read_model_worker" }}
+{{- range $role, $module := $hosts }}
+{{- $kafka := or (eq $role "kafka-outbox") (eq $role "read-model") }}
+{{- if or (not $kafka) $.Values.kafka.enabled }}
+{{- $selector := dict "root" $ "component" $role }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "inventory.fullname" $ }}-{{ $role }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  replicas: {{ (index $.Values.workers $role).replicas }}
+  selector:
+    matchLabels:
+      {{- include "inventory.selector" $selector | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "inventory.labels" $ | nindent 8 }}
+        app.kubernetes.io/name: {{ include "inventory.fullname" $ }}-{{ $role }}
+      {{- if and (eq $role "saga") $.Values.observability.prometheusEnabled }}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9101"
+        prometheus.io/path: /metrics
+      {{- end }}
+    spec:
+      {{- include "inventory.podSecurity" $ | nindent 6 }}
+      containers:
+        - name: {{ $role }}
+          {{- include "inventory.container" $ | nindent 10 }}
+          command: ["python", "-m", "hosts.{{ $module }}"]
+          {{- if eq $role "saga" }}
+          ports:
+            - {name: metrics, containerPort: 9101}
+          {{- end }}
+          env:
+            {{- if ne $role "read-model" }}
+            {{- include "inventory.runtimeEnv" $ | nindent 12 }}
+            {{- else }}
+            {{- include "inventory.mongoEnv" $ | nindent 12 }}
+            - name: APP_ENV
+              value: {{ $.Values.config.environment | quote }}
+            - name: INVENTORY_KAFKA_READ_GROUP
+              value: {{ $.Values.kafka.group | quote }}
+            {{- with $.Values.observability.otlpEndpoint }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ . | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if $kafka }}
+            - name: INVENTORY_KAFKA_BOOTSTRAP_SERVERS
+              value: {{ $.Values.kafka.bootstrapServers | quote }}
+            - name: INVENTORY_KAFKA_EVENTS_TOPIC
+              value: {{ $.Values.kafka.topic | quote }}
+            - name: INVENTORY_KAFKA_ALLOW_PLAINTEXT
+              value: {{ $.Values.kafka.allowPlaintext | quote }}
+            {{- if $.Values.secrets.kafkaCA }}
+            - name: INVENTORY_KAFKA_CA_FILE
+              value: /run/kafka/ca.pem
+            {{- end }}
+            {{- else }}
+            - name: INVENTORY_AMQP_URL
+              valueFrom:
+                secretKeyRef: {name: {{ $.Values.secrets.rabbitmq }}, key: url}
+            {{- end }}
+            {{- if eq $role "outbox" }}
+            - name: SAGA_MASSTRANSIT_PUBLISH
+              value: "true"
+            {{- end }}
+          resources:
+            {{- toYaml $.Values.workerResources | nindent 12 }}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            {{- if and $kafka $.Values.secrets.kafkaCA }}
+            - {name: kafka-ca, mountPath: /run/kafka, readOnly: true}
+            {{- end }}
+      volumes:
+        - {name: tmp, emptyDir: {}}
+        {{- if and $kafka $.Values.secrets.kafkaCA }}
+        - name: kafka-ca
+          secret:
+            secretName: {{ $.Values.secrets.kafkaCA }}
+            defaultMode: 0440
+        {{- end }}
+{{- if $.Values.pdb.enabled }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "inventory.fullname" $ }}-{{ $role }}
+spec:
+  maxUnavailable: {{ $.Values.pdb.maxUnavailable }}
+  selector:
+    matchLabels:
+      {{- include "inventory.selector" $selector | nindent 6 }}
+{{- end }}
+{{- end }}
+{{- end }}
