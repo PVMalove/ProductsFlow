@@ -30,7 +30,7 @@ from core.container import (
 )
 from hosts.http_api.auth import build_auth
 from hosts.http_api.composition import wire_http
-from hosts.http_api.endpoints import product_images, products, products_v2
+from hosts.http_api.endpoints import health, product_images, products, products_v2
 from hosts.http_api.tenancy import build_tenant_dependency
 from infrastructure.settings import settings
 
@@ -62,6 +62,11 @@ def create_app(container: Container | None = None) -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         async with resources(
             graph.engine,
+            *(
+                (graph.read_model_engine,)
+                if graph.config.catalog_read_model_database_url()
+                else ()
+            ),
             graph.sessionmaker,
             graph.identity_http,
             graph.identity,
@@ -108,6 +113,7 @@ def create_app(container: Container | None = None) -> FastAPI:
     app.include_router(images, dependencies=tenant_dependencies)
     app.include_router(v2, dependencies=tenant_dependencies, include_in_schema=False)
     app.include_router(schema)
+    app.include_router(health.build_router(graph))
     return app
 
 

@@ -90,6 +90,7 @@ hosts:
       MINIO_BUCKET_NAME_PRODUCT: products
     secrets:
       CATALOG_SQLSERVER_DATABASE_URL: catalog-db/url
+      CATALOG_READ_MODEL_DATABASE_URL: catalog-cards/url
       CATALOG_OPENSEARCH_URL: catalog-search/url
       CATALOG_REDIS_URL: catalog-redis/url
       MINIO_ROOT_USER: catalog-storage/access
