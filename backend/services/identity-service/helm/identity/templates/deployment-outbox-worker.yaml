@@ -1,0 +1,52 @@
+{{- if .Values.outboxWorker.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "identity.fullname" . }}-outbox-worker
+  labels:
+    {{- include "identity.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  replicas: {{ .Values.outboxWorker.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "identity.selector" (dict "root" . "component" "outbox-worker") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "identity.labels" . | nindent 8 }}
+        app.kubernetes.io/name: {{ include "identity.fullname" . }}-outbox-worker
+    spec:
+      {{- include "identity.podSecurity" . | nindent 6 }}
+      containers:
+        - name: outbox-worker
+          {{- include "identity.container" . | nindent 10 }}
+          command: ["python", "-m", "hosts.outbox_worker"]
+          env:
+            {{- include "identity.runtimeEnv" . | nindent 12 }}
+            - name: IDENTITY_AMQP_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.rabbitmq }}
+                  key: url
+            {{- if .Values.secrets.barrier }}
+            - name: IDENTITY_OWNER_BARRIER_KEY_FILE
+              value: /run/identity/barrier/key
+            {{- end }}
+          resources:
+            {{- toYaml .Values.outboxWorker.resources | nindent 12 }}
+          volumeMounts:
+            {{- if .Values.secrets.barrier }}
+            - {name: barrier, mountPath: /run/identity/barrier, readOnly: true}
+            {{- end }}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        {{- with .Values.secrets.barrier }}
+        - name: barrier
+          secret:
+            secretName: {{ . }}
+            defaultMode: 0440
+        {{- end }}
+        - {name: tmp, emptyDir: {}}
+{{- end }}

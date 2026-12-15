@@ -1,0 +1,44 @@
+{{- if .Values.keycloakWorker.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "identity.fullname" . }}-keycloak-worker
+  labels:
+    {{- include "identity.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  replicas: {{ .Values.keycloakWorker.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "identity.selector" (dict "root" . "component" "keycloak-worker") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "identity.labels" . | nindent 8 }}
+        app.kubernetes.io/name: {{ include "identity.fullname" . }}-keycloak-worker
+    spec:
+      {{- include "identity.podSecurity" . | nindent 6 }}
+      containers:
+        - name: keycloak-worker
+          {{- include "identity.container" . | nindent 10 }}
+          command: ["python", "-m", "hosts.keycloak_worker"]
+          env:
+            {{- include "identity.runtimeEnv" . | nindent 12 }}
+            {{- include "identity.keycloakIssuer" . | nindent 12 }}
+            - name: IDENTITY_KEYCLOAK_ADMIN_CLIENT
+              value: {{ .Values.config.keycloakAdminClient | quote }}
+            - name: IDENTITY_KEYCLOAK_ADMIN_SECRET_FILE
+              value: /run/identity/keycloak/client-secret
+          resources:
+            {{- toYaml .Values.keycloakWorker.resources | nindent 12 }}
+          volumeMounts:
+            - {name: keycloak, mountPath: /run/identity/keycloak, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: keycloak
+          secret:
+            secretName: {{ .Values.secrets.keycloak }}
+            defaultMode: 0440
+        - {name: tmp, emptyDir: {}}
+{{- end }}

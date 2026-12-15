@@ -1,0 +1,6 @@
+apiVersion: v2
+name: identity
+description: ProductsFlow Identity Python API, profile gRPC, migrator and workers
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

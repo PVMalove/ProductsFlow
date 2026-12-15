@@ -1,0 +1,15 @@
+{{- if .Values.profile.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Values.profile.serviceName }}
+  labels:
+    {{- include "identity.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "identity.selector" (dict "root" . "component" "profile") | nindent 4 }}
+  ports:
+    - name: grpc
+      port: {{ .Values.profile.port }}
+      targetPort: grpc
+{{- end }}
