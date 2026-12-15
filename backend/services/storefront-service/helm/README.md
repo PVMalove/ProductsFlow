@@ -44,3 +44,7 @@ helm template storefront-prod storefront -f storefront/values-prod.yaml
 Примеры в `argocd/` указывают на Python-репозиторий и отдельные пространства
 имён. Перед подключением примеров задайте параметры образа и окружения.
 Dev использует автоматическую синхронизацию, prod синхронизируется вручную.
+
+Для доступа к Identity Profile поды Storefront получают метку
+`app.kubernetes.io/part-of: productsflow`. Размещайте оба сервиса в одном
+namespace, как в примерах Argo CD.
