@@ -1,0 +1,30 @@
+pdb:
+  enabled: false
+ingress:
+  hosts:
+  - host: support.dev.productsflow.example
+    paths:
+    - path: /api/v1/tickets
+      pathType: Prefix
+    - path: /api/v2/tickets
+      pathType: Prefix
+    - path: /api/v1/support
+      pathType: Prefix
+    - path: /api/v2/support
+      pathType: Prefix
+  tls:
+  - hosts:
+    - support.dev.productsflow.example
+    secretName: support-tls
+environment: development
+hosts:
+  api:
+    replicas: 1
+    env:
+      SUPPORT_PUBLIC_ORIGIN: https://support.dev.productsflow.example
+  ticket:
+    replicas: 1
+  telegram:
+    replicas: 1
+  voice:
+    replicas: 1

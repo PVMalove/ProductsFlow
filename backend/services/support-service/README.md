@@ -107,3 +107,7 @@ TicketWorker использует короткие аренды PostgreSQL, а �
 издателей задаёт `SUPPORT_OUTBOX_WORKERS`. Очистку уже доставленных
 сообщений включают через `SUPPORT_OUTBOX_RETENTION__ENABLED`, срок
 задаёт `SUPPORT_OUTBOX_RETENTION__RETENTION_DAYS`.
+
+## Kubernetes
+
+[Helm и Argo CD](helm/README.md) описывают миграции и отдельные Deployment для хостов api, ticket, telegram, voice.
