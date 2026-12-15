@@ -1,0 +1,31 @@
+pdb:
+  enabled: false
+ingress:
+  hosts:
+  - host: catalog.dev.productsflow.example
+    paths:
+    - path: /api/v1/products
+      pathType: Prefix
+    - path: /api/v2/products
+      pathType: Prefix
+  tls:
+  - hosts:
+    - catalog.dev.productsflow.example
+    secretName: catalog-tls
+environment: development
+hosts:
+  api:
+    replicas: 1
+  grpc:
+    replicas: 1
+    env:
+      CATALOG_CHECKOUT_KEYCLOAK_ISSUER: https://sso.dev.productsflow.example/realms/productsflow
+      CATALOG_CHECKOUT_KEYCLOAK_JWKS_URL: https://sso.dev.productsflow.example/realms/productsflow/protocol/openid-connect/certs
+  owner:
+    replicas: 1
+  outbox:
+    replicas: 1
+  search:
+    replicas: 1
+  cards:
+    replicas: 1
