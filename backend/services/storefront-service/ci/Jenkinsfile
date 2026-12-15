@@ -1,0 +1,5 @@
+node {
+    checkout scm
+    def pipeline = load 'backend/ci/service.groovy'
+    pipeline.runService('storefront')
+}
