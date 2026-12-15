@@ -1,0 +1,15 @@
+api:
+  replicaCount: 1
+  hpa:
+    enabled: false
+  pdb:
+    enabled: false
+
+config:
+  environment: development
+  keycloakIssuer: https://sso.dev.productsflow.example/realms/productsflow
+  keycloakJwksUrl: https://sso.dev.productsflow.example/realms/productsflow/protocol/openid-connect/certs
+  publicOrigin: https://shop.dev.productsflow.example
+
+ingress:
+  host: shop.dev.productsflow.example

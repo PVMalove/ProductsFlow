@@ -1,0 +1,48 @@
+name: Helm
+
+on:
+  pull_request:
+    paths:
+      - 'backend/services/*/helm/**'
+      - '.github/workflows/helm.yml'
+  push:
+    branches: [master]
+    paths:
+      - 'backend/services/*/helm/**'
+      - '.github/workflows/helm.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Lint and render service charts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Helm
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          archive=helm-v3.22.2-linux-amd64.tar.gz
+          curl --fail --silent --show-error --location --output "$archive" "https://get.helm.sh/$archive"
+          echo "ceb5ab7ba9f8e973a79c23fe68b5932dbf4f943cb2de0679aaf54e68794a9ffd  $archive" | sha256sum --check
+          tar -xzf "$archive" linux-amd64/helm
+          echo "$RUNNER_TEMP/linux-amd64" >> "$GITHUB_PATH"
+      - name: Check dev and prod manifests
+        shell: bash
+        run: |
+          for chart in backend/services/*/helm/*/Chart.yaml; do
+            directory=${chart%/Chart.yaml}
+            for environment in dev prod; do
+              values="$directory/values-$environment.yaml"
+              helm lint "$directory" --strict --values "$values"
+              helm template "productsflow-$environment" "$directory" --values "$values" > /dev/null
+            done
+          done
+      - name: Check optional Storefront manifests
+        run: |
+          helm template storefront backend/services/storefront-service/helm/storefront \
+            --set observability.prometheusRule.enabled=true \
+            --set observability.otlpEndpoint=http://otel-collector:4317 \
+            --set secrets.grpcCA=storefront-grpc-ca > /dev/null
