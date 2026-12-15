@@ -1,0 +1,15 @@
+{{- if .Values.api.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "support.fullname" . }}-api
+  labels:
+    {{- include "support.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "support.selector" (dict "root" . "component" "api") | nindent 4 }}
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+{{- end }}

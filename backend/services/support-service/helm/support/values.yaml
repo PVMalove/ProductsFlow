@@ -1,0 +1,135 @@
+nameOverride: ''
+fullnameOverride: ''
+image:
+  repository: registry.example/productsflow/support-python
+  tag: 0.1.0
+  pullPolicy: IfNotPresent
+  pullSecrets: []
+api:
+  enabled: true
+  port: 8000
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+  resources:
+    requests:
+      cpu: 100m
+      memory: 192Mi
+    limits:
+      cpu: 500m
+      memory: 384Mi
+migrator:
+  enabled: true
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 400m
+      memory: 256Mi
+ingress:
+  enabled: true
+  className: nginx
+  annotations: {}
+  hosts:
+  - host: support.productsflow.example
+    paths:
+    - path: /api/v1/tickets
+      pathType: Prefix
+    - path: /api/v2/tickets
+      pathType: Prefix
+    - path: /api/v1/support
+      pathType: Prefix
+    - path: /api/v2/support
+      pathType: Prefix
+  tls:
+  - hosts:
+    - support.productsflow.example
+    secretName: support-tls
+observability:
+  otlpEndpoint: ''
+  prometheusEnabled: true
+  prometheusRule:
+    enabled: false
+    labels: {}
+pdb:
+  enabled: true
+  maxUnavailable: 1
+networkPolicy:
+  enabled: true
+  egressPorts:
+  - 443
+  - 5432
+  - 5671
+  - 5672
+  - 8000
+  - 8081
+  - 4317
+  - 6379
+  - 9000
+  ingressNamespaces:
+  - ingress-nginx
+  - monitoring
+workerResources:
+  requests:
+    cpu: 100m
+    memory: 192Mi
+  limits:
+    cpu: 500m
+    memory: 384Mi
+environment: production
+hosts:
+  api:
+    module: http_api
+    replicas: 2
+    env:
+      SUPPORT_AUDIO_S3_ENDPOINT: https://storage.productsflow.example
+      SUPPORT_AUDIO_S3_BUCKET: support-voice
+      SUPPORT_PUBLIC_ORIGIN: https://support.productsflow.example
+      SUPPORT_INTAKES_ENABLED: true
+    secrets:
+      SUPPORT_DATABASE_URL: support-db/url
+      SUPPORT_REDIS_URL: support-redis/url
+    files:
+      SUPPORT_JWT_PUBLIC_KEY_PATH: support-jwt/public.pem
+      SUPPORT_AUDIO_S3_ACCESS_FILE: support-audio/access
+      SUPPORT_AUDIO_S3_SECRET_FILE: support-audio/secret
+      SUPPORT_TELEGRAM_WEBHOOK_SECRET_FILE: support-webhook/secret
+  ticket:
+    module: ticket_worker
+    replicas: 2
+    env:
+      SUPPORT_OUTBOX_ENABLED: true
+    secrets:
+      SUPPORT_DATABASE_URL: support-db/url
+      SUPPORT_REDIS_URL: support-redis/url
+      SUPPORT_AMQP_URL: support-rabbitmq/url
+    files:
+      SUPPORT_JWT_PUBLIC_KEY_PATH: support-jwt/public.pem
+  telegram:
+    module: telegram_worker
+    replicas: 2
+    env: {}
+    secrets:
+      SUPPORT_DATABASE_URL: support-db/url
+      SUPPORT_REDIS_URL: support-redis/url
+    files:
+      SUPPORT_TELEGRAM_BOT_TOKEN_FILE: support-telegram/bot-token
+  voice:
+    module: intake_worker
+    replicas: 2
+    env:
+      SUPPORT_AUDIO_S3_ENDPOINT: https://storage.productsflow.example
+      SUPPORT_AUDIO_S3_BUCKET: support-voice
+      SUPPORT_WHISPER_URL: http://support-whisper:8000
+    secrets:
+      SUPPORT_DATABASE_URL: support-db/url
+      SUPPORT_REDIS_URL: support-redis/url
+    files:
+      SUPPORT_TELEGRAM_BOT_TOKEN_FILE: support-telegram/bot-token
+      SUPPORT_AUDIO_S3_ACCESS_FILE: support-audio/access
+      SUPPORT_AUDIO_S3_SECRET_FILE: support-audio/secret
+secrets:
+  migrationDatabase: support-db-migrator
