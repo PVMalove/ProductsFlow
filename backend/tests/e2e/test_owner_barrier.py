@@ -42,9 +42,15 @@ async def test_catalog_commits_the_owner_barrier_through_rabbitmq(
             assert status.json()["status"] == "pending", status.text
             await asyncio.sleep(0.6)
 
-    rejected = await gateway_client.post(
-        "/api/v2/products", headers=owner, json=product
-    )
+    # Gateway shares a 2 requests/s write quota across the whole E2E suite.
+    # Retry only an explicit refusal before the request reaches Catalog.
+    for attempt in range(4):
+        rejected = await gateway_client.post(
+            "/api/v2/products", headers=owner, json=product
+        )
+        if rejected.status_code != 429 or attempt == 3:
+            break
+        await asyncio.sleep(0.6)
     assert rejected.status_code == 403, rejected.text
     hidden = await gateway_client.get(created.headers["location"])
     assert hidden.status_code == 404, hidden.text
