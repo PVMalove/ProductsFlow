@@ -18,3 +18,8 @@
 Из `backend/` выполните `make check pkg=catalog-service` и `make test pkg=catalog-service`.
 
 [README сервиса](../../README.md)
+
+### ProductView.price
+
+Агрегат передаёт цену в `Decimal`. Адаптеры поиска также могут вернуть
+`float`. Для расчёта стоимости в копейках используйте `rubles_to_kopecks`.

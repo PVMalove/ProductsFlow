@@ -81,8 +81,8 @@ def _to_image_domain(row: ProductImageModel) -> ProductImage:
 def _catalog_cursor(
     row: ProductModel, *, sort: ProductListSortOption
 ) -> CatalogListCursor:
-    sort_value: datetime | float = (
-        row.created_at if sort is ProductListSortOption.NEWEST else float(row.price)
+    sort_value: datetime | Decimal = (
+        row.created_at if sort is ProductListSortOption.NEWEST else row.price
     )
     return CatalogListCursor(
         sort=sort,
@@ -107,7 +107,7 @@ class ProductRepository:
         *,
         name: str,
         description: str,
-        price: float,
+        price: Decimal | float,
         category: str,
         user_id: uuid.UUID,
     ) -> Result[Product]:
@@ -132,7 +132,7 @@ class ProductRepository:
                 tenant_id=get_catalog_tenant(),
                 name=product.name,
                 description=product.description,
-                price=float(product.price),
+                price=product.price,
                 category=product.category,
                 user_id=product.user_id,
                 is_active=product.is_active,
@@ -169,7 +169,7 @@ class ProductRepository:
         *,
         name: str | None = None,
         description: str | None = None,
-        price: float | None = None,
+        price: Decimal | float | None = None,
         category: str | None = None,
     ) -> Result[Product] | None:
         loaded = await self._load_for_update(product_id)
@@ -189,7 +189,7 @@ class ProductRepository:
 
         row.name = product.name
         row.description = product.description
-        row.price = float(product.price)
+        row.price = product.price
         row.category = product.category
         row.search_revision = product.search_revision
         return Result[Product].ok(product)
@@ -309,8 +309,8 @@ class ProductRepository:
         after: CatalogListCursor | None = None,
         before: CatalogListCursor | None = None,
         category: str | None = None,
-        min_price: float | None = None,
-        max_price: float | None = None,
+        min_price: Decimal | float | None = None,
+        max_price: Decimal | float | None = None,
         sort: ProductListSortOption = ProductListSortOption.NEWEST,
     ) -> ProductPage:
         # Списки не персонализированы и не имеют admin-обхода (ADR 0008)

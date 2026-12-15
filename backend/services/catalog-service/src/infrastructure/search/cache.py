@@ -16,8 +16,10 @@ import logging
 import uuid
 from collections.abc import Awaitable
 from dataclasses import asdict
+from decimal import Decimal
 from typing import Protocol
 
+import simplejson
 from kernel_platform.pagination import Page, PageInfo
 
 from contracts.product import ProductView
@@ -81,11 +83,11 @@ def _encode_page(page: Page[ProductView]) -> str:
         {**asdict(item), "id": str(item.id), "user_id": str(item.user_id)}
         for item in page.items
     ]
-    return json.dumps({"items": items, "page_info": asdict(page.page_info)})
+    return simplejson.dumps({"items": items, "page_info": asdict(page.page_info)})
 
 
 def _decode_page(raw: str) -> Page[ProductView]:
-    payload = json.loads(raw)
+    payload = json.loads(raw, parse_float=Decimal)
     items = [
         ProductView(
             id=uuid.UUID(item["id"]),

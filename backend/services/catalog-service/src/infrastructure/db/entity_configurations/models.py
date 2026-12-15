@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from decimal import Decimal
 
 from persistence_postgres.outbox.models import Base
 from sqlalchemy import (
@@ -8,6 +9,7 @@ from sqlalchemy import (
     Identity,
     Index,
     Integer,
+    Numeric,
     String,
     Text,
     func,
@@ -46,7 +48,7 @@ class ProductModel(TenantScopedRow, Base):
     )
     name: Mapped[str] = mapped_column(String(100))
     category: Mapped[str] = mapped_column(String(100))
-    price: Mapped[float]
+    price: Mapped[Decimal] = mapped_column(Numeric())
     description: Mapped[str] = mapped_column(Text, default="", server_default="")
     user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
     is_active: Mapped[bool] = mapped_column(default=True, server_default="true")

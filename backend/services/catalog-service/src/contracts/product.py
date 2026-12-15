@@ -3,6 +3,7 @@
 
 import uuid
 from dataclasses import dataclass
+from decimal import Decimal
 
 
 @dataclass(frozen=True)
@@ -10,7 +11,7 @@ class ProductView:
     id: uuid.UUID
     name: str
     description: str
-    price: float
+    price: Decimal | float
     category: str
     user_id: uuid.UUID
     is_active: bool

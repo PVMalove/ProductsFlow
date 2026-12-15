@@ -2,6 +2,7 @@
 """Query и handler для списка товаров."""
 
 from dataclasses import dataclass
+from decimal import Decimal
 
 from kernel_domain.result import Result
 from kernel_platform.pagination import Page
@@ -21,8 +22,8 @@ class ListProductsQuery:
     after: CatalogListCursor | None = None
     before: CatalogListCursor | None = None
     category: str | None = None
-    min_price: float | None = None
-    max_price: float | None = None
+    min_price: Decimal | float | None = None
+    max_price: Decimal | float | None = None
     sort: ProductListSortOption = ProductListSortOption.NEWEST
 
 

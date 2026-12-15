@@ -1,6 +1,7 @@
 import uuid
 from collections.abc import Sequence
 from datetime import datetime
+from decimal import Decimal
 
 from sqlalchemy import ColumnElement, and_, func, literal, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -65,7 +66,7 @@ class PublicCardRepository:
 
     async def list(self, query: CardQuery) -> CardPage:
         stmt = _public_cards()
-        ordering: ColumnElement[datetime] | ColumnElement[int] | ColumnElement[float]
+        ordering: ColumnElement[datetime] | ColumnElement[int] | ColumnElement[Decimal]
         if query.sort is CardSort.POPULAR:
             stmt = stmt.outerjoin(
                 ProductSalesRow,

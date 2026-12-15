@@ -76,7 +76,7 @@ class PostgresProductSearchSnapshotSource:
                 name=product.name,
                 description=product.description,
                 category=product.category,
-                price=product.price,
+                price=float(product.price),
                 is_active=product.is_active,
                 search_revision=product.search_revision,
                 created_at=product.created_at,

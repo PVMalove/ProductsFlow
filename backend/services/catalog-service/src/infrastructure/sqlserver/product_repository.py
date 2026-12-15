@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
+from decimal import Decimal
 from uuid import UUID
 
 from kernel_domain.result import Result
@@ -67,7 +68,7 @@ class SqlServerProductRepository:
         *,
         name: str,
         description: str,
-        price: float,
+        price: Decimal | float,
         category: str,
         user_id: UUID,
     ) -> Result[Product]:
@@ -123,7 +124,7 @@ class SqlServerProductRepository:
         *,
         name: str | None = None,
         description: str | None = None,
-        price: float | None = None,
+        price: Decimal | float | None = None,
         category: str | None = None,
     ) -> Result[Product] | None:
         return await self._change(
@@ -273,8 +274,8 @@ class SqlServerProductRepository:
         after: CatalogListCursor | None = None,
         before: CatalogListCursor | None = None,
         category: str | None = None,
-        min_price: float | None = None,
-        max_price: float | None = None,
+        min_price: Decimal | float | None = None,
+        max_price: Decimal | float | None = None,
         sort: ProductListSortOption = ProductListSortOption.NEWEST,
     ) -> ProductPage:
         statement = (

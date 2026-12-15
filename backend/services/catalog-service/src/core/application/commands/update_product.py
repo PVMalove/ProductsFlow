@@ -4,6 +4,7 @@
 import logging
 import uuid
 from dataclasses import dataclass
+from decimal import Decimal
 
 from kernel_domain.result import Result
 
@@ -28,7 +29,7 @@ class UpdateProductCommand:
     actor: Actor
     name: str | None = None
     description: str | None = None
-    price: float | None = None
+    price: Decimal | float | None = None
     category: str | None = None
 
 

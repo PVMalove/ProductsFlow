@@ -37,6 +37,7 @@ from core.application.queries import (
 )
 from core.container import Container
 from hosts.http_api.auth import AuthContext, AuthDependencies, to_actor
+from hosts.http_api.product_json import ProductResponse, ProductRoute
 from hosts.http_api.schemas import (
     ProductActivateRequest,
     ProductAuditRequest,
@@ -52,7 +53,12 @@ from hosts.http_api.schemas import (
 
 
 def build_router(auth: AuthDependencies) -> APIRouter:
-    router = APIRouter(prefix="/api/v1/products", tags=["products"])
+    router = APIRouter(
+        prefix="/api/v1/products",
+        tags=["products"],
+        route_class=ProductRoute,
+        default_response_class=ProductResponse,
+    )
 
     @router.post(
         "",

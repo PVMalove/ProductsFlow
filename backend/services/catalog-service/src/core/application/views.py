@@ -9,7 +9,7 @@ def product_view(product: Product) -> ProductView:
         id=product.id.value,
         name=product.name,
         description=product.description,
-        price=float(product.price),
+        price=product.price,
         category=product.category,
         user_id=product.user_id,
         is_active=product.is_active,
