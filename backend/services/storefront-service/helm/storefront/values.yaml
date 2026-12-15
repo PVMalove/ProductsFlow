@@ -1,0 +1,61 @@
+nameOverride: ""
+fullnameOverride: ""
+image:
+  repository: registry.example/productsflow/storefront-python
+  tag: "0.1.0"
+  pullPolicy: IfNotPresent
+  pullSecrets: []
+
+api:
+  replicaCount: 3
+  port: 8000
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      cpu: 1000m
+      memory: 512Mi
+  hpa:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 15
+    targetCPUUtilizationPercentage: 65
+  pdb:
+    enabled: true
+    minAvailable: 2
+  spreadAcrossZones: true
+
+ingress:
+  enabled: true
+  className: nginx
+  host: shop.productsflow.example
+  tls:
+    enabled: true
+    secretName: storefront-tls
+
+config:
+  environment: production
+  catalogGrpcTarget: catalog-grpc:8081
+  profileGrpcTarget: identity-profile:8081
+  orderGrpcTarget: order-customer:8081
+  keycloakIssuer: https://sso.productsflow.example/realms/productsflow
+  keycloakJwksUrl: https://sso.productsflow.example/realms/productsflow/protocol/openid-connect/certs
+  publicOrigin: https://shop.productsflow.example
+
+secrets:
+  catalogToken: storefront-catalog-token
+  keycloak: storefront-keycloak
+  web: storefront-web
+  redis: storefront-redis
+  grpcCA: ""
+
+networkPolicy:
+  enabled: true
+  upstreamPorts: [8081, 8080, 8443, 443, 6379, 4317]
+
+observability:
+  otlpEndpoint: ""
+  prometheusRule:
+    enabled: false
+    labels: {}

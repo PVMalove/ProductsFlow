@@ -1,6 +1,7 @@
 import uuid
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from decimal import Decimal
 
 from kernel_domain.result import Result
 from kernel_platform.event_sourcing import EventStreamId
@@ -131,7 +132,7 @@ class ProductRepository:
                 tenant_id=get_catalog_tenant(),
                 name=product.name,
                 description=product.description,
-                price=product.price,
+                price=float(product.price),
                 category=product.category,
                 user_id=product.user_id,
                 is_active=product.is_active,
@@ -188,7 +189,7 @@ class ProductRepository:
 
         row.name = product.name
         row.description = product.description
-        row.price = product.price
+        row.price = float(product.price)
         row.category = product.category
         row.search_revision = product.search_revision
         return Result[Product].ok(product)
@@ -452,7 +453,7 @@ class ProductRepository:
             name=row.name,
             description=row.description,
             category=row.category,
-            price=row.price,
+            price=Decimal(str(row.price)),
             is_active=row.is_active,
             search_revision=row.search_revision,
             created_at=row.created_at,

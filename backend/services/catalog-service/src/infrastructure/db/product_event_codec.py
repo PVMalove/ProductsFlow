@@ -1,9 +1,10 @@
 """Catalog SQL Server event JSON, shared by both persistence adapters."""
 
-import json
 from datetime import UTC, datetime
+from decimal import Decimal
 from uuid import UUID
 
+import simplejson
 from kernel_domain.domain_event import DomainEvent
 from kernel_platform.event_sourcing import EventStream, PendingEvent
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
@@ -40,7 +41,7 @@ class _Snapshot(BaseModel):
     id: UUID
     name: str
     description: str
-    price: float = Field(ge=0, allow_inf_nan=False)
+    price: Decimal = Field(ge=0, allow_inf_nan=False)
     category: str
     user_id: UUID
     is_active: bool = Field(strict=True)
@@ -65,7 +66,7 @@ def encode_product_event(
 ) -> PendingEvent:
     if not isinstance(event, (ProductSnapshotEvent, ProductDeleted)):
         raise ValueError("Unsupported Product event")
-    state: dict[str, JsonValue] | None = None
+    state: dict[str, JsonValue | Decimal] | None = None
     if isinstance(event, ProductSnapshotEvent):
         state = {
             "id": str(event.product_id.value),
@@ -83,7 +84,7 @@ def encode_product_event(
     return PendingEvent(
         event.id,
         event.event_type,
-        json.dumps(
+        simplejson.dumps(
             {
                 "schemaVersion": 1,
                 "userId": str(event.user_id),
@@ -110,7 +111,7 @@ def restore_product(stream: EventStream) -> Product:
 
 
 def _decode_product_event(product_id: ProductId, event: PendingEvent) -> ProductEvent:
-    data = _EventData.model_validate_json(event.data)
+    data = _EventData.model_validate(simplejson.loads(event.data, use_decimal=True))
     if data.schema_version != 1:
         raise ValueError("Unsupported Product event schema")
     state = data.state

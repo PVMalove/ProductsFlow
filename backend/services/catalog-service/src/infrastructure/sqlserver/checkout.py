@@ -79,7 +79,7 @@ class SqlServerCheckoutRepository:
                     ProductId.create(row["id"]),
                     name=row["name"],
                     description=row["description"],
-                    price=float(row["price"]),
+                    price=row["price"],
                     category=row["category"],
                     user_id=row["user_id"],
                     is_active=bool(row["is_active"]),

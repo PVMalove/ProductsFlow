@@ -47,3 +47,8 @@ iOS выполняет `GET /cart`, операции со строками ко�
 переопределить переменными `STOREFRONT_*_TIMEOUT_SECONDS` из Compose.
 Keycloak использует отдельную настройку
 `STOREFRONT_KEYCLOAK_TIMEOUT_SECONDS`.
+
+## Kubernetes
+
+[Helm и Argo CD](helm/README.md) описывают развёртывание Python BFF, настройки
+dev и prod, секреты и экспорт метрик.
