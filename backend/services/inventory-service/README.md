@@ -115,3 +115,7 @@ APP_ENV=dev docker compose -f docker-compose.yml \
 Воркер саги публикует длительность и исходы команд, число позиций reserve
 и результаты TTL-очистки. Настройка порта и состав метрик описаны в
 [README воркера](src/hosts/saga_worker/README.md).
+
+## Kubernetes
+
+[Helm и Argo CD](helm/README.md) описывают миграции, API, сагу, оба outbox и проекцию MongoDB.
