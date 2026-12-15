@@ -1,0 +1,148 @@
+{{- range $role, $host := .Values.hosts }}
+{{- $api := eq $role "api" }}
+{{- if or (not $api) $.Values.api.enabled }}
+{{- $selector := dict "root" $ "component" $role }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "order.fullname" $ }}-{{ $role }}
+  annotations:
+    argocd.argoproj.io/sync-wave: {{ ternary "1" "2" $api | quote }}
+spec:
+  {{- if not (and $api $.Values.api.autoscaling.enabled) }}
+  replicas: {{ $host.replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "order.selector" $selector | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "order.labels" $ | nindent 8 }}
+        app.kubernetes.io/name: {{ include "order.fullname" $ }}-{{ $role }}
+      {{- if and $api $.Values.observability.prometheusEnabled }}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: {{ $.Values.api.port | quote }}
+        prometheus.io/path: /metrics
+      {{- end }}
+    spec:
+      {{- include "order.podSecurity" $ | nindent 6 }}
+      containers:
+        - name: {{ $role }}
+          {{- include "order.container" $ | nindent 10 }}
+          {{- if $api }}
+          command: ["uvicorn"]
+          args: ["hosts.http_api.main:app", "--host", "0.0.0.0", "--port", {{ $.Values.api.port | quote }}, "--no-access-log"]
+          ports:
+            - {name: http, containerPort: {{ $.Values.api.port }}}
+          livenessProbe:
+            httpGet: {path: /health/live, port: http}
+          readinessProbe:
+            httpGet: {path: /health/ready, port: http}
+            timeoutSeconds: 6
+          {{- else }}
+          command: ["python", "-m", "hosts.{{ $host.module }}"]
+          {{- if $host.grpc }}
+          ports:
+            - {name: grpc, containerPort: 8081}
+          readinessProbe:
+            tcpSocket: {port: grpc}
+          {{- end }}
+          {{- end }}
+          env:
+            - name: APP_ENV
+              value: {{ $.Values.environment | quote }}
+            {{- with $.Values.observability.otlpEndpoint }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ . | quote }}
+            {{- end }}
+            {{- range $key, $value := $host.env }}
+            - name: {{ $key }}
+              value: {{ $value | quote }}
+            {{- end }}
+            {{- range $key, $value := $host.secrets }}
+            {{- $ref := splitList "/" $value }}
+            - name: {{ $key }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ index $ref 0 }}
+                  key: {{ index $ref 1 }}
+            {{- end }}
+            {{- range $key, $_ := $host.files }}
+            - name: {{ $key }}
+              value: /run/credentials/{{ $key }}
+            {{- end }}
+          resources:
+            {{- if $api }}
+            {{- toYaml $.Values.api.resources | nindent 12 }}
+            {{- else }}
+            {{- toYaml $.Values.workerResources | nindent 12 }}
+            {{- end }}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            {{- if $host.files }}
+            - {name: credentials, mountPath: /run/credentials, readOnly: true}
+            {{- end }}
+      volumes:
+        - {name: tmp, emptyDir: {}}
+        {{- if $host.files }}
+        - name: credentials
+          projected:
+            defaultMode: 0440
+            sources:
+              {{- range $key, $value := $host.files }}
+              {{- $ref := splitList "/" $value }}
+              - secret:
+                  name: {{ index $ref 0 }}
+                  items:
+                    - key: {{ index $ref 1 }}
+                      path: {{ $key }}
+              {{- end }}
+        {{- end }}
+{{- if $.Values.pdb.enabled }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "order.fullname" $ }}-{{ $role }}
+spec:
+  maxUnavailable: {{ $.Values.pdb.maxUnavailable }}
+  selector:
+    matchLabels:
+      {{- include "order.selector" $selector | nindent 6 }}
+{{- end }}
+{{- if $host.grpc }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $host.grpc }}
+spec:
+  selector:
+    {{- include "order.selector" $selector | nindent 4 }}
+  ports:
+    - {name: grpc, port: 8081, targetPort: grpc}
+{{- if $.Values.networkPolicy.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "order.fullname" $ }}-grpc
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "order.selector" $selector | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/part-of: productsflow
+      ports:
+        - {protocol: TCP, port: 8081}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
