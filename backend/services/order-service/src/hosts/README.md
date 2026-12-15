@@ -35,3 +35,7 @@ Kafka outbox открывает собственный пул PostgreSQL и Kafk
 или общий `OTEL_EXPORTER_OTLP_ENDPOINT`. Издатель регистрирует исход и
 длительность отправки `order.completed.v1`, воркер саги регистрирует
 обработанные ответы и подтверждённые записи DLQ.
+
+## Kubernetes
+
+[Helm и Argo CD](../../helm/README.md) описывают миграции и отдельные Deployment для хостов api, customer, saga, outbox, kafka-outbox.

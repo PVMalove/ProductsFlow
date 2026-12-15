@@ -1,0 +1,37 @@
+pdb:
+  enabled: false
+ingress:
+  hosts:
+  - host: order.dev.productsflow.example
+    paths:
+    - path: /api/v1/orders
+      pathType: Prefix
+    - path: /api/v1/cart
+      pathType: Prefix
+    - path: /api/v1/checkout
+      pathType: Prefix
+    - path: /api/v2/orders
+      pathType: Prefix
+    - path: /api/v2/cart
+      pathType: Prefix
+    - path: /api/v2/checkout
+      pathType: Prefix
+  tls:
+  - hosts:
+    - order.dev.productsflow.example
+    secretName: order-tls
+environment: development
+hosts:
+  api:
+    replicas: 1
+  customer:
+    replicas: 1
+    env:
+      ORDER_CUSTOMER_KEYCLOAK_ISSUER: https://sso.dev.productsflow.example/realms/productsflow
+      ORDER_CUSTOMER_KEYCLOAK_JWKS_URL: https://sso.dev.productsflow.example/realms/productsflow/protocol/openid-connect/certs
+  saga:
+    replicas: 1
+  outbox:
+    replicas: 1
+  kafka-outbox:
+    replicas: 1

@@ -1,0 +1,144 @@
+nameOverride: ''
+fullnameOverride: ''
+image:
+  repository: registry.example/productsflow/order-python
+  tag: 0.1.0
+  pullPolicy: IfNotPresent
+  pullSecrets: []
+api:
+  enabled: true
+  port: 8000
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+  resources:
+    requests:
+      cpu: 100m
+      memory: 192Mi
+    limits:
+      cpu: 500m
+      memory: 384Mi
+migrator:
+  enabled: true
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 400m
+      memory: 256Mi
+ingress:
+  enabled: true
+  className: nginx
+  annotations: {}
+  hosts:
+  - host: order.productsflow.example
+    paths:
+    - path: /api/v1/orders
+      pathType: Prefix
+    - path: /api/v1/cart
+      pathType: Prefix
+    - path: /api/v1/checkout
+      pathType: Prefix
+    - path: /api/v2/orders
+      pathType: Prefix
+    - path: /api/v2/cart
+      pathType: Prefix
+    - path: /api/v2/checkout
+      pathType: Prefix
+  tls:
+  - hosts:
+    - order.productsflow.example
+    secretName: order-tls
+observability:
+  otlpEndpoint: ''
+  prometheusEnabled: true
+  prometheusRule:
+    enabled: false
+    labels: {}
+pdb:
+  enabled: true
+  maxUnavailable: 1
+networkPolicy:
+  enabled: true
+  egressPorts:
+  - 443
+  - 5432
+  - 5671
+  - 5672
+  - 8000
+  - 8081
+  - 4317
+  - 9093
+  ingressNamespaces:
+  - ingress-nginx
+  - monitoring
+workerResources:
+  requests:
+    cpu: 100m
+    memory: 192Mi
+  limits:
+    cpu: 500m
+    memory: 384Mi
+environment: production
+hosts:
+  api:
+    module: http_api
+    replicas: 2
+    env:
+      ORDER_CATALOG_GRPC_TARGET: catalog-grpc:8081
+      ORDER_IDENTITY_BASE_URL: http://identity-api:8000
+      ORDER_CATALOG_BASE_URL: http://catalog-api:8000
+    secrets:
+      ORDER_DATABASE_URL: order-db/url
+    files:
+      ORDER_CATALOG_GRPC_ROOT_CERT_PATH: order-catalog/ca.pem
+  customer:
+    module: grpc_customer
+    replicas: 2
+    env:
+      ORDER_CATALOG_GRPC_TARGET: catalog-grpc:8081
+      ORDER_CUSTOMER_KEYCLOAK_ISSUER: https://sso.productsflow.example/realms/productsflow
+      ORDER_CUSTOMER_KEYCLOAK_JWKS_URL: https://sso.productsflow.example/realms/productsflow/protocol/openid-connect/certs
+    secrets:
+      ORDER_DATABASE_URL: order-db/url
+    files:
+      ORDER_CATALOG_GRPC_ROOT_CERT_PATH: order-catalog/ca.pem
+      ORDER_CUSTOMER_TLS_CERT_FILE: order-customer-tls/tls.crt
+      ORDER_CUSTOMER_TLS_KEY_FILE: order-customer-tls/tls.key
+      ORDER_CATALOG_EXCHANGE_SECRET_FILE: order-exchange/client-secret
+    grpc: order-customer
+  saga:
+    module: saga_worker
+    replicas: 2
+    env:
+      ORDER_KAFKA_BOOTSTRAP_SERVERS: kafka:9093
+      ORDER_KAFKA_SAGA_REPLIES_ENABLED: true
+    secrets:
+      ORDER_DATABASE_URL: order-db/url
+      ORDER_AMQP_URL: order-rabbitmq/url
+      ORDER_PAYMENT_METHOD_TOKEN: order-payment/token
+    files:
+      ORDER_KAFKA_CA_FILE: order-kafka/ca.pem
+  outbox:
+    module: outbox_worker
+    replicas: 2
+    env:
+      SAGA_MASSTRANSIT_PUBLISH: true
+    secrets:
+      ORDER_DATABASE_URL: order-db/url
+      ORDER_AMQP_URL: order-rabbitmq/url
+    files: {}
+  kafka-outbox:
+    module: kafka_outbox_worker
+    replicas: 2
+    env:
+      ORDER_KAFKA_BOOTSTRAP_SERVERS: kafka:9093
+    secrets:
+      ORDER_DATABASE_URL: order-db/url
+    files:
+      ORDER_KAFKA_CA_FILE: order-kafka/ca.pem
+secrets:
+  migrationDatabase: order-db-migrator

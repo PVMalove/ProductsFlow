@@ -90,3 +90,7 @@ Compose-файлом. Команды основной саги доставля�
 `GET /health/live` и `GET /health/ready` доступны без авторизации.
 Готовность подтверждает доступность PostgreSQL Order.
 Формат проверок описан в [README HTTP API](src/hosts/http_api/README.md).
+
+## Kubernetes
+
+[Helm и Argo CD](helm/README.md) описывают миграции и отдельные Deployment для хостов api, customer, saga, outbox, kafka-outbox.
