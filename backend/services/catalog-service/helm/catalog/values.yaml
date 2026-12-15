@@ -1,0 +1,158 @@
+nameOverride: ''
+fullnameOverride: ''
+image:
+  repository: registry.example/productsflow/catalog-python
+  tag: 0.1.0
+  pullPolicy: IfNotPresent
+  pullSecrets: []
+api:
+  enabled: true
+  port: 8000
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+  resources:
+    requests:
+      cpu: 100m
+      memory: 192Mi
+    limits:
+      cpu: 500m
+      memory: 384Mi
+migrator:
+  enabled: true
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 400m
+      memory: 256Mi
+ingress:
+  enabled: true
+  className: nginx
+  annotations: {}
+  hosts:
+  - host: catalog.productsflow.example
+    paths:
+    - path: /api/v1/products
+      pathType: Prefix
+    - path: /api/v2/products
+      pathType: Prefix
+  tls:
+  - hosts:
+    - catalog.productsflow.example
+    secretName: catalog-tls
+observability:
+  otlpEndpoint: ''
+  prometheusEnabled: true
+  prometheusRule:
+    enabled: false
+    labels: {}
+pdb:
+  enabled: true
+  maxUnavailable: 1
+networkPolicy:
+  enabled: true
+  egressPorts:
+  - 443
+  - 5432
+  - 5671
+  - 5672
+  - 8000
+  - 8081
+  - 4317
+  - 1433
+  - 6379
+  - 9000
+  - 9200
+  - 15672
+  ingressNamespaces:
+  - ingress-nginx
+  - monitoring
+workerResources:
+  requests:
+    cpu: 100m
+    memory: 192Mi
+  limits:
+    cpu: 500m
+    memory: 384Mi
+environment: production
+hosts:
+  api:
+    module: http_api
+    replicas: 2
+    env:
+      CATALOG_IDENTITY_BASE_URL: http://identity-api:8000
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_PUBLIC_ENDPOINT: https://storage.productsflow.example
+      MINIO_BUCKET_NAME_PRODUCT: products
+    secrets:
+      CATALOG_SQLSERVER_DATABASE_URL: catalog-db/url
+      CATALOG_OPENSEARCH_URL: catalog-search/url
+      CATALOG_REDIS_URL: catalog-redis/url
+      MINIO_ROOT_USER: catalog-storage/access
+      MINIO_ROOT_PASSWORD: catalog-storage/secret
+    files: {}
+  grpc:
+    module: grpc_api
+    replicas: 2
+    env:
+      CATALOG_IDENTITY_BASE_URL: http://identity-api:8000
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_PUBLIC_ENDPOINT: https://storage.productsflow.example
+      MINIO_BUCKET_NAME_PRODUCT: products
+      CATALOG_CHECKOUT_KEYCLOAK_ISSUER: https://sso.productsflow.example/realms/productsflow
+      CATALOG_CHECKOUT_KEYCLOAK_JWKS_URL: https://sso.productsflow.example/realms/productsflow/protocol/openid-connect/certs
+    secrets:
+      CATALOG_SQLSERVER_DATABASE_URL: catalog-db/url
+      CATALOG_OPENSEARCH_URL: catalog-search/url
+      CATALOG_REDIS_URL: catalog-redis/url
+      MINIO_ROOT_USER: catalog-storage/access
+      MINIO_ROOT_PASSWORD: catalog-storage/secret
+      CATALOG_READ_MODEL_DATABASE_URL: catalog-cards/url
+    files:
+      CATALOG_GRPC_READ_TOKEN_FILE: storefront-catalog-token/token
+      CATALOG_GRPC_TLS_CERT_PATH: catalog-grpc-tls/tls.crt
+      CATALOG_GRPC_TLS_KEY_PATH: catalog-grpc-tls/tls.key
+    grpc: catalog-grpc
+  owner:
+    module: owner_worker
+    replicas: 2
+    env: {}
+    secrets:
+      CATALOG_SQLSERVER_DATABASE_URL: catalog-db/url
+      CATALOG_AMQP_URL: catalog-rabbitmq/url
+    files:
+      CATALOG_OWNER_BARRIER_KEY_FILE: identity-owner-barrier/key
+  outbox:
+    module: sqlserver_outbox_worker
+    replicas: 2
+    env: {}
+    secrets:
+      CATALOG_SQLSERVER_DATABASE_URL: catalog-db/url
+      CATALOG_AMQP_URL: catalog-rabbitmq/url
+    files: {}
+  search:
+    module: search_worker
+    replicas: 2
+    env:
+      CATALOG_RABBITMQ_MANAGEMENT_URL: http://rabbitmq:15672
+    secrets:
+      CATALOG_SQLSERVER_DATABASE_URL: catalog-db/url
+      CATALOG_AMQP_URL: catalog-rabbitmq/url
+      CATALOG_OPENSEARCH_URL: catalog-search/url
+      CATALOG_RABBITMQ_MANAGEMENT_USER: catalog-management/username
+      CATALOG_RABBITMQ_MANAGEMENT_PASSWORD: catalog-management/password
+    files: {}
+  cards:
+    module: card_projector_worker
+    replicas: 2
+    env: {}
+    secrets:
+      CATALOG_READ_MODEL_DATABASE_URL: catalog-cards/url
+      CATALOG_AMQP_URL: catalog-rabbitmq/url
+    files: {}
+secrets:
+  migrationDatabase: catalog-db-migrator

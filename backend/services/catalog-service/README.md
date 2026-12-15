@@ -167,3 +167,7 @@ docker compose -f docker-compose.yml \
 и потребления тех же очередей, перенесите состояние и синхронизируйте
 поисковый индекс. Проекция карточек и агрегаты продаж используют
 отдельные PostgreSQL-хранилища. Образ мигратора SQL Server входит в Compose.
+
+## Kubernetes
+
+[Helm и Argo CD](helm/README.md) описывают миграции и отдельные Deployment для хостов api, grpc, owner, outbox, search, cards.

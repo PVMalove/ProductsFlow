@@ -78,3 +78,7 @@ Checkout Quote проверяет членство по UUID пользоват�
 
 `sqlserver_migrator.py` применяет схему записи Catalog в отдельном процессе
 и завершает работу. Приложение и воркеры используют подготовленную БД.
+
+## Kubernetes
+
+[Helm и Argo CD](../../helm/README.md) описывают миграции и отдельные Deployment для хостов api, grpc, owner, outbox, search, cards.
