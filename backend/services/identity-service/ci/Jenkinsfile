@@ -1,8 +1,5 @@
-pipeline {
-    agent any
-    stages {
-        stage('Checks') {
-            steps { echo 'Use the repository backend quality gate.' }
-        }
-    }
+node {
+    checkout scm
+    def pipeline = load 'backend/ci/service.groovy'
+    pipeline.runService('identity')
 }
