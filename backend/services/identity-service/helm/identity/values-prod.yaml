@@ -1,0 +1,9 @@
+api:
+  autoscaling:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+  resources:
+    requests: {cpu: 150m, memory: 256Mi}
+    limits: {cpu: 800m, memory: 512Mi}

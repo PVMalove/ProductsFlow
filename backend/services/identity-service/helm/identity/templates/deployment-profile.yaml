@@ -1,0 +1,66 @@
+{{- if .Values.profile.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "identity.fullname" . }}-profile
+  labels:
+    {{- include "identity.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  replicas: {{ .Values.profile.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "identity.selector" (dict "root" . "component" "profile") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "identity.labels" . | nindent 8 }}
+        app.kubernetes.io/name: {{ include "identity.fullname" . }}-profile
+    spec:
+      {{- include "identity.podSecurity" . | nindent 6 }}
+      containers:
+        - name: profile
+          {{- include "identity.container" . | nindent 10 }}
+          command: ["python", "-m", "hosts.grpc_profile"]
+          ports:
+            - name: grpc
+              containerPort: {{ .Values.profile.port }}
+          env:
+            {{- include "identity.runtimeEnv" . | nindent 12 }}
+            {{- include "identity.keycloakIssuer" . | nindent 12 }}
+            - name: IDENTITY_PROFILE_KEYCLOAK_JWKS_URL
+              value: {{ .Values.config.keycloakJwksUrl | quote }}
+            - name: IDENTITY_PROFILE_KEYCLOAK_CLIENTS
+              value: {{ .Values.profile.authorizedClients | quote }}
+            - name: IDENTITY_PROFILE_GRPC_BIND
+              value: {{ printf "[::]:%v" .Values.profile.port | quote }}
+            {{- if .Values.secrets.profileTLS }}
+            - name: IDENTITY_PROFILE_TLS_CERT_FILE
+              value: /run/identity-profile/tls.crt
+            - name: IDENTITY_PROFILE_TLS_KEY_FILE
+              value: /run/identity-profile/tls.key
+            {{- end }}
+          startupProbe:
+            tcpSocket: {port: grpc}
+            periodSeconds: 3
+            failureThreshold: 20
+          readinessProbe:
+            tcpSocket: {port: grpc}
+            periodSeconds: 5
+          resources:
+            {{- toYaml .Values.profile.resources | nindent 12 }}
+          volumeMounts:
+            {{- if .Values.secrets.profileTLS }}
+            - {name: tls, mountPath: /run/identity-profile, readOnly: true}
+            {{- end }}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        {{- with .Values.secrets.profileTLS }}
+        - name: tls
+          secret:
+            secretName: {{ . }}
+            defaultMode: 0440
+        {{- end }}
+        - {name: tmp, emptyDir: {}}
+{{- end }}

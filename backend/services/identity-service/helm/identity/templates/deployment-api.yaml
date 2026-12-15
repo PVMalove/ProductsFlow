@@ -1,0 +1,78 @@
+{{- if .Values.api.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "identity.fullname" . }}-api
+  labels:
+    {{- include "identity.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  {{- if not .Values.api.autoscaling.enabled }}
+  replicas: {{ .Values.api.replicaCount }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "identity.selector" (dict "root" . "component" "api") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "identity.labels" . | nindent 8 }}
+        app.kubernetes.io/name: {{ include "identity.fullname" . }}-api
+      {{- if .Values.observability.prometheusEnabled }}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: {{ .Values.api.port | quote }}
+        prometheus.io/path: /metrics
+      {{- end }}
+    spec:
+      {{- include "identity.podSecurity" . | nindent 6 }}
+      containers:
+        - name: api
+          {{- include "identity.container" . | nindent 10 }}
+          command: ["uvicorn"]
+          args: ["hosts.http_api.main:app", "--host", "0.0.0.0", "--port", {{ .Values.api.port | quote }}, "--no-access-log"]
+          ports:
+            - name: http
+              containerPort: {{ .Values.api.port }}
+          env:
+            {{- include "identity.runtimeEnv" . | nindent 12 }}
+            - name: IDENTITY_JWT_PRIVATE_KEY_PATH
+              value: /run/identity/jwt.pem
+            {{- include "identity.keycloakIssuer" . | nindent 12 }}
+            {{- if .Values.keycloakWorker.enabled }}
+            - name: IDENTITY_KEYCLOAK_ADMIN_CLIENT
+              value: {{ .Values.config.keycloakAdminClient | quote }}
+            {{- end }}
+            {{- with .Values.secrets.barrier }}
+            - name: IDENTITY_OWNER_BARRIER_KEY_FILE
+              value: /run/identity/barrier/key
+            {{- end }}
+          livenessProbe:
+            httpGet: {path: /health/live, port: http}
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: {path: /health/ready, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 6
+          resources:
+            {{- toYaml .Values.api.resources | nindent 12 }}
+          volumeMounts:
+            - {name: jwt, mountPath: /run/identity, readOnly: true}
+            {{- if .Values.secrets.barrier }}
+            - {name: barrier, mountPath: /run/identity/barrier, readOnly: true}
+            {{- end }}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: jwt
+          secret:
+            secretName: {{ .Values.secrets.jwt }}
+            defaultMode: 0440
+        {{- with .Values.secrets.barrier }}
+        - name: barrier
+          secret:
+            secretName: {{ . }}
+            defaultMode: 0440
+        {{- end }}
+        - {name: tmp, emptyDir: {}}
+{{- end }}

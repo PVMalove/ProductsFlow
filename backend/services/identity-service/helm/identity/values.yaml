@@ -1,0 +1,97 @@
+nameOverride: ""
+fullnameOverride: ""
+
+image:
+  repository: registry.example/productsflow/identity-python
+  tag: "0.1.0"
+  pullPolicy: IfNotPresent
+  pullSecrets: []
+
+config:
+  environment: production
+  keycloakIssuer: https://sso.productsflow.example/realms/productsflow
+  keycloakJwksUrl: https://sso.productsflow.example/realms/productsflow/protocol/openid-connect/certs
+  keycloakAdminClient: identity-revocation
+
+secrets:
+  database: identity-db
+  migrationDatabase: identity-db-migrator
+  jwt: identity-jwt
+  rabbitmq: identity-rabbitmq
+  barrier: identity-owner-barrier
+  keycloak: identity-keycloak
+  profileTLS: identity-profile-tls
+
+api:
+  enabled: true
+  port: 8000
+  replicaCount: 2
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+  resources:
+    requests: {cpu: 100m, memory: 192Mi}
+    limits: {cpu: 500m, memory: 384Mi}
+
+profile:
+  enabled: true
+  replicaCount: 2
+  serviceName: identity-profile
+  port: 8081
+  authorizedClients: productsflow-bff
+  resources:
+    requests: {cpu: 100m, memory: 192Mi}
+    limits: {cpu: 500m, memory: 384Mi}
+
+migrator:
+  enabled: true
+  resources:
+    requests: {cpu: 100m, memory: 128Mi}
+    limits: {cpu: 400m, memory: 256Mi}
+
+outboxWorker:
+  enabled: true
+  replicaCount: 2
+  resources:
+    requests: {cpu: 100m, memory: 192Mi}
+    limits: {cpu: 400m, memory: 384Mi}
+
+keycloakWorker:
+  enabled: true
+  replicaCount: 2
+  resources:
+    requests: {cpu: 100m, memory: 192Mi}
+    limits: {cpu: 400m, memory: 384Mi}
+
+ingress:
+  enabled: true
+  className: nginx
+  annotations: {}
+  hosts:
+    - host: identity.productsflow.example
+      paths:
+        - {path: /api/v1/users, pathType: Prefix}
+        - {path: /api/v1/auth, pathType: Prefix}
+        - {path: /api/v2, pathType: Prefix}
+        - {path: /.well-known/jwks.json, pathType: Exact}
+  tls:
+    - hosts: [identity.productsflow.example]
+      secretName: identity-tls
+
+observability:
+  otlpEndpoint: ""
+  prometheusEnabled: true
+  prometheusRule:
+    enabled: false
+    labels: {}
+
+pdb:
+  enabled: true
+  maxUnavailable: 1
+
+networkPolicy:
+  enabled: true
+  egressPorts: [5432, 5671, 5672, 443, 8080, 8443, 4317]
+  ingressNamespaces: [ingress-nginx, monitoring]
