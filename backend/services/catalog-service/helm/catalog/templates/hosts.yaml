@@ -38,9 +38,9 @@ spec:
           ports:
             - {name: http, containerPort: {{ $.Values.api.port }}}
           livenessProbe:
-            tcpSocket: {port: http}
+            httpGet: {port: http, path: /health/live}
           readinessProbe:
-            tcpSocket: {port: http}
+            httpGet: {port: http, path: /health/ready}
             timeoutSeconds: 6
           {{- else }}
           command: ["python", "-m", "hosts.{{ $host.module }}"]

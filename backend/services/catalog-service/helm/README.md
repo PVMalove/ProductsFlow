@@ -24,3 +24,11 @@
 `helm lint catalog --strict -f catalog/values-prod.yaml` и
 `helm template catalog catalog -f catalog/values-dev.yaml`.
 Примеры Argo CD синхронизируют dev автоматически, prod вручную.
+
+### Проверки Kubernetes
+
+`GET /health/live` проверяет HTTP-процесс без обращения к БД.
+`GET /health/ready` выполняет `SELECT 1` в активной БД API (PostgreSQL или
+SQL Server) и параллельно в PostgreSQL модели чтения, если задан
+`CATALOG_READ_MODEL_DATABASE_URL`. Поле `checks` содержит результат по каждой БД. Ошибка подключения или превышение пяти секунд даёт HTTP 503.
+Обе проверки доступны без токена и tenant-заголовка.

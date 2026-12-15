@@ -20,6 +20,8 @@ def wire_http(
         async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
             if scope["type"] == "http" and scope["path"] not in {
                 "/metrics",
+                "/health/live",
+                "/health/ready",
                 "/docs",
                 "/redoc",
                 "/openapi.json",

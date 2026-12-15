@@ -35,3 +35,18 @@ def test_app_starts_without_invoking_minio_client(
     graph.outbox_listener.override(providers.Resource(_fail_if_constructed))
     with TestClient(create_app(graph)):
         pass
+
+
+def test_health_during_database_outage() -> None:
+    graph = build_container(settings)
+
+    def unavailable() -> None:
+        raise ConnectionError("offline")
+
+    graph.engine.override(providers.Callable(unavailable))
+    client = TestClient(create_app(graph))
+    try:
+        assert client.get("/health/live").json() == {"status": "ok"}
+        assert client.get("/health/ready").status_code == 503
+    finally:
+        client.close()

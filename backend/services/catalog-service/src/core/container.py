@@ -136,6 +136,9 @@ class Container(containers.DeclarativeContainer):
         config.db_max_overflow,
         config.db_pool_recycle,
     )
+    read_model_engine = providers.Resource(
+        _engine, config.catalog_read_model_database_url, 1, 0, config.db_pool_recycle
+    )
     sessionmaker = providers.Resource(
         async_sessionmaker, engine, expire_on_commit=False
     )
