@@ -95,11 +95,68 @@ async def test_card_projection_and_tenant_cache(
         )
         assert following.json()["data"][0]["id"] == str(second)
         assert not following.json()["meta"]["has_more"]
+        for sort in ("newest", "popular", "price_desc"):
+            first_page = await client.get(ROOT, params={**params, "sort": sort})
+            first_body = first_page.json()
+            last_page = await client.get(
+                ROOT,
+                params={
+                    **params,
+                    "sort": sort,
+                    "after": first_body["meta"]["next_cursor"],
+                },
+            )
+            assert {first_body["data"][0]["id"], last_page.json()["data"][0]["id"]} == {
+                str(product),
+                str(second),
+            }
+            assert last_page.json()["meta"]["next_cursor"] is None
         detail = await client.get(f"{ROOT}/{product}")
         assert detail.status_code == 200
+        assert detail.headers["content-type"] == "application/json"
+        assert json.loads(detail.content, parse_float=Decimal) == {
+            "data": card,
+            "meta": {},
+        }
+        assert set(card) == {
+            "id",
+            "name",
+            "description",
+            "price",
+            "category",
+            "owner_id",
+            "owner_role",
+            "is_active",
+            "available_stock",
+            "is_in_stock",
+            "total_sold_count",
+            "is_bestseller",
+            "last_sold_at_utc",
+            "created_at_utc",
+            "image_url",
+        }
+        assert card["last_sold_at_utc"] is None
+        assert datetime.fromisoformat(card["created_at_utc"]).tzinfo == UTC
         cached = await client.get(
             f"{ROOT}/{product}", headers={"If-None-Match": detail.headers["etag"]}
         )
         assert cached.status_code == 304 and cached.content == b""
         assert (await client.get(f"{ROOT}/{hidden}")).status_code == 404
         assert (await client.get(ROOT, params={"after": "bad"})).status_code == 422
+        # Reuse the same statement shape with different tenants and price bounds.
+        other_page = await client.get(
+            ROOT, params=params, headers={"X-Catalog-Tenant": str(other)}
+        )
+        assert [item["id"] for item in other_page.json()["data"]] == [str(hidden)]
+        for cents, expected in (("57", product), ("58", second)):
+            price = "9012345678901234." + cents
+            filtered = await client.get(
+                ROOT,
+                params={
+                    **params,
+                    "category": "Tools",
+                    "min_price": price,
+                    "max_price": price,
+                },
+            )
+            assert [item["id"] for item in filtered.json()["data"]] == [str(expected)]

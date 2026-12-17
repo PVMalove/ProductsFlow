@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from decimal import Decimal
 from uuid import UUID
 
+import msgspec
 from fastapi import APIRouter, Depends, Query, Request, Response
 from kernel_platform.http.envelope import ApiResponse
 from kernel_platform.http.errors import ApiError
@@ -14,20 +15,28 @@ from core.application.public_cards import CardQuery, CardSort, decode_cursor
 from core.application.tenant_scope import get_catalog_tenant
 from core.container import Container, resolve
 from hosts.http_api.auth import AuthDependencies
-from hosts.http_api.product_json import ProductResponse
 from infrastructure.read_model.reader import RoutedCardReader
 from infrastructure.read_model.routing import (
     CatalogFallbackCapacityExceeded,
     CatalogShardUnassigned,
 )
 
+_encoder = msgspec.json.Encoder(decimal_format="number")
 
-def _cached(request: Request, payload: ApiResponse, ttl: int) -> Response:
-    response = ProductResponse(payload.model_dump(mode="json"))
+
+def _cached(
+    request: Request,
+    data: CatalogProductCardView | list[CatalogProductCardView],
+    ttl: int,
+    meta: dict[str, object] | None = None,
+) -> Response:
+    # Encode the public DTOs directly. Decimal must stay a JSON number.
+    body = _encoder.encode({"data": data, "meta": meta or {}})
+    response = Response(body, media_type="application/json")
     cached = apply_public_cache(
         request.headers,
         response,
-        etag=compute_weak_etag(bytes(response.body)),
+        etag=compute_weak_etag(body),
         max_age_seconds=ttl,
         stale_while_revalidate_seconds=2 * ttl,
         vary_by_authorization=True,
@@ -106,11 +115,12 @@ def build_router(graph: Container, auth: AuthDependencies) -> APIRouter:
         )
         async with reader() as source:
             rows, token = await source.page(query)
-        payload = ApiResponse(
-            data=rows,
+        return _cached(
+            request,
+            rows,
+            15,
             meta={"next_cursor": token, "has_more": token is not None},
         )
-        return _cached(request, payload, 15)
 
     @router.get("/{product_id}", response_model=ApiResponse[CatalogProductCardView])
     async def get_card(request: Request, product_id: UUID) -> Response:
@@ -120,6 +130,6 @@ def build_router(graph: Container, auth: AuthDependencies) -> APIRouter:
             raise ApiError(
                 status_code=404, code="product_not_found", message="Товар не найден"
             )
-        return _cached(request, ApiResponse(data=row), 30)
+        return _cached(request, row, 30)
 
     return router
