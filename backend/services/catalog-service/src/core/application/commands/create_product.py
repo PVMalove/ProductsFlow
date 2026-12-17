@@ -3,6 +3,7 @@
 
 import logging
 from dataclasses import dataclass
+from decimal import Decimal
 
 from kernel_domain.result import Result
 
@@ -27,7 +28,7 @@ class CreateProductCommand:
     actor: Actor
     name: str
     description: str
-    price: float
+    price: Decimal | float
     category: str
 
 

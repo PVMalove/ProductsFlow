@@ -1,4 +1,6 @@
+import json
 import uuid
+from decimal import Decimal
 from typing import cast
 
 import httpx
@@ -905,3 +907,54 @@ async def test_inactive_owner_cannot_write_with_a_previously_issued_token(
     )
     assert cold.status_code == 403, cold.text
     assert cold.headers["content-type"] == "application/problem+json"
+
+
+@pytest.mark.parametrize("version", ["v1", "v2"])
+async def test_create_preserves_decimal_json_price(
+    catalog_client: httpx.AsyncClient,
+    identity_gateway: FakeIdentityGateway,
+    version: str,
+) -> None:
+    token, _ = _register_owner(identity_gateway)
+    response = await catalog_client.post(
+        f"/api/{version}/products",
+        content='{"name":"Exact","category":"Test","price":9012345678901234.57}',
+        headers={**_auth(token), "Content-Type": "application/json"},
+    )
+    assert response.status_code == 201, response.text
+    payload = json.loads(response.content, parse_float=Decimal)
+    product = payload["data"] if version == "v1" else payload
+    assert product["price"] == Decimal("9012345678901234.57")
+    fetched = await catalog_client.get(
+        f"/api/{version}/products/{product['id']}", headers=_auth(token)
+    )
+    assert fetched.status_code == 200, fetched.text
+    body = json.loads(fetched.content, parse_float=Decimal)
+    stored = body["data"] if version == "v1" else body
+    assert stored["price"] == product["price"]
+    page = await catalog_client.get(
+        f"/api/{version}/products",
+        params={"min_price": "9012345678901234.57", "max_price": "9012345678901234.57"},
+        headers=_auth(token),
+    )
+    assert page.status_code == 200, page.text
+    listing = json.loads(page.content, parse_float=Decimal)
+    items = listing["data"] if version == "v1" else listing["items"]
+    assert [(item["id"], item["price"]) for item in items] == [
+        (product["id"], product["price"])
+    ]
+
+
+async def test_patch_preserves_decimal_json_price(
+    catalog_client: httpx.AsyncClient, identity_gateway: FakeIdentityGateway
+) -> None:
+    token, _ = _register_owner(identity_gateway)
+    product = await _create_product(catalog_client, token)
+    response = await catalog_client.patch(
+        f"/api/v1/products/{product['id']}",
+        content='{"price":9012345678901234.57}',
+        headers={**_auth(token), "Content-Type": "application/json"},
+    )
+    assert response.status_code == 200, response.text
+    payload = json.loads(response.content, parse_float=Decimal)
+    assert payload["data"]["price"] == Decimal("9012345678901234.57")

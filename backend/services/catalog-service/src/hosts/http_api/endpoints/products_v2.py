@@ -20,6 +20,7 @@ from core.application.queries import (
 )
 from core.container import Container
 from hosts.http_api.auth import AuthContext, AuthDependencies, to_actor
+from hosts.http_api.product_json import ProductResponse, ProductRoute
 from hosts.http_api.schemas import (
     ProductCreateRequest,
     ProductListRequest,
@@ -27,7 +28,7 @@ from hosts.http_api.schemas import (
 )
 
 
-class CatalogProblemRoute(ProblemRoute):
+class CatalogProblemRoute(ProblemRoute, ProductRoute):
     def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
         handle = super().get_route_handler()
 
@@ -50,7 +51,10 @@ class Products:
 
 def build_router(auth: AuthDependencies) -> tuple[APIRouter, APIRouter]:
     router = APIRouter(
-        prefix="/api/v2/products", tags=["catalog"], route_class=CatalogProblemRoute
+        prefix="/api/v2/products",
+        tags=["catalog"],
+        route_class=CatalogProblemRoute,
+        default_response_class=ProductResponse,
     )
     schema = APIRouter()
 

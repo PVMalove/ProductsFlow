@@ -42,7 +42,7 @@ class ProductRepository(Protocol):
         *,
         name: str,
         description: str,
-        price: float,
+        price: Decimal | float,
         category: str,
         user_id: uuid.UUID,
     ) -> Result[Product]: ...
@@ -55,7 +55,7 @@ class ProductRepository(Protocol):
         *,
         name: str | None = None,
         description: str | None = None,
-        price: float | None = None,
+        price: Decimal | float | None = None,
         category: str | None = None,
     ) -> Result[Product] | None: ...
 
@@ -94,7 +94,7 @@ class ProductRepository(Protocol):
         after: CatalogListCursor | None = None,
         before: CatalogListCursor | None = None,
         category: str | None = None,
-        min_price: float | None = None,
-        max_price: float | None = None,
+        min_price: Decimal | float | None = None,
+        max_price: Decimal | float | None = None,
         sort: ProductListSortOption = ProductListSortOption.NEWEST,
     ) -> ProductPage: ...

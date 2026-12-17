@@ -5,6 +5,7 @@
 
 import asyncio
 import uuid
+from decimal import Decimal
 
 import pytest
 from kernel_platform.pagination import Page, PageInfo
@@ -19,7 +20,7 @@ _PRODUCT = ProductView(
     id=uuid.UUID("00000000-0000-0000-0000-000000000001"),
     name="Cordless drill",
     description="18V brushless drill",
-    price=99.0,
+    price=Decimal("9012345678901234.57"),
     category="Tools",
     user_id=uuid.UUID("00000000-0000-0000-0000-000000000002"),
     is_active=True,

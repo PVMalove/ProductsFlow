@@ -1,11 +1,14 @@
 import uuid
+from decimal import Decimal, InvalidOperation
+from typing import Annotated
 
 from fastapi import Query, UploadFile
 from kernel_platform.pagination import (
     DEFAULT_PAGE_LIMIT,
     MAX_PAGE_LIMIT,
 )
-from pydantic import BaseModel
+from pydantic import BaseModel, BeforeValidator, WithJsonSchema
+from pydantic_core import PydanticKnownError
 
 from core.application.catalog_list_cursor import (
     InvalidCatalogCursorError,
@@ -47,10 +50,25 @@ from core.domain.product_image import MAX_PRODUCT_IMAGE_BYTES
 from core.domain.repositories import ProductListSortOption
 
 
+def _price_input(value: object) -> object:
+    # Keep the original v1 validation error for malformed numeric strings.
+    if isinstance(value, str):
+        try:
+            return Decimal(value)
+        except InvalidOperation as exc:
+            raise PydanticKnownError("float_parsing") from exc
+    return value
+
+
+PriceInput = Annotated[
+    Decimal, BeforeValidator(_price_input), WithJsonSchema({"type": "number"})
+]
+
+
 class ProductCreateRequest(BaseModel):
     name: str
     description: str = ""
-    price: float
+    price: PriceInput
     category: str
 
     def to_command(self, *, actor: Actor) -> CreateProductCommand:
@@ -70,7 +88,7 @@ class ProductUpdateRequest(BaseModel):
 
     name: str | None = None
     description: str | None = None
-    price: float | None = None
+    price: PriceInput | None = None
     category: str | None = None
 
     def to_command(
@@ -138,8 +156,8 @@ class ProductListRequest(BaseModel):
     after: str | None = Query(default=None)
     before: str | None = Query(default=None)
     category: str | None = Query(default=None)
-    min_price: float | None = Query(default=None, ge=0)
-    max_price: float | None = Query(default=None, ge=0)
+    min_price: Decimal | None = Query(default=None, ge=0)
+    max_price: Decimal | None = Query(default=None, ge=0)
     sort: ProductListSortOption = Query(default=ProductListSortOption.NEWEST)
 
     def to_query(self) -> ListProductsQuery:

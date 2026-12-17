@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal
 from typing import Protocol
 
 from kernel_domain.result import Result
@@ -135,7 +136,7 @@ class ProductCommandPort(Protocol):
         *,
         name: str,
         description: str,
-        price: float,
+        price: Decimal | float,
         category: str,
         user_id: uuid.UUID,
     ) -> Result[Product]: ...
@@ -146,7 +147,7 @@ class ProductCommandPort(Protocol):
         *,
         name: str | None = None,
         description: str | None = None,
-        price: float | None = None,
+        price: Decimal | float | None = None,
         category: str | None = None,
     ) -> Result[Product] | None: ...
 
@@ -185,8 +186,8 @@ class ProductQueryPort(ProductImageLookupPort, Protocol):
         after: CatalogListCursor | None = None,
         before: CatalogListCursor | None = None,
         category: str | None = None,
-        min_price: float | None = None,
-        max_price: float | None = None,
+        min_price: Decimal | float | None = None,
+        max_price: Decimal | float | None = None,
         sort: ProductListSortOption = ProductListSortOption.NEWEST,
     ) -> ProductPage: ...
 
