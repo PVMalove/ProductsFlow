@@ -4,6 +4,8 @@ ingress:
   hosts:
   - host: catalog.dev.productsflow.example
     paths:
+    - path: /api/v1/catalog/cards
+      pathType: Prefix
     - path: /api/v1/products
       pathType: Prefix
     - path: /api/v2/products
