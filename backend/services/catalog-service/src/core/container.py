@@ -38,6 +38,7 @@ from infrastructure.db.owner_read_model import SqlOwnerReadModel
 from infrastructure.db.product_repository import ProductRepository
 from infrastructure.db.unit_of_work import SqlCatalogUnitOfWork
 from infrastructure.identity_gateway import IdentityGatewayAdapter
+from infrastructure.read_model.routing import card_shard_router
 from infrastructure.search.cache import CachedProductSearch
 from infrastructure.search.opensearch import OpenSearchProductSearch
 from infrastructure.settings import Settings
@@ -129,6 +130,8 @@ async def _outbox_listener(url: str) -> AsyncIterator[OutboxListener]:
 
 class Container(containers.DeclarativeContainer):
     config = providers.Configuration()
+    options = providers.Dependency(instance_of=Settings)
+    card_router = providers.Resource(card_shard_router, options, read_replicas=True)
     engine = providers.Resource(
         _engine,
         config.catalog_database_url,
@@ -271,5 +274,6 @@ def build_sqlserver_http_container(settings: Settings) -> Container:
 
 def build_container(settings: Settings) -> Container:
     container = Container()
+    container.options.override(providers.Object(settings))
     container.config.from_pydantic(settings)
     return container

@@ -5,6 +5,7 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal
 from enum import StrEnum
 from typing import Protocol
 
@@ -26,7 +27,7 @@ class CardSort(StrEnum):
 @dataclass(frozen=True)
 class CardCursor:
     product_id: uuid.UUID
-    value: datetime | int | float
+    value: datetime | int | float | Decimal
 
 
 @dataclass(frozen=True)
@@ -34,8 +35,8 @@ class CardQuery:
     limit: int
     sort: CardSort
     category: str | None = None
-    min_price: float | None = None
-    max_price: float | None = None
+    min_price: Decimal | float | None = None
+    max_price: Decimal | float | None = None
     only_in_stock: bool = False
     after: CardCursor | None = None
 
@@ -73,7 +74,7 @@ def encode_cursor(cursor: CardCursor, sort: CardSort) -> str:
 
 def decode_cursor(token: str, sort: CardSort) -> CardCursor:
     try:
-        value, product_id = decode_cursor_fields(token, sort.value)
+        value, product_id = decode_cursor_fields(token, sort.value, use_decimal=True)
         if sort is CardSort.NEWEST:
             if not isinstance(value, str):
                 raise ValueError
@@ -86,7 +87,7 @@ def decode_cursor(token: str, sort: CardSort) -> CardCursor:
             return CardCursor(product_id, value)
         if (
             isinstance(value, bool)
-            or not isinstance(value, (int, float))
+            or not isinstance(value, (int, float, Decimal))
             or not math.isfinite(value)
             or value < 0
         ):

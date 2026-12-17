@@ -44,3 +44,16 @@ POST v1/v2 и PATCH v1 принимают цену как JSON-число. Ад�
 преобразования в `float`. Для точного чтения клиенту нужен десятичный парсер.
 Фильтры `min_price` и `max_price` списка используют ту же точность.
 Поиск через OpenSearch остаётся отдельным контрактом с плавающей точкой.
+
+### Карточки витрины
+
+`GET /api/v1/catalog/cards` принимает `category`, `min_price`, `max_price`,
+`only_in_stock`, `limit`, `sort` и `after`. Продолжение страницы доступно
+в `meta.next_cursor`. Сортировки — newest, price_asc, price_desc и popular.
+`GET /api/v1/catalog/cards/{product_id}` возвращает 404 для скрытых товаров.
+Без настроенной модели чтения оба маршрута возвращают 503.
+
+Для публичных запросов срок кэширования списка составляет 15 секунд,
+карточки — 30 секунд. Поддерживается If-None-Match. Ответы учитывают
+X-Catalog-Tenant и Authorization в Vary. Авторизованные ответы имеют
+Cache-Control private, no-store.
