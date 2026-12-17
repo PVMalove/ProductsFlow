@@ -6,21 +6,18 @@ from prometheus_client import REGISTRY, CollectorRegistry, Counter, Gauge
 from prometheus_fastapi_instrumentator import Instrumentator
 from prometheus_fastapi_instrumentator.metrics import default
 from starlette.applications import Starlette
-from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
-from starlette.requests import Request
-from starlette.responses import Response
-from starlette.types import ASGIApp
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 _METRICS_ENDPOINT = "/metrics"
 
 
-class _RequestsInProgressMiddleware(BaseHTTPMiddleware):
+class _RequestsInProgressMiddleware:
     """Tracks concurrency (requests piling up), which `default()`'s
     completed-request counters/histograms can't show on their own — a slow
     downstream dependency looks the same as low traffic in the RPS graph
     until you can see requests actually queuing up here.
 
-    A separate `BaseHTTPMiddleware`, not `Instrumentator`'s own
+    A separate ASGI middleware, not `Instrumentator`'s own
     `should_instrument_requests_inprogress` flag: that feature builds its
     Gauge with no `namespace`/`subsystem`/`registry`, so it lands on
     prometheus_client's global default registry under the bare name
@@ -30,17 +27,16 @@ class _RequestsInProgressMiddleware(BaseHTTPMiddleware):
     """
 
     def __init__(self, app: ASGIApp, gauge: Gauge) -> None:
-        super().__init__(app)
+        self.app = app
         self._gauge = gauge
 
-    async def dispatch(
-        self, request: Request, call_next: RequestResponseEndpoint
-    ) -> Response:
-        if request.url.path == _METRICS_ENDPOINT:
-            return await call_next(request)
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or scope["path"] == _METRICS_ENDPOINT:
+            await self.app(scope, receive, send)
+            return
         self._gauge.inc()
         try:
-            return await call_next(request)
+            await self.app(scope, receive, send)
         finally:
             self._gauge.dec()
 
