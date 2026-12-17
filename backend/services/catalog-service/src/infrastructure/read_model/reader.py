@@ -4,11 +4,12 @@ import builtins
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
+from functools import lru_cache
+from typing import Any, NamedTuple
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Select, func, literal, select, tuple_
+from sqlalchemy import Select, bindparam, func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import load_only
 
 from contracts.product import ProductView
 from contracts.product_card import CatalogProductCardView
@@ -26,50 +27,100 @@ from core.application.tenant_scope import bind_catalog_tenant, get_catalog_tenan
 from infrastructure.read_model.models import CatalogCardOwnerRow, CatalogCardRow
 from infrastructure.read_model.routing import CardShardRouter
 
-# Avoid fetching projector versions, tenant internals and unused stock fields.
-# Fail on accidental lazy access instead of issuing a query for each card.
-_CARD_FIELDS = load_only(
-    CatalogCardRow.product_id,
-    CatalogCardRow.name,
-    CatalogCardRow.description,
-    CatalogCardRow.price,
-    CatalogCardRow.category,
-    CatalogCardRow.owner_id,
-    CatalogCardRow.available_stock,
-    CatalogCardRow.total_sold_count,
-    CatalogCardRow.created_at_utc,
-    CatalogCardRow.last_sold_at_utc,
-    CatalogCardRow.image_s3_key,
-    raiseload=True,
-)
-_ROLE = func.coalesce(CatalogCardOwnerRow.identity_role, CatalogCardRow.owner_role)
+
+class _Card(NamedTuple):
+    product_id: UUID
+    name: str
+    description: str
+    price: Decimal
+    category: str
+    owner_id: UUID
+    available_stock: int
+    total_sold_count: int
+    created_at_utc: datetime
+    last_sold_at_utc: datetime | None
+    image_s3_key: str | None
+    owner_role: str
 
 
-def _public_cards() -> Select[tuple[CatalogCardRow]]:
+_cards = CatalogCardRow.__table__
+_owners = CatalogCardOwnerRow.__table__
+_c = _cards.c
+_o = _owners.c
+
+
+def _scope() -> dict[str, object]:
     tenant = get_catalog_tenant()
-    tenant_filter = (
-        CatalogCardRow.tenant_id.is_(None)
-        if tenant is None
-        else CatalogCardRow.tenant_id == tenant
-    )
+    return {} if tenant is None else {"tenant": tenant}
+
+
+@lru_cache(maxsize=2)
+def _public_cards(scoped: bool) -> Select[Any]:
+    # Only statement structure is cached. Each execution supplies its own tenant.
+    fields = [
+        func.coalesce(_o.identity_role, _c.owner_role).label(name)
+        if name == "owner_role"
+        else _c[name]
+        for name in _Card._fields
+    ]
     return (
-        select(CatalogCardRow)
-        .options(_CARD_FIELDS)
-        .outerjoin(
-            CatalogCardOwnerRow,
-            CatalogCardOwnerRow.identity_id == CatalogCardRow.owner_id,
-        )
+        select(*fields)
+        .select_from(_cards.outerjoin(_owners, _o.identity_id == _c.owner_id))
         .where(
-            CatalogCardRow.status == "active",
-            func.coalesce(
-                CatalogCardOwnerRow.identity_is_active, CatalogCardRow.owner_is_active
-            ).is_(True),
-            tenant_filter,
+            _c.status == "active",
+            func.coalesce(_o.identity_is_active, _c.owner_is_active).is_(True),
+            _c.tenant_id == bindparam("tenant") if scoped else _c.tenant_id.is_(None),
         )
     )
 
 
-def _card(row: CatalogCardRow) -> PublicCard:
+@lru_cache(maxsize=2)
+def _by_ids(scoped: bool) -> Select[Any]:
+    return _public_cards(scoped).where(
+        _c.product_id.in_(bindparam("ids", expanding=True))
+    )
+
+
+@lru_cache(maxsize=128)
+def _page_statement(
+    sort: CardSort, in_stock: bool, keys: frozenset[str]
+) -> Select[Any]:
+    stmt = _public_cards("tenant" in keys)
+    if "category" in keys:
+        stmt = stmt.where(_c.category == bindparam("category"))
+    if "min_price" in keys:
+        stmt = stmt.where(_c.price >= bindparam("min_price"))
+    if "max_price" in keys:
+        stmt = stmt.where(_c.price <= bindparam("max_price"))
+    if in_stock:
+        stmt = stmt.where(_c.available_stock > 0)
+
+    ordering = _c[_sort_field(sort)]
+    descending = sort is not CardSort.PRICE_ASC
+    if "after" in keys:
+        current = tuple_(ordering, _c.product_id)
+        after = tuple_(
+            bindparam("after", type_=ordering.type),
+            bindparam("after_id", type_=_c.product_id.type),
+        )
+        stmt = stmt.where(current < after if descending else current > after)
+    order = (
+        (ordering.desc(), _c.product_id.desc())
+        if descending
+        else (ordering.asc(), _c.product_id.asc())
+    )
+    return stmt.order_by(*order).limit(bindparam("page_size"))
+
+
+def _sort_field(sort: CardSort) -> str:
+    if sort is CardSort.NEWEST:
+        return "created_at_utc"
+    if sort is CardSort.POPULAR:
+        return "total_sold_count"
+    return "price"
+
+
+def _card(row: _Card) -> PublicCard:
     return PublicCard(
         ProductView(
             id=row.product_id,
@@ -90,98 +141,63 @@ class PostgresCardReader:
         self._session = session
 
     async def get_by_ids(self, product_ids: Sequence[UUID]) -> dict[UUID, PublicCard]:
-        rows = await self._session.scalars(
-            _public_cards().where(CatalogCardRow.product_id.in_(product_ids))
+        params = _scope()
+        rows = await self._session.execute(
+            _by_ids(bool(params)), {**params, "ids": product_ids}
         )
-        return {row.product_id: _card(row) for row in rows}
+        return {row.product_id: _card(row) for row in map(_Card._make, rows)}
 
     async def list(self, query: CardQuery) -> CardPage:
         rows, cursor = await self._page(query)
-        return CardPage([_card(row) for row, _ in rows], cursor)
+        return CardPage([_card(row) for row in rows], cursor)
 
-    async def _page(
-        self, query: CardQuery
-    ) -> tuple[builtins.list[tuple[CatalogCardRow, str]], str | None]:
-        stmt = _public_cards()
+    async def _page(self, query: CardQuery) -> tuple[builtins.list[_Card], str | None]:
+        params = _scope()
         if query.category is not None:
-            stmt = stmt.where(CatalogCardRow.category == query.category)
+            params["category"] = query.category
         if query.min_price is not None:
-            stmt = stmt.where(CatalogCardRow.price >= Decimal(str(query.min_price)))
+            params["min_price"] = Decimal(str(query.min_price))
         if query.max_price is not None:
-            stmt = stmt.where(CatalogCardRow.price <= Decimal(str(query.max_price)))
-        if query.only_in_stock:
-            stmt = stmt.where(CatalogCardRow.available_stock > 0)
-
-        ordering: ColumnElement[datetime] | ColumnElement[int] | ColumnElement[Decimal]
-        if query.sort is CardSort.NEWEST:
-            ordering = CatalogCardRow.created_at_utc.expression
-        elif query.sort is CardSort.POPULAR:
-            ordering = CatalogCardRow.total_sold_count.expression
-        else:
-            ordering = CatalogCardRow.price.expression
-
-        descending = query.sort is not CardSort.PRICE_ASC
+            params["max_price"] = Decimal(str(query.max_price))
         if query.after is not None:
-            value: datetime | int | Decimal
-            if isinstance(query.after.value, datetime):
-                value = utc_cursor_datetime(query.after.value).replace(tzinfo=UTC)
+            value = query.after.value
+            if isinstance(value, datetime):
+                params["after"] = utc_cursor_datetime(value).replace(tzinfo=UTC)
             elif query.sort is CardSort.POPULAR:
-                value = int(query.after.value)
+                params["after"] = int(value)
             else:
-                value = Decimal(str(query.after.value))
-            current = tuple_(ordering, CatalogCardRow.product_id)
-            after = tuple_(
-                literal(value, type_=ordering.type), literal(query.after.product_id)
-            )
-            stmt = stmt.where(current < after if descending else current > after)
-        order = (
-            (ordering.desc(), CatalogCardRow.product_id.desc())
-            if descending
-            else (ordering.asc(), CatalogCardRow.product_id.asc())
-        )
-        rows = (
-            await self._session.execute(
-                stmt.add_columns(_ROLE).order_by(*order).limit(query.limit + 1)
-            )
-        ).all()
-        page = rows[: query.limit]
+                params["after"] = Decimal(str(value))
+            params["after_id"] = query.after.product_id
+        stmt = _page_statement(query.sort, query.only_in_stock, frozenset(params))
+        params["page_size"] = query.limit + 1
+        rows = (await self._session.execute(stmt, params)).all()
+        page = [_Card._make(row) for row in rows[: query.limit]]
         cursor = None
         if len(rows) > query.limit:
-            last, _ = page[-1]
-            selected_value = (
-                last.created_at_utc
-                if query.sort is CardSort.NEWEST
-                else last.total_sold_count
-                if query.sort is CardSort.POPULAR
-                else last.price
-            )
+            last = page[-1]
             cursor = encode_cursor(
-                CardCursor(last.product_id, selected_value), query.sort
+                CardCursor(last.product_id, getattr(last, _sort_field(query.sort))),
+                query.sort,
             )
-        return [(row, role) for row, role in page], cursor
+        return page, cursor
 
-    async def details(
-        self, product_id: UUID
-    ) -> tuple[CatalogProductCardView, str | None] | None:
+    async def details(self, product_id: UUID) -> CardRecord | None:
+        params = _scope()
         row = (
             await self._session.execute(
-                _public_cards()
-                .add_columns(_ROLE)
-                .where(CatalogCardRow.product_id == product_id)
+                _by_ids(bool(params)), {**params, "ids": [product_id]}
             )
         ).one_or_none()
-        return None if row is None else _details(row[0], row[1])
+        return None if row is None else _details(_Card._make(row))
 
     async def details_page(
         self, query: CardQuery
-    ) -> tuple[builtins.list[tuple[CatalogProductCardView, str | None]], str | None]:
+    ) -> tuple[builtins.list[CardRecord], str | None]:
         rows, cursor = await self._page(query)
-        return [_details(row, role) for row, role in rows], cursor
+        return [_details(row) for row in rows], cursor
 
 
-def _details(
-    row: CatalogCardRow, role: str
-) -> tuple[CatalogProductCardView, str | None]:
+def _details(row: _Card) -> CardRecord:
     return CatalogProductCardView(
         id=row.product_id,
         name=row.name,
@@ -189,7 +205,7 @@ def _details(
         price=row.price,
         category=row.category,
         owner_id=row.owner_id,
-        owner_role=role,
+        owner_role=row.owner_role,
         is_active=True,
         available_stock=row.available_stock,
         is_in_stock=row.available_stock > 0,

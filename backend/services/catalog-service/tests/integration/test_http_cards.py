@@ -143,3 +143,20 @@ async def test_card_projection_and_tenant_cache(
         assert cached.status_code == 304 and cached.content == b""
         assert (await client.get(f"{ROOT}/{hidden}")).status_code == 404
         assert (await client.get(ROOT, params={"after": "bad"})).status_code == 422
+        # Reuse the same statement shape with different tenants and price bounds.
+        other_page = await client.get(
+            ROOT, params=params, headers={"X-Catalog-Tenant": str(other)}
+        )
+        assert [item["id"] for item in other_page.json()["data"]] == [str(hidden)]
+        for cents, expected in (("57", product), ("58", second)):
+            price = "9012345678901234." + cents
+            filtered = await client.get(
+                ROOT,
+                params={
+                    **params,
+                    "category": "Tools",
+                    "min_price": price,
+                    "max_price": price,
+                },
+            )
+            assert [item["id"] for item in filtered.json()["data"]] == [str(expected)]
