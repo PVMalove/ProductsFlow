@@ -8,6 +8,7 @@ from uuid import UUID
 
 from sqlalchemy import ColumnElement, Select, func, literal, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import load_only
 
 from contracts.product import ProductView
 from contracts.product_card import CatalogProductCardView
@@ -25,6 +26,24 @@ from core.application.tenant_scope import bind_catalog_tenant, get_catalog_tenan
 from infrastructure.read_model.models import CatalogCardOwnerRow, CatalogCardRow
 from infrastructure.read_model.routing import CardShardRouter
 
+# Avoid fetching projector versions, tenant internals and unused stock fields.
+# Fail on accidental lazy access instead of issuing a query for each card.
+_CARD_FIELDS = load_only(
+    CatalogCardRow.product_id,
+    CatalogCardRow.name,
+    CatalogCardRow.description,
+    CatalogCardRow.price,
+    CatalogCardRow.category,
+    CatalogCardRow.owner_id,
+    CatalogCardRow.available_stock,
+    CatalogCardRow.total_sold_count,
+    CatalogCardRow.created_at_utc,
+    CatalogCardRow.last_sold_at_utc,
+    CatalogCardRow.image_s3_key,
+    raiseload=True,
+)
+_ROLE = func.coalesce(CatalogCardOwnerRow.identity_role, CatalogCardRow.owner_role)
+
 
 def _public_cards() -> Select[tuple[CatalogCardRow]]:
     tenant = get_catalog_tenant()
@@ -35,6 +54,7 @@ def _public_cards() -> Select[tuple[CatalogCardRow]]:
     )
     return (
         select(CatalogCardRow)
+        .options(_CARD_FIELDS)
         .outerjoin(
             CatalogCardOwnerRow,
             CatalogCardOwnerRow.identity_id == CatalogCardRow.owner_id,
@@ -121,19 +141,24 @@ class PostgresCardReader:
         )
         rows = (
             await self._session.execute(
-                stmt.add_columns(ordering, _owner_role())
-                .order_by(*order)
-                .limit(query.limit + 1)
+                stmt.add_columns(_ROLE).order_by(*order).limit(query.limit + 1)
             )
         ).all()
         page = rows[: query.limit]
         cursor = None
         if len(rows) > query.limit:
-            last, selected_value, _ = page[-1]
+            last, _ = page[-1]
+            selected_value = (
+                last.created_at_utc
+                if query.sort is CardSort.NEWEST
+                else last.total_sold_count
+                if query.sort is CardSort.POPULAR
+                else last.price
+            )
             cursor = encode_cursor(
                 CardCursor(last.product_id, selected_value), query.sort
             )
-        return [(row, role) for row, _, role in page], cursor
+        return [(row, role) for row, role in page], cursor
 
     async def details(
         self, product_id: UUID
@@ -141,7 +166,7 @@ class PostgresCardReader:
         row = (
             await self._session.execute(
                 _public_cards()
-                .add_columns(_owner_role())
+                .add_columns(_ROLE)
                 .where(CatalogCardRow.product_id == product_id)
             )
         ).one_or_none()
@@ -152,10 +177,6 @@ class PostgresCardReader:
     ) -> tuple[builtins.list[tuple[CatalogProductCardView, str | None]], str | None]:
         rows, cursor = await self._page(query)
         return [_details(row, role) for row, role in rows], cursor
-
-
-def _owner_role() -> ColumnElement[str]:
-    return func.coalesce(CatalogCardOwnerRow.identity_role, CatalogCardRow.owner_role)
 
 
 def _details(

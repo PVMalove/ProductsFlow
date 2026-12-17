@@ -1,11 +1,13 @@
 import base64
 import json
 from datetime import UTC, datetime, timedelta, timezone
+from decimal import Decimal
 from uuid import UUID
 
 import pytest
 
 from core.application.catalog_list_cursor import decode_catalog_cursor
+from core.application.cursor_encoding import encode_cursor_fields
 from core.application.public_cards import (
     CardCursor,
     CardSort,
@@ -64,3 +66,18 @@ def test_legacy_search_cursor_with_padded_json_is_still_readable() -> None:
     cursor = decode_search_cursor(token, expected_sort=ProductSortOption.RELEVANCE)
     assert cursor.product_id == _PRODUCT_ID
     assert cursor.sort_value == 1.3
+
+
+def test_price_cursor_preserves_decimal_scale_and_dotnet_wire_format() -> None:
+    assert (
+        encode_cursor_fields("price_asc", Decimal("42.50"), _PRODUCT_ID)
+        == _DOTNET_PRICE
+    )
+
+
+@pytest.mark.parametrize(
+    "value", [float("nan"), float("inf"), Decimal("NaN"), Decimal("-Infinity")]
+)
+def test_cannot_encode_non_finite_cursor(value: float | Decimal) -> None:
+    with pytest.raises(ValueError):
+        encode_cursor_fields("price_asc", value, _PRODUCT_ID)
