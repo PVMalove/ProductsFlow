@@ -6,10 +6,9 @@ from contextvars import Token
 from typing import Any, Protocol
 
 from opentelemetry import trace
-from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
+from starlette.datastructures import MutableHeaders
 from starlette.requests import Request
-from starlette.responses import Response
-from starlette.types import ASGIApp
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from observability.context import (
     actor_id_var,
@@ -43,7 +42,7 @@ class TokenVerifier(Protocol):
         ...
 
 
-class RequestContextMiddleware(BaseHTTPMiddleware):
+class RequestContextMiddleware:
     """Единая точка, где `request_id`/`actor_id` попадают в контекст запроса
     и в одну access-log-строку на запрос . Middleware не знает,
     какой `TokenVerifier` ему подсунули."""
@@ -54,33 +53,15 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
         Args:
             app (ASGIApp): Next ASGI-апп (FastAPI/Starlette).
             verifier (TokenVerifier): Зависимость для валидации токена. Может быть локальным jwt-декодером или gRPC/HTTP клиентом в identity."""
-        super().__init__(app)
+        self.app = app
         self._verifier = verifier
 
-    async def dispatch(
-        self, request: Request, call_next: RequestResponseEndpoint
-    ) -> Response:
-        """Перехватывает HTTP-запрос, биндит контекст (`request_id`, `actor_id`) и пишет access log.
-
-        Флоу:
-        1. Выцепляет `X-Request-ID` из хэдеров или генерит свежий UUIDv4. Пишет в `contextvars`.
-        2. Биндит `trace_id`/`span_id` из текущего OTel-спана — раньше, чем что-либо
-           ещё в этом методе может залогировать (в частности шаг 3), иначе та строка
-           лога окажется без trace_id/span_id, в отличие от всех остальных для того
-           же запроса.
-        3. Дергает парсинг токена для инжекта `actor_id` в контекст (сам может залогировать
-           неудачную верификацию — см. пункт 2 про порядок).
-        4. Засекает `perf_counter` и прокидывает запрос дальше по ASGI-пайплайну.
-        5. В блоке `finally` считает `duration_ms` и пишет один жирный лог уровня INFO: метрики запроса — в `extra`, плюс `request_id`/сырые `X-User-Id`/`X-User-Role` — в тексте сообщения (issue #292/ADR 0005 anti-spoofing observability).
-        6. Откатывает `contextvars` через `reset()`, чтобы не запрачило соседние таски в том же event loop.
-        7. Прошивает `X-Request-ID` в response.
-
-        Args:
-            request (Request): Входящий Starlette-реквест.
-            call_next (RequestResponseEndpoint): Коллбек для вызова следующей мидлвари/роутера.
-
-        Returns:
-            Response: Отформатированный ответ, в который добавлен `X-Request-ID` хэдер."""
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """Keep context through the last streamed chunk without buffering the body."""
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        request = Request(scope, receive)
         request_id = request.headers.get("x-request-id") or str(uuid.uuid4())
         request.state.request_id = request_id
         request_id_reset = request_id_var.set(request_id)
@@ -89,14 +70,20 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
         # were bound, that one log line would show trace_id/span_id as null
         # while every other line for the same request has them.
         trace_id_reset, span_id_reset = self._set_trace_context()
-        actor_id_reset = await self._set_actor_id(request)
+        actor_id_reset = None
         started_at = time.perf_counter()
         status_code = 500
+
+        async def send_with_id(message: Message) -> None:
+            nonlocal status_code
+            if message["type"] == "http.response.start":
+                status_code = message["status"]
+                MutableHeaders(scope=message)["X-Request-ID"] = request_id
+            await send(message)
+
         try:
-            response = await call_next(request)
-            status_code = response.status_code
-            response.headers["X-Request-ID"] = request_id
-            return response
+            actor_id_reset = await self._set_actor_id(request)
+            await self.app(scope, receive, send_with_id)
         finally:
             duration_ms = (time.perf_counter() - started_at) * 1000
             # Prometheus polls /metrics every scrape_interval (prometheus.yml)
