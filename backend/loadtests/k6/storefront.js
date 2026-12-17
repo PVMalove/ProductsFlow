@@ -11,6 +11,7 @@ export const options = {
     http_req_failed: ['rate<0.005'],
     'http_req_duration{route:catalog}': ['p(95)<100', 'p(99)<200'],
     'http_req_duration{route:search}': ['p(95)<150', 'p(99)<300'],
+    'http_req_duration{route:profile}': ['p(95)<150', 'p(99)<300'],
     'http_req_duration{route:cart_read}': ['p(95)<100', 'p(99)<200'],
     'http_req_duration{route:cart_write}': ['p(95)<200', 'p(99)<400'],
     'http_req_duration{route:checkout}': ['p(95)<350', 'p(99)<700'],
@@ -38,6 +39,16 @@ export default function () {
       tags: { route: 'search' },
     });
     check(res, { 'bff search 200': (r) => r.status === 200 });
+  } else if (roll < 0.75) {
+    const res = http.get(`${BASE_URL}${CHANNEL_PREFIX}/me`, {
+      headers: authHeaders(),
+      tags: { route: 'profile' },
+    });
+    check(res, {
+      'bff profile 200': r => r.status === 200,
+      'bff profile private': r => r.headers['Cache-Control'] === 'no-store',
+      'bff profile subject': r => r.status === 200 && Boolean(r.json('data.user_id')),
+    });
   } else if (__ENV.LOAD_WRITES !== 'true' || roll < 0.90) {
     const cart = http.get(`${BASE_URL}${CHANNEL_PREFIX}/cart`, {
       headers: authHeaders(),
