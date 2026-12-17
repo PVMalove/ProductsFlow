@@ -30,7 +30,13 @@ from core.container import (
 )
 from hosts.http_api.auth import build_auth
 from hosts.http_api.composition import wire_http
-from hosts.http_api.endpoints import health, product_images, products, products_v2
+from hosts.http_api.endpoints import (
+    cards,
+    health,
+    product_images,
+    products,
+    products_v2,
+)
 from hosts.http_api.tenancy import build_tenant_dependency
 from infrastructure.settings import settings
 
@@ -65,6 +71,12 @@ def create_app(container: Container | None = None) -> FastAPI:
             *(
                 (graph.read_model_engine,)
                 if graph.config.catalog_read_model_database_url()
+                else ()
+            ),
+            *(
+                (graph.card_router,)
+                if graph.config.catalog_read_model_database_url()
+                or graph.config.catalog_read_model_sharding()
                 else ()
             ),
             graph.sessionmaker,
@@ -110,6 +122,9 @@ def create_app(container: Container | None = None) -> FastAPI:
     instrument_fastapi(app, service_name="catalog-service")
     instrument_httpx()
     app.include_router(v1, dependencies=tenant_dependencies)
+    app.include_router(
+        cards.build_router(graph, auth), dependencies=tenant_dependencies
+    )
     app.include_router(images, dependencies=tenant_dependencies)
     app.include_router(v2, dependencies=tenant_dependencies, include_in_schema=False)
     app.include_router(schema)

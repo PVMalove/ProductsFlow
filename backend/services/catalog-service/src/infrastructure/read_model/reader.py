@@ -1,5 +1,6 @@
 """Read the materialized PostgreSQL cards without querying the write database."""
 
+import builtins
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -9,6 +10,8 @@ from sqlalchemy import ColumnElement, Select, func, literal, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from contracts.product import ProductView
+from contracts.product_card import CatalogProductCardView
+from core.application.card_queries import CardRecord
 from core.application.cursor_encoding import utc_cursor_datetime
 from core.application.public_cards import (
     CardCursor,
@@ -73,6 +76,12 @@ class PostgresCardReader:
         return {row.product_id: _card(row) for row in rows}
 
     async def list(self, query: CardQuery) -> CardPage:
+        rows, cursor = await self._page(query)
+        return CardPage([_card(row) for row, _ in rows], cursor)
+
+    async def _page(
+        self, query: CardQuery
+    ) -> tuple[builtins.list[tuple[CatalogCardRow, str]], str | None]:
         stmt = _public_cards()
         if query.category is not None:
             stmt = stmt.where(CatalogCardRow.category == query.category)
@@ -112,22 +121,62 @@ class PostgresCardReader:
         )
         rows = (
             await self._session.execute(
-                stmt.add_columns(ordering).order_by(*order).limit(query.limit + 1)
+                stmt.add_columns(ordering, _owner_role())
+                .order_by(*order)
+                .limit(query.limit + 1)
             )
         ).all()
         page = rows[: query.limit]
         cursor = None
         if len(rows) > query.limit:
-            last, selected_value = page[-1]
-            value_for_cursor = (
-                float(selected_value)
-                if isinstance(selected_value, Decimal)
-                else selected_value
-            )
+            last, selected_value, _ = page[-1]
             cursor = encode_cursor(
-                CardCursor(last.product_id, value_for_cursor), query.sort
+                CardCursor(last.product_id, selected_value), query.sort
             )
-        return CardPage([_card(row) for row, _ in page], cursor)
+        return [(row, role) for row, _, role in page], cursor
+
+    async def details(
+        self, product_id: UUID
+    ) -> tuple[CatalogProductCardView, str | None] | None:
+        row = (
+            await self._session.execute(
+                _public_cards()
+                .add_columns(_owner_role())
+                .where(CatalogCardRow.product_id == product_id)
+            )
+        ).one_or_none()
+        return None if row is None else _details(row[0], row[1])
+
+    async def details_page(
+        self, query: CardQuery
+    ) -> tuple[builtins.list[tuple[CatalogProductCardView, str | None]], str | None]:
+        rows, cursor = await self._page(query)
+        return [_details(row, role) for row, role in rows], cursor
+
+
+def _owner_role() -> ColumnElement[str]:
+    return func.coalesce(CatalogCardOwnerRow.identity_role, CatalogCardRow.owner_role)
+
+
+def _details(
+    row: CatalogCardRow, role: str
+) -> tuple[CatalogProductCardView, str | None]:
+    return CatalogProductCardView(
+        id=row.product_id,
+        name=row.name,
+        description=row.description,
+        price=row.price,
+        category=row.category,
+        owner_id=row.owner_id,
+        owner_role=role,
+        is_active=True,
+        available_stock=row.available_stock,
+        is_in_stock=row.available_stock > 0,
+        total_sold_count=row.total_sold_count,
+        is_bestseller=row.total_sold_count >= 10,
+        last_sold_at_utc=row.last_sold_at_utc,
+        created_at_utc=row.created_at_utc,
+    ), row.image_s3_key
 
 
 class RoutedCardReader:
@@ -144,3 +193,15 @@ class RoutedCardReader:
         with bind_catalog_tenant(self._tenant):
             async with self._router.read(self._tenant) as session:
                 return await PostgresCardReader(session).list(query)
+
+    async def details(self, product_id: UUID) -> CardRecord | None:
+        with bind_catalog_tenant(self._tenant):
+            async with self._router.read(self._tenant) as session:
+                return await PostgresCardReader(session).details(product_id)
+
+    async def details_page(
+        self, query: CardQuery
+    ) -> tuple[builtins.list[CardRecord], str | None]:
+        with bind_catalog_tenant(self._tenant):
+            async with self._router.read(self._tenant) as session:
+                return await PostgresCardReader(session).details_page(query)

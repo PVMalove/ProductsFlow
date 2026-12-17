@@ -29,7 +29,7 @@ function catalogHeaders() {
 
 export default function () {
   // 1. Список товаров.
-  const list = http.get(`${BASE_URL}/api/v1/products?limit=20`, {
+  const list = http.get(`${BASE_URL}/api/v1/catalog/cards?limit=20`, {
     headers: catalogHeaders(),
     tags: { scenario: 'list' },
   });
@@ -50,7 +50,7 @@ export default function () {
 
   // 2. Карточка товара.
   if (productId) {
-    const card = http.get(`${BASE_URL}/api/v1/products/${productId}`, {
+    const card = http.get(`${BASE_URL}/api/v1/catalog/cards/${productId}`, {
       headers: catalogHeaders(),
       tags: { scenario: 'card' },
     });
